@@ -1,0 +1,112 @@
+// 僅接手背景指定的全新獨立寫信分頁。無寄送、轉送、刪信或讀取收件匣的操作。
+(function(root){
+ 'use strict';
+ const api=root.chrome?.runtime,doc=root.document;
+ if(!api?.id || root.top!==root.self || !doc)return;
+ const compose=()=>{
+   const url=new URL(location.href);
+   return url.origin==='https://mail.google.com' && url.pathname==='/mail/u/0/' &&
+     url.searchParams.get('fs')==='1' && ['cm','1'].includes(url.searchParams.get('tf')) &&
+     [...url.searchParams.keys()].every(k=>['view','fs','tf','to'].includes(k)) &&
+     (!url.searchParams.has('view') || url.searchParams.get('view')==='cm');
+ };
+ if(!compose())return;
+ const wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const all=selector=>[...doc.querySelectorAll(selector)];
+ const one=selector=>{const a=all(selector);return a.length===1?a[0]:null;};
+ const school=()=>/@mail2\.chshs\.ntpc\.edu\.tw(?=\s|$)/i.test(doc.title);
+ const attached=()=>all('.dL, .aZo, [download_url], [aria-label^="移除附件"], [aria-label^="Remove attachment"]');
+ function empty(body){
+   const test=body.cloneNode(true);
+   for(const node of test.querySelectorAll('.gmail_signature,[data-smartmail="gmail_signature"]'))node.remove();
+   return !test.textContent.replace(/[\s\u200b-]/g,'') && !test.querySelector('img,table,video');
+ }
+ const fail=reason=>({ok:false,reason});
+ // 提醒只出現在本次寫信頁的獨立區塊，不插入主旨、正文、簽名或附件。
+ function showOpinionWarning(editor){
+   const host=doc.createElement('aside');
+   host.setAttribute('aria-label','公文小幫手提醒');
+   host.style.cssText='position:fixed;right:16px;bottom:86px;max-width:calc(100vw - 32px);z-index:2147483646';
+   const panel=host.attachShadow({mode:'closed'});
+   const box=doc.createElement('div'),note=doc.createElement('span'),close=doc.createElement('button');
+   box.style.cssText='display:flex;align-items:center;gap:12px;max-width:330px;padding:12px 14px;border-radius:10px;border:1px solid #dbac4e;background:#fff6df;color:#5c3703;font:15px/1.55 system-ui,sans-serif;box-shadow:0 2px 10px #0002';
+   note.setAttribute('role','alert');
+   note.textContent='簽核意見有差異。已附本次歷程 PDF，寄出前請核對。';
+   close.type='button';
+   close.setAttribute('aria-label','關閉提醒');
+   close.textContent='×';
+   close.style.cssText='background:transparent;color:inherit;border:0;font-size:22px;cursor:pointer;padding:4px 8px';
+   const remove=()=>{watch.disconnect();host.remove();};
+   const watch=new MutationObserver(()=>{if(!editor.isConnected || !host.isConnected)remove();});
+   close.addEventListener('click',remove);
+   box.append(note,close);
+   panel.append(box);
+   doc.body.append(host);
+   watch.observe(doc.body,{childList:true,subtree:true});
+ }
+ let used=false;
+ async function open(packet,sender){
+   if(used || !compose() || sender.id!==api.id || sender.tab || !packet?.nonce)return fail('page');
+   used=true;
+   let title,body,input;
+   for(let i=0;i<120;i++){
+     title=one('input[name=subjectbox]');
+     body=one('div.Am[contenteditable=true][role=textbox]')||one('div[contenteditable=true][role=textbox]');
+     input=one('input[type=file][name=Filedata][multiple]');
+     if(title && body && input && school())break;
+     await wait(125);
+   }
+   if(!school())return fail('account');
+   const valid=()=>compose() && school() && title?.isConnected && body?.isConnected && input?.isConnected;
+   if(!valid() || title.value || !empty(body) || input.files.length || attached().length)return fail('busy');
+   const payload=await api.sendMessage({type:'CH_GMAIL_TAKE',nonce:packet.nonce});
+   if(!payload?.ok || !valid() || title.value || !empty(body) || input.files.length || attached().length)return fail('stale');
+   const {message,files}=payload;
+   const chips=()=>new Set(all('[email],[data-hovercard-id]').map(n=>n.getAttribute('email')||n.dataset.hovercardId).filter(Boolean).map(s=>s.toLowerCase()));
+   const expected=message.to.split(/,\s*/).filter(Boolean);
+   if(expected.length){
+     for(let i=0;i<24 && !expected.every(addr=>chips().has(addr.toLowerCase()));i++)await wait(125);
+     if(!expected.every(addr=>chips().has(addr.toLowerCase())))return fail('to');
+   }
+   if(!valid() || title.value || !empty(body) || attached().length)return fail('busy');
+   const data=new DataTransfer();
+   for(const f of files){
+     const bytes=Uint8Array.from(atob(f.b64),ch=>ch.charCodeAt(0));
+     data.items.add(new File([bytes],f.name,{type:f.type}));
+   }
+   title.focus();
+   title.value=message.title;
+   title.dispatchEvent(new Event('input',{bubbles:true}));
+   title.dispatchEvent(new Event('change',{bubbles:true}));
+   body.focus();
+   const text=doc.createElement('div');
+   text.style.whiteSpace='pre-wrap';
+   text.textContent=message.text;
+   body.prepend(text,doc.createElement('br'));
+   body.dispatchEvent(new Event('input',{bubbles:true}));
+   if(!valid() || title.value!==message.title || !body.textContent.includes(message.text))return fail('fields');
+   input.files=data.files;
+   input.dispatchEvent(new Event('change',{bubbles:true}));
+   for(let i=0;i<180;i++){
+     await wait(250);
+     if(!compose() || !school() || !body.isConnected || title.value!==message.title)return fail('changed');
+     const shown=doc.body.innerText;
+     const listed=all('.dL, .aZo, [download_url], .vI').map(n=>n.innerText||n.textContent);
+     if(/附件上傳失敗|無法附加|Attachment failed|virus detected|遭到封鎖/i.test(shown))return fail('upload');
+     if(files.every(f=>listed.some(s=>s.includes(f.name)) || shown.includes(f.name)) &&
+        !all('[role=progressbar]').some(n=>n.getClientRects().length) &&
+        !/正在上傳|Uploading|正在儲存|Saving…/i.test(shown) && i>=7){
+       if(payload.opinionWarning===true){
+         try{showOpinionWarning(body);}catch{ /* 清單與面板仍會提醒，附件已核對完成。 */ }
+       }
+       return {ok:true,count:files.length};
+     }
+   }
+   return fail('verify');
+ }
+ api.onMessage.addListener((m,s,reply)=>{
+   if(m?.type!=='CH_GMAIL_OPEN' || s.id!==api.id || s.tab)return false;
+   open(m,s).then(reply,()=>reply(fail('upload')));
+   return true;
+ });
+})(globalThis);

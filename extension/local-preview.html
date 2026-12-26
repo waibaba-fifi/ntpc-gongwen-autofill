@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>本機預覽｜中和高中公文小幫手</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#f3f6f3;color:#183b33;font:16px/1.65 'Microsoft JhengHei',system-ui,sans-serif}
+    header{background:#103e37;color:white;padding:19px 0}
+    .row,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .row{justify-content:space-between}
+    .frame,main{width:min(1180px,94%);margin:auto}
+    h1,h2,h3,p{margin:0}
+    h1{font-size:1.38rem;letter-spacing:.05em}
+    h2{font-size:1.14rem;margin-bottom:12px}
+    h3{font-size:1rem;margin-top:15px}
+    header span{color:#cbe7db;font-size:.92rem}
+    .intro{padding:22px 0 16px}
+    .columns{display:grid;grid-template-columns:1fr 1.2fr;gap:20px;align-items:start;padding-bottom:26px}
+    section{background:white;border:1px solid #cdded8;padding:22px;border-radius:15px;min-width:0}
+    label{display:block;margin:13px 0 4px;font-weight:600}
+    input,textarea,button{font:inherit;border:1px solid #adc8bf;border-radius:8px;color:inherit;background:white;padding:8px 12px}
+    button{font-weight:600;cursor:pointer}
+    button:hover{background:#ecf5f1}
+    .primary{background:#126658;color:white;border-color:#126658}
+    .primary:hover{background:#104a42}
+    input,textarea{width:100%;display:block}
+    textarea{resize:vertical}
+    :focus-visible{outline:3px solid #bf6a13;outline-offset:3px}
+    .hint,[role=status]{color:#46645c;font-size:.92rem}
+    .hint{margin-top:6px}
+    [role=status]{margin:10px 0}
+    .warn{color:#853c11}
+    .value,pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0 12px;background:#f2f7f5;padding:12px;border-radius:8px;max-height:310px;overflow:auto;font:inherit}
+    .actions{margin-top:12px}
+    .sample{padding:10px 14px;background:#fff7e4;border-radius:10px;margin-top:15px}
+    .sample .value{background:white}
+    .sample button{font-size:.95rem}
+    .simulation{container-type:inline-size;border-top:1px solid #d9c89c;margin-top:14px;padding:15px 0 4px}
+    .simulation h3{margin:0}
+    .local-only{font-weight:600;color:#795215;font-size:.84rem}
+    .routes,.steps{display:grid;gap:7px;margin-top:12px}
+    .routes{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .routes button{padding:8px 3px;border-color:#66998b;color:#114b41;line-height:1.45}
+    .routes button.chosen{background:#126658;color:white;border-color:#126658}
+    .routes button:disabled{cursor:wait}
+    .routes small{display:block;font-weight:400;font-size:.84rem;margin-top:3px}
+    .steps{grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding:0;margin-bottom:0}
+    .steps li{display:flex;gap:5px;align-items:center;font-size:.85rem;color:#67512d}
+    .steps span{display:inline-grid;place-items:center;border:1px solid #b89e6b;border-radius:50%;
+      width:1.45rem;height:1.45rem;flex:none;font-weight:bold;line-height:1}
+    .steps [aria-current=step]{font-weight:700}
+    .steps [aria-current=step] span{background:#895618;color:white;border-color:#895618}
+    .steps .done{color:#10574b}
+    .steps .done span{background:#126658;color:white;border-color:#126658}
+    .simulation [role=status]{margin:10px 0 0;font-weight:600}
+    .simulation [role=status]:empty{margin:0}
+    .simulation .outcome{margin-top:12px;padding:10px 12px;border-left:4px solid #307769;border-radius:4px 8px 8px 4px;background:white}
+    .outcome p{margin-top:5px;overflow-wrap:anywhere}
+    @container (max-width:385px){
+      .routes{grid-template-columns:1fr}
+      .routes button{display:flex;justify-content:space-between;gap:6px;align-items:center;padding:9px 10px}
+      .routes small{margin:0}
+      .steps{grid-template-columns:1fr 1fr}
+    }
+    #render{overflow-wrap:anywhere}
+    #render ol,#render ul{padding-left:1.6em}
+    #render a{color:#17564c;text-decoration:underline}
+    summary{cursor:pointer;font-weight:600}
+    [hidden]{display:none!important}
+    @media(max-width:790px){.columns{grid-template-columns:1fr}section{padding:16px}.intro{padding-top:14px}}
+  </style>
+  <script defer src="vendor/pdf.min.js"></script>
+  <script defer src="edition.js"></script>
+  <script defer src="parser.js"></script>
+  <script defer src="notice.js"></script>
+  <script defer src="speed-opinion.js"></script>
+  <script defer src="speed-flow.js"></script>
+  <script defer src="demo-pdf.js"></script>
+  <script defer src="local-preview.js"></script>
+</head>
+<body>
+  <header><div class="row frame"><h1>中和高中公文小幫手　｜　本機預覽</h1><span>檔案在這台電腦解析，關閉分頁即清除</span></div></header>
+  <main>
+    <div class="intro row">
+      <p>首次使用請先試用虛構範例。這一頁不連接公文系統、校網或信箱。</p>
+      <button id="reset" type="button">清空本頁</button>
+    </div>
+    <div class="columns">
+      <section aria-labelledby="readTitle">
+        <h2 id="readTitle">1　核對原函</h2>
+        <button class="primary" type="button" id="demo">試用示範 PDF</button>
+        <label for="file">或選取本機原函 PDF</label>
+        <input id="file" type="file" accept="application/pdf,.pdf">
+        <p class="hint">限可擷取文字的 PDF，最多 30 頁、20 MB。請勿載入密件或限閱公文。</p>
+        <p id="source" role="status">尚未選擇檔案</p>
+        <div id="letter" hidden>
+          <h3>主旨</h3><div id="subject" class="value"></div>
+          <h3>說明</h3><div id="original" class="value" tabindex="0"></div>
+        </div>
+        <div id="practice" hidden class="sample">
+          <strong>練習填入個人意見</strong>
+          <p class="hint">只使用虛構範例，測試換行及填入後的核對。</p>
+          <div class="comment-text-input">
+            <div class="comment-text-input-area value" id="flow-opinion-input" contenteditable="true" role="textbox" aria-label="示範個人意見" aria-multiline="true" spellcheck="false"></div>
+          </div>
+          <div id="unit-opinion-input" class="comment-text-input-area" contenteditable="true" hidden>示範原稿</div>
+          <button id="practiceFill" type="button">填入示範意見</button>
+          <p id="practiceStatus" role="status"></p>
+          <div class="simulation" role="group" aria-labelledby="simulationTitle">
+            <div class="row"><h3 id="simulationTitle">練習簽辦流程</h3><span class="local-only">虛構公文 · 僅限本機</span></div>
+            <p class="hint">選一種流程就能看完整結果。每次使用固定的示範擬辦，不會改動上方意見、實際存檔或送件。</p>
+            <div class="routes">
+              <button type="button" id="simulateReview">模擬一鍵陳核<small>送下一級主管</small></button>
+              <button type="button" id="simulateSerial">模擬順會<small>會辦一個處室</small></button>
+              <button type="button" id="simulateParallel">模擬並會<small>同時會辦兩處</small></button>
+            </div>
+            <ol id="simulationSteps" class="steps" aria-label="本機模擬步驟">
+              <li><span aria-hidden="true">1</span>填入擬辦</li>
+              <li><span aria-hidden="true">2</span>模擬存檔</li>
+              <li><span aria-hidden="true">3</span>核對對象</li>
+              <li><span aria-hidden="true">4</span>模擬傳送</li>
+            </ol>
+            <div id="simulationResult" class="outcome" hidden>
+              <strong id="simulationRoute"></strong>
+              <p id="simulationText"></p>
+            </div>
+            <p id="simulationStatus" role="status"></p>
+          </div>
+        </div>
+      </section>
+      <section aria-labelledby="editTitle">
+        <h2 id="editTitle">2　整理可公開的內容</h2>
+        <p class="hint">只有示範檔會帶入公開欄位。使用自己的檔案時，請另行撰寫並排除個資、文號和內部意見。</p>
+        <label for="title">公開標題</label>
+        <input id="title" type="text" maxlength="200" autocomplete="off" spellcheck="false">
+        <label for="body">公開內文</label>
+        <textarea id="body" rows="5" maxlength="30000" autocomplete="off" spellcheck="false"></textarea>
+        <div class="actions">
+          <button type="button" id="preview" class="primary">無障礙預覽</button>
+          <button type="button" id="text">複製內文</button>
+          <button type="button" id="html">複製無障礙 HTML</button>
+          <button type="button" id="email">Email 草稿</button>
+          <button type="button" id="calendar">Google 日曆連結</button>
+        </div>
+        <p id="status" role="status"></p>
+        <div id="render" hidden></div>
+        <pre id="result" tabindex="0" hidden></pre>
+        <details id="code" hidden><summary>檢查 HTML 原始碼</summary><pre id="raw" tabindex="0"></pre></details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

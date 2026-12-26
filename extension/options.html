@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的設定｜新北市中和高中公文自動填入小幫手</title>
+<style>
+html { font-size:16px; scroll-padding-block:20px 115px; }
+:root {
+  --maxw:min(1320px,94vw); --radius:14px;
+  --paper:#f3f6f6; --surface:#fff; --surface-2:#f5f8f8; --ink:#142f36; --ink-2:#536972; --line:#dbe4e5;
+  --green:#006b5b; --green-soft:#e0f3ed; --brown:#855118; --brown-soft:#fff5df;
+  --red:#b3261e; --red-soft:#fbe7e5; --blue:#1466a6; --blue-soft:#e5eef8;
+  --fs-xs:.875rem; --fs-sm:.9375rem; --fs-base:1rem; --fs-md:1.08rem; --fs-lg:1.35rem;
+  color-scheme:light;
+}
+:root[data-theme="dark"] {
+  --paper:#111c20; --surface:#19292e; --surface-2:#213439; --ink:#eef9f7; --ink-2:#bccdcf; --line:#394f55;
+  --green:#82dec6; --green-soft:#18403d; --brown:#f6c785; --brown-soft:#44331e;
+  --red:#ffaaa6; --red-soft:#442524; --blue:#8bb8ec; --blue-soft:#1d2a3a; color-scheme:dark;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--paper); color:var(--ink); font:var(--fs-base)/1.6 "Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif; }
+.wrap { width:var(--maxw); margin-inline:auto; }
+.icon { width:1.22em; height:1.22em; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+button, a, input, textarea, select { touch-action:manipulation; }
+:is(button,a,input,textarea,select,summary):focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+h2[tabindex="-1"]:focus { outline:0; }
+input[type=checkbox] { accent-color:var(--green); }
+header.top { background:#10483f; color:#fff; }
+header.top .wrap,.brand,.top-act,.top-act > * { display:flex; align-items:center; }
+header.top .wrap { flex-wrap:wrap; gap:10px; justify-content:space-between; padding-block:15px; }
+.brand { gap:12px; font-size:1.29rem; font-weight:700; letter-spacing:.035em; }
+#ed-label { font-size:.94rem; font-weight:500; color:#d2e9e5; padding-left:17px; margin-left:6px; border-left:1px solid #ffffff60; }
+.top-act { gap:5px; }
+.top-act > * { font-size:var(--fs-sm); color:inherit; padding:7px 12px; text-decoration:none; gap:7px; background:none; border:0; border-radius:7px; }
+.top-act > *:hover { background:#ffffff1c; }
+.top-act > *:focus-visible { outline-color:white; }
+#theme-toggle { border:1px solid #ffffff70; margin-left:6px; }
+.layout { display:grid; grid-template-columns:214px minmax(0,1fr); gap:clamp(20px,2.2vw,36px); align-items:start; padding:30px 0 24px; }
+.sidebar,.side { position:sticky; top:18px; max-height:calc(100dvh - 120px); overflow-y:auto; scrollbar-width:thin; }
+.sidebar { padding:0 4px 6px; }
+.sidebar h1 { margin:0 0 14px 10px; font-size:1.55rem; letter-spacing:.035em; }
+.nav-group { margin:16px 12px 5px; color:var(--ink-2); font-size:.8rem; letter-spacing:.08em; font-weight:bold; }
+.settings-nav a { display:flex; align-items:center; color:var(--ink); font-size:1rem; font-weight:500; text-decoration:none; gap:12px; padding:8px 12px; margin-bottom:3px; border-radius:9px; }
+.settings-nav a:hover { background:var(--surface); color:var(--green); }
+.settings-nav a[aria-current] { color:var(--green); background:var(--green-soft); font-weight:700; }
+#page-picker { display:none; }
+#local-update { display:grid; justify-items:start; gap:4px; margin-top:16px; border-top:1px solid var(--line); padding:13px 8px 5px; }
+#local-update strong { font-size:var(--fs-xs); }
+#local-update .hint { font-size:.8125rem; }
+#local-update .btn { display:inline-flex; gap:6px; align-items:center; }
+#local-update.updated strong { color:var(--green); }
+#local-update:has(#apply-update:not([hidden])) { background:var(--green-soft); padding:12px; border-radius:10px; }
+#check-update { color:var(--green); border:none; background:none; padding:2px 0; min-height:30px; font-weight:700; }
+#check-update:hover { text-decoration:underline; }
+.workspace { display:grid; gap:20px; grid-template-columns:minmax(0,1fr) minmax(254px,28%); align-items:start; }
+.workspace:not([data-page=sec-me],[data-page=sec-tpl]) { grid-template-columns:minmax(0,1fr); }
+.workspace:not([data-page=sec-me],[data-page=sec-tpl]) .side { display:none; }
+.pages,.workspace,.side { min-width:0; }
+#sec-me .hint { font-size:var(--fs-xs); }
+#welcome { color:var(--green); padding:8px 12px; border-left:3px solid; background:var(--green-soft); border-radius:0 6px 6px 0; }
+.presets { border-top:1px solid var(--line); padding-top:20px; }
+.presets h3 { margin:0 0 4px; font-size:1.1rem; }
+.presets h4 { margin:14px 0 6px; color:var(--ink-2); font-size:.88rem; }
+.preset-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.preset-grid .btn { background:var(--surface); min-height:40px; padding:7px 4px; }
+.preset-grid .btn[aria-pressed=true] { color:var(--green); background:var(--green-soft); border-color:var(--green); font-weight:700; }
+.preset-grid .btn[aria-pressed=true]::before { content:'✓'; margin-right:.4em; }
+#list-buttons { margin-top:6px; }
+/* 聚光燈跟隨式導覽教學（參考課程計畫審查） */
+.tut-overlay { display: none; position: fixed; inset: 0; z-index: 9000; pointer-events: none; }
+.tut-overlay.show { display: block; pointer-events: auto; }
+.tut-spotlight { position: fixed; border-radius: 16px; box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.7), 0 0 0 9999px rgba(15, 36, 24, 0.66); transition: left .35s cubic-bezier(.4, 0, .2, 1), top .35s cubic-bezier(.4, 0, .2, 1), width .35s cubic-bezier(.4, 0, .2, 1), height .35s cubic-bezier(.4, 0, .2, 1); z-index: 1; pointer-events: none; }
+.tut-card { position: fixed; background: var(--surface); color: var(--ink); border: 2px solid var(--green); border-radius: 16px; padding: 20px 22px; width: min(390px, calc(100vw - 24px)); box-shadow: 0 14px 44px rgba(0, 0, 0, 0.32); z-index: 2; pointer-events: auto; transition: left .35s cubic-bezier(.4, 0, .2, 1), top .35s cubic-bezier(.4, 0, .2, 1); display: grid; gap: 10px; }
+.tut-tag { display: inline-block; width: fit-content; background: var(--green-soft); color: var(--green); padding: 3px 12px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 700; }
+.tut-card h3 { margin: 0; font-size: var(--fs-md); line-height: 1.35; }
+.tut-card p { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.68; }
+.tut-nav { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+.tut-dots { display: flex; gap: 6px; flex: 1; align-items: center; }
+.tut-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); transition: background .2s, transform .2s; }
+.tut-dot.active { background: var(--green); transform: scale(1.3); }
+section.card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:clamp(18px,2vw,30px); display:grid; gap:16px; scroll-margin-top:16px; min-width:0; box-shadow:0 2px 5px #1b393a04; }
+section.card > * { min-width:0; }
+section.card > h2 { margin:0; font-size:var(--fs-lg); display:flex; align-items:center; gap:9px; }
+.page > h2 { line-height:1.4; margin-bottom:2px; }
+.hint { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; word-break: break-word; }
+.grid2 { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+label.f { display: grid; min-width:0; gap: 6px; font-weight: 700; font-size: var(--fs-sm); }
+label.f small { font-weight: 400; color: var(--ink-2); font-size: var(--fs-xs); }
+input[type=text], select, textarea { font: inherit; font-size: var(--fs-base); color: var(--ink); background:var(--surface); border:1px solid color-mix(in srgb,var(--ink-2) 28%,var(--surface)); border-radius:8px; padding:9px 12px; min-height:43px; width:100%; min-width:0; font-weight:500; }
+textarea { min-height: 92px; resize: vertical; line-height: 1.65; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.bad { border-color: var(--red) !important; background: var(--red-soft) !important; }
+.fix-tip { margin: 0; padding: 10px 14px; border: 2px solid var(--red); border-radius: 10px; background: var(--red-soft); color: var(--ink); font-weight: 700; font-size: var(--fs-sm); }
+button { font:inherit; cursor:pointer; }
+button:disabled { opacity:.58; cursor:default; }
+.btn { text-decoration:none; border: 1px solid var(--line); background:var(--surface-2); color: var(--ink); border-radius: 10px; padding: 9px 16px; min-height: 44px; font-size: var(--fs-sm); }
+.btn:hover { border-color: var(--ink-2); }
+.btn.pri { background: var(--green); border-color: var(--green); color: #fff; font-weight: 700; }
+:root[data-theme="dark"] .btn.pri { color: #0f1a12; }
+.btn.ghost { background: transparent; }
+.btn.danger { color: var(--red); }
+.btn.sm { padding: 6px 12px; min-height: 38px; font-size: var(--fs-xs); }
+.row-act { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 檔號表 */
+.cls-list { display: grid; gap: 12px; }
+.class-rules { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 16px; }
+.default-rules summary { color:var(--green); cursor:pointer; font-weight:bold; margin-bottom:6px; }
+.class-rules h3 { margin: 0 0 6px; font-size: var(--fs-base); }
+.rule-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.rule-row label, .rule-row select, .rule-row input, .rule-row textarea { min-width: 0; }
+.class-rules .cls-list:not(:empty) { margin-top: 12px; }
+.base-rule { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.base-rule textarea { field-sizing: content; min-height: 4.5em; font-size: var(--fs-sm); line-height: 1.55; font-weight: 500; }
+.base-rule select { font-size: var(--fs-sm); }
+.rule-row .row-act { grid-column: 1 / -1; margin: 0; justify-content: flex-end; }
+.cls-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; }
+.cls-custom { grid-column:1 / -1; display:grid; grid-template-columns:minmax(90px,1fr) minmax(100px,2fr) minmax(80px,1fr); gap:10px; }
+.cls-row .cls-act { gap: 6px; padding-bottom: 4px; flex-wrap: nowrap; }
+.cls-row .tag { font-size: var(--fs-xs); color: var(--green); font-weight: 700; }
+/* 範本卡片 */
+.tpl-list { display: grid; gap: 9px; }
+.tpl { border:1px solid var(--line); border-radius:10px; min-width:0; }
+.tpl summary { display:flex; align-items:center; gap:12px; padding:12px 16px; cursor:pointer; list-style:none; border-radius:9px; }
+.tpl summary b { overflow-wrap:anywhere; }
+.tpl summary::after { content:''; width:8px; height:8px; border:solid currentColor; border-width:0 1.7px 1.7px 0; transform:rotate(45deg); margin:-4px 3px 0 auto; flex:none; }
+.tpl[open] summary::after { transform:rotate(225deg); margin-top:4px; }
+.tpl .index { font-size:var(--fs-xs); font-variant-numeric:tabular-nums; color:var(--ink-2); }
+.tpl[open] { border-color:color-mix(in srgb,var(--green) 50%,var(--line)); }
+.tpl[open] summary,.tpl summary:hover { background:var(--green-soft); color:var(--green); }
+.tpl[open] summary { border-radius:9px 9px 0 0; }
+.tpl-fields { display:grid; gap:12px; padding:14px 16px 18px; }
+.tpl-fields > * { min-width:0; }
+.tpl-h .row-act { justify-content:flex-end; gap:5px; }
+.tpl-h .btn { padding:4px 10px; min-height:32px; background:none; }
+.tpl-fields > label small { display:none; }
+.tpl-fields textarea { min-height:108px; }
+.tpl-actions { align-items:center; }
+@media(min-width:681px) {
+  #sec-tpl { grid-template-columns:1fr auto; align-items:center; }
+  #sec-tpl > details, #tpl-list { grid-column:1/-1; }
+}
+#add-tpl,#add-rule,#add-contact,#add-emgrp,#add-cls { color:var(--green); font-weight:700; }
+#sec-tpl .qa ul { font-size:var(--fs-xs); color:var(--ink-2); padding-left:1.5em; margin-bottom:0; }
+.var-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 2px; font-size: var(--fs-xs); color: var(--ink-2); }
+.var-chip { border: 1px solid var(--brown); background: var(--brown-soft); color: var(--ink); border-radius: 999px; padding: 2px 10px; font-size: var(--fs-xs); font-weight: 700; min-height: 28px; }
+.var-chip:hover { filter: brightness(0.96); }
+.co { display: grid; gap: 10px; background: var(--surface-2); border-radius: 10px; padding: 10px 12px; }
+.co-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; }
+.co .chk { display: flex; gap: 8px; align-items: center; font-weight: 700; font-size: var(--fs-sm); cursor: pointer; }
+.co .chk small { font-weight: 400; color: var(--ink-2); font-size: var(--fs-xs); }
+.co-rows, .contact-list { display: grid; gap: 10px; }
+.co-head .co-pick { width: auto; flex: 1 1 225px; max-width: 100%; min-width: 0; }
+.contact-panel { background: var(--surface-2); padding: 14px; border-radius: 12px; display: grid; gap: 10px; }
+.contact-panel .hint { margin: 0; }
+.contact-panel .contact-row { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) auto; gap: 10px; align-items: end; }
+.contact-panel .contact-row label { min-width: 0; }
+.contact-panel .contact-row input { background: var(--surface); }
+.linked-info { grid-column: 1 / -1; color: var(--ink-2); display:flex; align-items:center; gap:10px; flex-wrap:wrap; overflow-wrap:anywhere; font-size:var(--fs-sm); }
+.linked-info:empty {display:none;}
+.co-row input[readonly] {background:var(--surface-2);}
+.co-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.co-row .btn { margin-bottom: 4px; }
+.co.off .co-rows, .co.off .co-act { display: none; }
+.tips { background: var(--blue-soft); border-radius: 12px; padding: 14px 18px; font-size: var(--fs-sm); }
+.tips ul, .tips ol { margin: 6px 0 0; padding-left: 1.35em; display: grid; gap: 4px; }
+.tips .row-act { margin-top: 10px; }
+.opt-box { border-top: 1px dashed var(--line); padding-top: 12px; display: grid; gap: 10px; }
+.opt-box > b { font-size: var(--fs-sm); color: var(--ink); }
+.opt-chk { display: flex; gap: 10px; align-items: flex-start; font-size: var(--fs-sm); cursor: pointer; }
+.opt-chk input { width: 18px; height: 18px; margin-top: 3px; flex: none; }
+.opt-chk small { display: block; color: var(--ink-2); font-size: var(--fs-xs); font-weight: 400; }
+code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; font-size: 0.92em; }
+/* 右側預覽 */
+.side { display:grid; gap:16px; }
+.side section.card { gap:10px; padding:19px; }
+.side section.card h2 { font-size:1.04rem; }
+.side .icon { color:var(--green); }
+.gw-signmenu { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.gw-sm-h,.gw-signmenu strong { grid-column:1/-1; font-weight:700; font-size:var(--fs-xs); color:var(--green); margin:2px 0; overflow-wrap:anywhere; }
+.gw-sm-tpl { color:var(--ink); font-size:.9rem; padding:8px 4px; min-height:38px; background:var(--surface-2); border:1px solid var(--line); border-radius:7px; overflow-wrap:anywhere; }
+.gw-sm-tpl small:not(:empty) { display:block; font-size:.82rem; color:var(--ink-2); }
+.gw-sm-tpl:hover { color:var(--green); border-color:var(--green); }
+.check { list-style:none; margin:0; padding:0; font-size:var(--fs-xs); display:grid; gap:9px; color:var(--ink-2); }
+.check li { display:flex; gap:9px; align-items:baseline; }
+.check li::before { content:'○'; color:var(--ink-2); flex:none; width:17px; text-align:center; }
+.check li.ok::before { content:'✓'; color:var(--green); background:var(--green-soft); border-radius:50%; font-weight:700; font-size:12px; line-height:17px; }
+.side .hint { font-size:var(--fs-xs); }
+.co-warn { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--brown-soft); border: 1px solid var(--brown); font-size: var(--fs-xs); color: var(--ink); display: grid; gap: 6px; }
+.co-warn[hidden] { display: none; }
+.co-warn button { justify-self: start; }
+.pin-tip { margin: 10px 0 0; padding: 9px 12px; border-radius: 10px; background: var(--surface); border: 1px dashed var(--brown); font-size: var(--fs-xs); color: var(--ink); }
+/* 底部儲存列 */
+.savebar { position:fixed; inset:auto 0 0; z-index:10; background:var(--surface); border-top:1px solid var(--line); box-shadow:0 -4px 15px #112d3006; }
+.savebar .wrap { display:flex; gap:12px; align-items:center; padding-block:13px; }
+.badge,#save { display:flex; align-items:center; gap:8px; }
+.badge { font-size:var(--fs-xs); color:var(--ink-2); }
+.savebar:has(.msg:not(:empty)) .badge { display:none; }
+.savebar .msg { flex:1; min-width:0; margin:0; font-size:var(--fs-sm); overflow-wrap:anywhere; line-height:1.45; max-height:22vh; overflow:auto; }
+.savebar button { flex:none; }
+.savebar .msg.ok { color: var(--green); font-weight: 700; }
+.savebar .msg.err { color: var(--red); font-weight: 700; }
+.savebar .btn.pri { font-size: var(--fs-md); padding: 10px 26px; }
+/* 頁尾 */
+footer.foot { padding-block: 4px 110px; font-size: var(--fs-sm); color: var(--ink-2); }
+footer.foot .wrap { display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; align-items: center; }
+footer.foot p { margin: 0; }
+.site-credit__author { color: inherit; text-decoration: none; border-bottom: 1px dotted currentColor; }
+.site-credit__author:hover { color: var(--green); }
+.ver { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 14px; font-size: var(--fs-xs); }
+@media(min-width:841px) and (max-height:825px) {
+  .layout { padding-top:20px; }
+  .settings-nav a { padding-block:7px; }
+  .nav-group { margin-top:11px; }
+  #sec-me { gap:12px; padding-block:20px; }
+  .presets { padding-top:15px; }
+  .presets h4 { margin-top:10px; }
+}
+@media(min-width:841px) {
+  .sidebar:has(#apply-update:not([hidden])) { display:flex; flex-direction:column; }
+  .sidebar:has(#apply-update:not([hidden])) .settings-nav { order:1; }
+  #local-update:has(#apply-update:not([hidden])) { margin:0 0 12px; }
+}
+@media(max-width:1120px) {
+  .layout { grid-template-columns:192px minmax(0,1fr); gap:18px; }
+  .workspace { grid-template-columns:minmax(0,1fr); }
+  .side { position:static; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:none; overflow:visible; align-items:start; }
+}
+@media(max-width:840px) {
+  .layout { grid-template-columns:minmax(0,1fr); gap:12px; padding-top:16px; }
+  .sidebar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; position:static; overflow:visible; max-height:none; }
+  .sidebar h1 { font-size:1.2rem; margin:0; }
+  .settings-nav { display:none; }
+  #page-picker { display:block; width:auto; flex:1; }
+  #local-update { margin:0; padding:0; border:none; display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
+  #local-update .hint { flex:auto; }
+  .top-act > * { padding:5px 7px; }
+  .top-act { flex-wrap:wrap; }
+  .savebar .msg { font-size:.86rem; }
+}
+@media (max-width: 680px) {
+  header.top .wrap { justify-content:center; gap:8px; padding-block:10px; }
+  #ed-label { font-size:.8rem; margin:0; padding-left:9px; }
+  .brand { font-size:1.05rem; gap:8px; }
+  .brand svg { width:28px; height:30px; }
+  .top-act { gap:0; justify-content:center; }
+  .top-act > * { font-size:.83rem; padding:6px; gap:4px; }
+  #theme-toggle { margin-left:2px; }
+  .side { grid-template-columns:minmax(0,1fr); }
+  .side .preview { order:-1; }
+  .savebar .wrap { justify-content:flex-end; flex-wrap:wrap; gap:7px; padding-block:9px; }
+  .badge { font-size:.8rem; gap:4px; }
+  .savebar .msg:not(:empty) { flex:1 0 100%; max-height:14vh; }
+  .savebar .btn { padding:7px 14px; font-size:.96rem; }
+  footer.foot { padding-bottom:calc(96px + 14vh); }
+  html { scroll-padding-bottom:calc(86px + 14vh); }
+  .preset-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .tpl-fields { padding:12px; }
+  .tpl-h .btn { padding:4px 7px; font-size:.83rem; }
+  .co-head .chk { flex-wrap:wrap; }
+  #local-update .hint { order:3; flex-basis:100%; }
+  #local-update .hint:empty { display:none; }
+  .grid2 { grid-template-columns: 1fr; }
+  .cls-row, .cls-custom, .rule-row { grid-template-columns: minmax(0,1fr); }
+  .cls-row .grow { grid-column: 1 / -1; }
+  .cls-row .cls-act { grid-column: 1 / -1; padding-bottom: 0; flex-wrap: wrap; }
+  .co-row, .contact-panel .contact-row { grid-template-columns: minmax(0,1fr); }
+  footer.foot .wrap { justify-content: center; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* 幫助抽屜與常用群組 */
+.help-back { position: fixed; inset: 0; z-index: 60; background: rgba(10, 20, 15, 0.5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.help-back[hidden] { display: none; }
+.help-card { width: min(760px, 100%); max-height: 86vh; display: flex; flex-direction: column; background: var(--surface); color: var(--ink); border: 2px solid var(--green); border-radius: var(--radius); box-shadow: 0 20px 50px rgba(0,0,0,0.3); overflow: hidden; }
+.help-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; background: var(--green); color: #fff; }
+.help-head h2 { margin: 0; font-size: var(--fs-lg); }
+:root[data-theme=dark] .help-head { background:#145349; }
+.help-head button { border: 1px solid rgba(255,255,255,0.7); background: transparent; color: #fff; border-radius: 8px; padding: 3px 11px; font-size: var(--fs-sm); cursor: pointer; }
+.help-body { padding: 16px 20px; overflow-y: auto; display: grid; gap: 14px; font-size: var(--fs-sm); }
+.help-whatsnew { background: var(--green-soft); border: 1px solid var(--green); border-radius: 10px; padding: 12px 14px; }
+.help-whatsnew h3 { margin: 0 0 6px; font-size: var(--fs-md); color: var(--green); }
+.help-whatsnew ul { margin: 0; padding-left: 1.3em; }
+details.qa { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); padding: 10px 13px; }
+#list-buttons[open] summary { margin-bottom: 10px; }
+details.qa summary { font-weight: 700; cursor: pointer; color: var(--ink); }
+details.qa p { margin: 8px 0 0; color: var(--ink-2); }
+.emgrp-list { display: grid; gap: 8px; margin: 8px 0; }
+.emgrp-row { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 680px) { .emgrp-row { grid-template-columns: 1fr; } }
+.fb-card { background: linear-gradient(135deg, var(--green-soft), var(--surface)); border: 2px solid var(--green); }
+.fb-card a { color: var(--blue); }
+#review-settings { margin:0; }
+[data-director-preset][aria-pressed=true] { border-color:var(--green); color:var(--green); background:var(--green-soft); }
+#review-settings summary { cursor:pointer; font-weight:bold; color:var(--green); margin-bottom:8px; }
+#review-settings .emgrp-row { grid-template-columns:minmax(90px,1fr) minmax(150px,2fr) auto; }
+#review-settings textarea { min-height:46px; resize:vertical; field-sizing:content; }
+#review-settings h3 { margin:20px 0 8px; font-size:var(--fs-md); }
+#review-settings .emgrp-row { align-items:start; }
+@media(max-width:680px){ #review-settings .emgrp-row { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <svg width="35" height="38" viewBox="0 0 36 38" aria-hidden="true">
+        <path fill="#fff" d="M7 2h14l8 8v22a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3Z"/>
+        <path fill="#8bd6c0" d="M21 2v8h8Z"/>
+        <path stroke="#135b54" stroke-width="2.3" stroke-linecap="round" d="M10 10h5m-5 6h12m-12 6h6"/>
+        <circle cx="25" cy="27" r="10" fill="#ffc870" stroke="#10483f" stroke-width="2"/>
+        <path d="m20.5 27 3 3 6-6" fill="none" stroke="#10483f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>公文小幫手</span><span id="ed-label">新北市中和高中</span>
+    </div>
+    <div class="top-act">
+      <a href="local-preview.html" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12q10-15 20 0-10 15-20 0ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/></svg>本機預覽</a>
+      <button type="button" id="tour-open"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM7.5 16.5l3-6 6-3-3 6Z"/></svg>操作導覽</button>
+      <button type="button" id="help-open" title="使用說明與問題回報"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9 9a3 3 0 1 1 4 2.83q-1 .4-1 2.17m0 3h.01"/></svg>幫助</button>
+      <button type="button" id="theme-toggle" aria-label="切換淺色或深色模式"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg><span>深色</span></button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap layout">
+  <div class="sidebar">
+    <h1>我的設定</h1>
+    <nav aria-label="設定分類" class="settings-nav">
+        <a href="#sec-me"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>職務與清單</a>
+        <div class="nav-group">公文作業</div><a href="#sec-tpl"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6M14 3v6h6l-6-6ZM8 9h2M8 13h4m2 5 6-6 2 2-6 6-3 1 1-3Z"/></svg>擬辦範本</a>
+        <a href="#sec-contacts"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM3 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1m0-16a4 4 0 0 1 0 8m2 3a4 4 0 0 1 3 4v1"/></svg>會辦對象</a>
+        <a href="#sec-review"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-9l-6 4V7a3 3 0 0 1 3-3ZM7 9h10M7 13h6"/></svg>會辦與核稿意見</a>
+        <a href="#sec-cls"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg>歸檔分類</a>
+        <div class="nav-group">其他設定</div><a href="#sec-web"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM3 12h18M12 3c-5 4-5 14 0 18 5-4 5-14 0-18Z"/></svg>校網公告</a>
+        <a href="#sec-mail"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM2 7l10 7L22 7"/></svg>寄信與群組</a>
+        <a href="#sec-io"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h17l-4-4m5 14H4l4 4M3 7v4m18 6v-4"/></svg>備份與分享</a>
+    </nav>
+    <select id="page-picker" aria-label="設定分類"><option value="sec-me">職務與清單</option><option value="sec-tpl">擬辦範本</option><option value="sec-contacts">會辦對象</option><option value="sec-review">會辦與核稿意見</option><option value="sec-cls">歸檔分類</option><option value="sec-web">校網公告</option><option value="sec-mail">寄信與群組</option><option value="sec-io">備份與分享</option></select>
+    <div id="local-update" hidden>
+    <strong id="update-version" role="status" aria-live="polite"></strong>
+    <span id="update-result" class="hint" role="status" aria-live="polite"></span>
+    <button class="btn sm" type="button" id="check-update"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 9a8.5 8.5 0 1 0 .25 5M20 4v5h-5"/></svg>檢查更新</button>
+    <button class="btn sm pri" type="button" id="apply-update" hidden>立即更新</button>
+  </div>
+  </div>
+  <div class="workspace">
+    <div class="pages">
+      <section class="card page" id="sec-me" aria-labelledby="h-me">
+        <h2 id="h-me" tabindex="-1">職務與清單</h2>
+        <p class="hint" id="welcome" hidden>第一次使用可直接選下方的職務範例，再按「儲存設定」。</p>
+        <div class="grid2">
+          <label class="f">處室
+            <select id="office">
+              <option value="">請選擇</option>
+              <option>教務處</option><option>學務處</option><option>總務處</option><option>輔導室</option>
+              <option>人事室</option><option>會計室</option><option>圖書館</option><option>校長室</option><option>其他</option>
+            </select>
+          </label>
+          <label class="f">職稱
+            <input type="text" id="title" placeholder="教學組長" autocomplete="off">
+          </label>
+        </div>
+        <p class="hint">處室和職稱用來切換歸檔分類及常用意見。公文權限與校網發布身分維持原設定。</p>
+        <div class="presets" id="role-presets">
+          <h3>快速套用職務</h3>
+          <p class="hint">組長範例保留自訂擬辦。主任範例保留原擬辦和會辦對象，切換為主管意見庫。</p>
+          <h4>組長</h4>
+          <div class="preset-grid">
+            <button class="btn" type="button" data-role-preset="teaching">教學組長</button>
+            <button class="btn" type="button" id="apply-chief" hidden>資訊組長</button>
+            <button class="btn" type="button" data-role-preset="student">生教組長</button>
+            <button class="btn" type="button" data-role-preset="general">事務組長</button>
+            <button class="btn" type="button" data-role-preset="counseling">輔導組長</button>
+          </div>
+          <h4>主任</h4>
+          <div class="preset-grid" aria-label="各處室主任一鍵範例">
+            <button class="btn ghost" type="button" data-director-preset="acad_dir">教務主任</button>
+            <button class="btn ghost" type="button" data-director-preset="stud_dir">學務主任</button>
+            <button class="btn ghost" type="button" data-director-preset="gen_dir">總務主任</button>
+            <button class="btn ghost" type="button" data-director-preset="coun_dir">輔導主任</button>
+            <button class="btn ghost" type="button" data-director-preset="hr_dir">人事主任</button>
+            <button class="btn ghost" type="button" data-director-preset="acct_dir">會計主任</button>
+          </div>
+        </div>
+        <details class="qa" id="list-buttons">
+          <summary>文號下方顯示的按鈕</summary>
+          <div style="display:flex;flex-wrap:wrap;gap:6px 18px">
+            <label class="opt-chk"><input type="checkbox" data-list-key="post">校網</label>
+            <label class="opt-chk"><input type="checkbox" data-list-key="save">存檔</label>
+            <label class="opt-chk"><input type="checkbox" data-list-key="email">寄信</label>
+            <label class="opt-chk"><input type="checkbox" data-list-key="sign">簽辦、會辦與會核</label>
+            <label class="opt-chk"><input type="checkbox" data-list-key="archive">判存與批次判存</label>
+          </div>
+          <p class="hint">這裡只調整按鈕顯示。是否自動送件請在「簽辦」裡設定「主辦自動傳送」。</p>
+        </details>
+      </section>
+      <section class="card page" id="sec-tpl" aria-labelledby="h-tpl" hidden>
+        <h2 id="h-tpl" tabindex="-1">擬辦範本</h2>
+        <div class="row-act tpl-actions">
+          <button class="btn" type="button" id="add-tpl">＋ 新增範本</button>
+          <button class="btn ghost" type="button" id="add-suggested">加入建議範本</button>
+        </div>
+        <details class="qa">
+          <summary>怎麼使用活動、時間和指定會辦？</summary>
+          <ul>
+            <li>可按「複製」保留原範本，再編輯副本。使用上移、下移調整順序。</li>
+            <li>SPEED 會依原函帶入 <code>{活動}</code> 和 <code>{時間}</code>。找不到明確資料時保留提示，供你補齊。</li>
+            <li>不設會辦對象時走陳核。勾選「指定會辦人員」後，每人一列。左欄填姓名或系統清單中的完整顯示文字，右欄填所屬單位。一人順會，兩人以上並會。</li>
+          </ul>
+        </details>
+        <div class="tpl-list" id="tpl-list"></div>
+      </section>
+      <section class="card page" id="sec-contacts" aria-labelledby="h-contacts" hidden>
+        <h2 id="h-contacts" tabindex="-1">會辦對象</h2>
+        <div class="contact-panel">
+          <p class="hint">每人一列，儲存後就能在公文清單和 SPEED 選用。若範本綁定「業務」，人員異動時只要更新這裡。</p>
+          <div id="contact-list" class="contact-list"></div>
+          <div class="row-act"><button class="btn sm" type="button" id="add-contact">＋ 新增常用會辦對象</button></div>
+          <p class="hint" id="contact-status"></p>
+        </div>
+      </section>
+      <section class="card page" id="sec-review" aria-labelledby="h-review" hidden>
+        <h2 id="h-review" tabindex="-1">會辦與核稿意見</h2>
+        <details id="review-settings">
+          <summary>目前職務　<span id="review-profile"></span></summary>
+          <p class="hint">左邊填按鈕名稱，右邊填完整意見。儲存後，承辦人的「內會」及主管的「會辦陳核」都會使用本職務的會辦意見。主管的「如擬陳核」「如擬決行」固定送出「如擬。」。</p>
+          <h3>會辦意見 · 收到會辦時使用</h3>
+          <div id="review-co" class="emgrp-list"></div>
+          <button class="btn sm" type="button" id="add-review-co">＋ 新增會辦意見</button>
+          <h3>核稿意見 · 本處室陳上來的公文</h3>
+          <div id="review-check" class="emgrp-list"></div>
+          <button class="btn sm" type="button" id="add-review-check">＋ 新增核稿意見</button>
+        </details>
+      </section>
+      <section class="card page" id="sec-cls" aria-labelledby="h-cls" hidden>
+        <h2 id="h-cls" tabindex="-1">歸檔分類</h2>
+        <p class="hint">常用分類可留空，選好後會優先出現在單件和批次判存選單。案次與年限由公務雲帶入。</p>
+        <div class="row-act"><span class="hint" id="catalog-source"></span>
+          <button id="catalog-all" class="btn sm" type="button" aria-pressed="false" hidden>全部分類</button>
+        </div>
+        <div class="cls-list" id="cls-list"></div>
+        <div class="row-act"><button class="btn" type="button" id="add-cls">＋ 新增常用分類</button></div>
+        <div class="class-rules">
+          <h3>主旨關鍵字自動分類</h3>
+          <p class="hint" id="rule-help">主旨含任一關鍵字就會預選分類號，同一列用頓號分隔。自己新增的規則優先，多列符合時先用最上面一列。</p>
+          <div class="cls-list" id="rule-list"></div>
+          <div class="row-act"><button class="btn" type="button" id="add-rule">＋ 新增關鍵字規則</button></div>
+        </div>
+        <details class="class-rules default-rules">
+          <summary>預設分類規則</summary>
+          <p class="hint">各處室起初都啟用以下規則。可直接增刪關鍵字、改選分類號或刪除整列。儲存後只套用到目前處室和職稱。想選其他處室的分類，可按上方「全部分類」。</p>
+          <div class="cls-list" id="base-rule-list"></div>
+        </details>
+      </section>
+      <section class="card page" id="sec-web" aria-labelledby="h-web" hidden>
+        <h2 id="h-web" tabindex="-1">校網公告</h2>
+        <label class="f">校網後台網址 <small>選填，僅限中和高中 RPage</small>
+          <input type="text" id="create-url" placeholder="https://www.chshs.ntpc.edu.tw/platform/home.php" autocomplete="off" aria-describedby="create-url-hint">
+        </label>
+        <p class="hint" id="create-url-hint">請填寫中和高中 RPage 網址，不含查詢參數或登入資訊。</p>
+        <div class="row-act">
+          <button class="btn sm" type="button" id="test-create-url">檢查網址格式</button>
+        </div>
+        <div class="opt-box">
+          <b>同步存檔</b>
+          <label class="opt-chk">
+            <input type="checkbox" id="save-copy">
+            <span>試填成功後，同時存一份到「下載／公文」<small>存原函、電子附件與可核對的簽辦歷程。連結「公文」資料夾後會先比對同案，缺件才補。試填不會上傳或發布。</small></span>
+          </label>
+        </div>
+      </section>
+      <section class="card page" id="sec-mail" aria-labelledby="h-mail" hidden>
+        <h2 id="h-mail" tabindex="-1">寄信與群組</h2>
+        <div class="row-act"><a class="btn" href="mail-setup.html" target="_blank" rel="noopener">開啟寄信設定 ↗</a></div>
+        <div class="opt-box">
+          <b>常用收件人群組</b>
+          <p class="hint">多個信箱請用逗號分隔。群組只存於本機，儲存設定不會寄信。</p>
+          <div class="emgrp-list" id="emgrp-list"></div>
+          <div class="row-act"><button class="btn sm" type="button" id="add-emgrp">＋ 新增收件人群組</button></div>
+        </div>
+      </section>
+      <section class="card page" id="sec-io" aria-labelledby="h-io" hidden>
+        <h2 id="h-io" tabindex="-1">備份與分享</h2>
+        <p class="hint">匯入後可先查看內容，再按「儲存設定」套用。分享給同事前請移除姓名、信箱和個案資料。</p>
+        <div class="row-act">
+          <button class="btn" type="button" id="export">匯出設定檔</button>
+          <button class="btn" type="button" id="import">匯入設定檔</button>
+        </div>
+        <div class="opt-box">
+          <label class="opt-chk"><input type="checkbox" id="export-with-groups"><span>匯出含我的轉寄群組信箱（分享同事建議取消）</span></label>
+          <label class="opt-chk"><input type="checkbox" id="export-with-contacts"><span>匯出另存的常用會辦名單（個人備份用）</span></label>
+          <input type="file" id="import-file" accept="application/json,.json" hidden>
+        </div>
+        <p class="hint">未勾選常用會辦名單時，連動業務只匯出業務名稱。匯入前請先設定該業務的人員。固定人員仍會隨範本匯出。</p>
+      </section>
+    </div>
+    <aside class="side" aria-label="設定進度與預覽">
+      <section class="card checks">
+        <h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 5l1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2"/></svg>設定檢查</h2>
+        <ul class="check" id="check">
+          <li data-k="me">填好職稱</li>
+          <li data-k="cls">常用分類已選或留空</li>
+          <li data-k="tpl">至少一個擬辦範本</li>
+          <li data-k="url">校網網址符合本校格式或留空</li>
+        </ul>
+        <div class="co-warn" id="co-warn-box" hidden role="status">
+          <span id="co-warn-text"></span>
+          <button class="btn sm" type="button" id="co-warn-jump">前往修改</button>
+        </div>
+      </section>
+      <section class="card preview">
+        <h2 id="preview-title">擬辦範本預覽</h2>
+        <p class="hint">點選名稱可前往編輯。</p>
+        <div class="gw-signmenu" id="preview"></div>
+      </section>
+    </aside>
+  </div>
+  </div>
+</main>
+
+<div class="savebar" id="savebar" role="region" aria-label="儲存">
+  <div class="wrap">
+    <span class="badge"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5ZM12 14v3"/></svg><span id="state-badge">尚未設定</span></span>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+    <button class="btn ghost" type="button" id="reload">放棄修改</button>
+    <button class="btn pri" type="button" id="save"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H3V3ZM8 3v6h8V3M7 21v-8h10v8"/></svg>儲存設定</button>
+  </div>
+</div>
+
+<footer class="foot">
+  <div class="wrap">
+    <p class="site-credit">感謝原版開源計畫 · <a href="https://cagoooo.github.io/Akai/tool/156/" target="_blank" rel="noopener noreferrer" class="site-credit__author">工具介紹</a> · <a href="https://github.com/cagoooo/tw-school-gongwen-autofill" target="_blank" rel="noopener noreferrer" class="site-credit__author">原始碼與 MIT 授權</a></p>
+    <p class="ver" id="ver">公文自動填入</p>
+  </div>
+</footer>
+<div class="help-back" id="help-modal" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
+  <div class="help-card">
+    <div class="help-head">
+      <h2 id="help-title">幫助與常見問題</h2>
+      <button type="button" id="help-close" aria-label="關閉幫助視窗">關閉 ✕</button>
+    </div>
+    <div class="help-body">
+      <div class="help-whatsnew">
+        <h3 style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+          <span>中和高中設定版<span id="help-ver"></span></span>
+          <button class="btn sm" type="button" id="env-check-btn">檢查本機設定</button>
+        </h3>
+        <div id="problem-copy">遇到問題時，可複製範本，補充操作步驟後貼給校內維護者。不會自動傳送。</div>
+        <div id="env-check-result" hidden style="margin:6px 0 10px;padding:8px 11px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:var(--fs-xs);white-space:pre-line"></div>
+        <ul>
+          <li>本版可管理常用擬辦、會辦對象、職務、歸檔分類及轉寄群組，並可備份設定。</li>
+          <li>設定檢查只看本機欄位，沒有測試公文系統或校網連線。</li>
+        </ul>
+      </div>
+      <details class="qa fb-card" id="sec-feedback" aria-labelledby="h-fb">
+        <summary id="h-fb">承辦與主管操作說明</summary>
+        <p class="hint">主管在「待審核」和「會辦陳核」按「快填」，可選陳核、決行、會辦或只快填。選會辦時，一人順會、多人並會。點選意見即依所選方式辦理。外會請開原站會辦設定。會辦陳核決行後，再由受會人簽收並會畢。承辦人可在內會選會畢或陳核，在已決待歸辦理單件或批次判存。請勿將公文內容、密碼或憑證資料存入設定。</p>
+        <p class="hint">承辦列「存檔」會向 SPEED 要求匯出 PDF 和下載來文附件，請檢查下載結果。在 SPEED 左下角開啟「公文小幫手」。承辦案件改選範本再填入，會取代右側原擬辦。「填入並存檔」會按系統存檔，不傳送。</p>
+        <p class="hint">承辦列「簽辦」預設自動傳送，選範本即啟動正式送件。取消自動傳送後會記住，只填個人意見。「一鍵陳核」「一鍵順會」「一鍵並會」會在核對通過後正式送件，小幫手不再詢問。要練習請到「本機預覽」使用示範 PDF。</p>
+      </details>
+      <details class="qa" open>
+        <summary>還沒選常用分類，可以先儲存嗎？</summary>
+        <p>可以。整列留空即可。單件和批次判存都會先看個人規則，再比對預設規則。改過的規則會用你指定的分類，未修改的會優先沿用上次成功判存的同類選擇。常用分類會排在選單前面。儲存設定不會寫入公文。</p>
+      </details>
+      <details class="qa">
+        <summary>切換職務會改變系統權限嗎？</summary>
+        <p>不會。職務範例會切換本機職稱、處室、擬辦範本與常用歸檔分類。校網的資料建立者與資料群組由系統決定。</p>
+      </details>
+      <details class="qa">
+        <summary>為什麼不能填入個人意見？</summary>
+        <p>請先展開可編輯的個人意見欄。承辦案件選新範本會取代原擬辦，勾選「主辦自動傳送」時會從承辦清單直接送件。選完範本後若再手動修改右側意見，小幫手會保留後來輸入的內容並停止自動傳送。已決行或唯讀的公文無法填入。滿三分鐘後，請按「重讀本案」並重新核對限辦日。若填入後顯示「待核對」，請直接查看公文原頁，不要重複填入。</p>
+      </details>
+      <details class="qa">
+        <summary>試填公告會公開嗎？</summary>
+        <p>「試填公告」只填入空白新稿並核對無效狀態，不上傳、不提交。「正式發布」會將狀態改為有效、附上選定檔案並按「新增並返回」。只想測試時，核對後按校網的「取消」。</p>
+      </details>
+      <details class="qa">
+        <summary>會讀取自然人憑證 PIN 碼嗎？</summary>
+        <p>本版未啟用簽章，不接觸 PIN。後續簽核規劃只在本人操作同案時，判斷 PIN 是否已填。如需讀取欄位值，只在該頁判斷，不留存、不傳遞、不代填，也不代按確認。</p>
+      </details>
+      <details class="qa">
+        <summary>批次判存是否預設全選？</summary>
+        <p>每次開窗預設全不勾選，可全選及取消全選。按「開始批次判存」就會逐案正式辦理，每件各自核對文號和三分鐘時效。請先完成必要通知，Gmail 草稿不算已寄出。</p>
+      </details>
+    </div>
+  </div>
+</div>
+<div class="tut-overlay" id="tut-overlay" role="dialog" aria-modal="true" aria-labelledby="tut-title">
+  <div class="tut-spotlight" id="tut-spotlight"></div>
+  <div class="tut-card" id="tut-card">
+    <span class="tut-tag" id="tut-tag">步驟 1 / 5</span>
+    <h3 id="tut-title"></h3>
+    <p id="tut-desc"></p>
+    <div class="tut-nav">
+      <div class="tut-dots" id="tut-dots"></div>
+      <button class="btn sm ghost" type="button" id="tut-skip">跳過</button>
+      <button class="btn sm" type="button" id="tut-prev">← 上一步</button>
+      <button class="btn sm pri" type="button" id="tut-next">下一步 →</button>
+    </div>
+  </div>
+</div>
+<script src="edition.js"></script>
+<script src="sign-templates.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,180 @@
+// 一個 SPEED 送件工作只可使用一個新開的流程視窗。不把草稿、網址或人員寫進儲存區。
+(function (root) {
+  'use strict';
+  const host = 'https://doc2-4.ntpc.gov.tw';
+  const editor = '/SPEED30/SUPERDESK/SUPERDESK/Editor';
+  const co = '/NTPC_SOD20/ODCM/ODCMPRESETFLOW.aspx';
+  const review = '/NTPC_SOD20/ODCM/ODCMSETDECISPEED.aspx';
+  const ttl = 180000;
+  let pending = null;
+  (root.GW_NTPC_WORK_BUSY ??= Object.create(null)).broker=()=>pending!==null;
+  const usedNonces=new Map();
+  const deny = () => ({ok:false});
+  // 只有試跑訊息帶旗標。舊流程頁不能接手試跑，亦不可中途變更模式。
+  const mode = j => j.trialOnly ? {trialOnly:true} : {};
+  const token = n => typeof n === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(n);
+  function validPlan(p) {
+    if (!p || !Array.isArray(p.targets)) return false;
+    const count = p.targets.length;
+    const valid = s => typeof s === 'string' && !!s && s === s.trim() && !/[{}\r\n]|未指定|待填|請改姓名|範例/.test(s);
+    return p.method === (count ? count === 1 ? '順會' : '並會' : '陳核') &&
+      p.action === (count ? '會辦' : '陳核') &&
+      p.targets.every(t => t && valid(t.unit) && valid(t.parent)) &&
+      new Set(p.targets.map(t => t.unit)).size === count;
+  }
+  function parse(url) {
+    try {
+      const u = new URL(url);
+      if (u.origin !== host || u.username || u.password || u.hash) return null;
+      if (u.pathname === editor) return {path:editor};
+      if (u.pathname !== co && u.pathname !== review) return null;
+      const fields = u.searchParams.getAll(u.pathname === co ? 'CNO_CODE' : 'ACT_DATA');
+      if (fields.length !== 1 || u.searchParams.has(u.pathname===co?'ACT_DATA':'CNO_CODE')) return null;
+      const nums = u.pathname === co ? fields : fields[0].split('@').slice(1,-1).filter(v=>/^\d{10}$/.test(v));
+      if (nums.length !== 1 || !/^\d{10}$/.test(nums[0])) return null;
+      return {path:u.pathname,docNo:nums[0]};
+    } catch { return null; }
+  }
+  function clear(job) {
+    if (pending !== job) return;
+    pending = null;
+    clearTimeout(job.timer);
+    chrome.tabs.onCreated.removeListener(job.created);
+    chrome.tabs.onRemoved.removeListener(job.removed);
+    job.prior.length = 0;
+    job.tabs.clear();
+  }
+  function live(job) {
+    const n = Date.now();
+    if (!job || pending !== job) return false;
+    if (n < job.last || n - job.startedAt >= ttl) { clear(job); return false; }
+    job.last = n;
+    return true;
+  }
+  const source = (s,j) => s.tab.id === j.id && s.documentId === j.documentId &&
+    parse(s.url)?.path === editor && parse(s.tab.url)?.path === editor;
+  const verify = (job,phase,more={}) => chrome.tabs.sendMessage(job.id,
+    {type:'GWS_CHECK', nonce:job.nonce, phase, ...more}, {documentId:job.documentId});
+  function stop(job,reason) {
+    if (live(job)) {
+      clear(job);
+      verify(job,'stop',{reason}).catch(()=>{});
+    }
+    return deny();
+  }
+  async function begin(m,s) {
+    const now = Date.now();
+    for (const [key,expiry] of usedNonces) if (now>=expiry) usedNonces.delete(key);
+    if (live(pending) || usedNonces.has(m.nonce) || !token(m.nonce) || parse(s.url)?.path !== editor || parse(s.tab.url)?.path !== editor ||
+        !Number.isSafeInteger(m.startedAt) || m.startedAt > now || now-m.startedAt >= ttl ||
+        (m.trialOnly!==undefined && m.trialOnly!==true) ||
+        !/^\d{10}$/.test(m.docNo) || !validPlan(m.plan)) return deny();
+    usedNonces.set(m.nonce, m.startedAt+ttl);
+    const j = pending = { id:s.tab.id, documentId:s.documentId, docNo:m.docNo, incognito:!!s.tab.incognito,
+      startedAt:m.startedAt, last:now, plan:m.plan, nonce:m.nonce, path:m.plan.targets.length ? co : review,
+      trialOnly:m.trialOnly, tabs:new Set(), prior:[], used:new Set(), sequence:0, phase:'starting' };
+    j.created = tab => {
+      if (j.phase === 'opening' && !!tab.incognito === j.incognito &&
+          (tab.openerTabId == null || tab.openerTabId === j.id)) j.tabs.add(tab.id);
+    };
+    j.removed = id => {
+      if (id === j.id) clear(j);
+      else if (id === j.popup && j.phase !== 'spent') stop(j,'closed');
+    };
+    j.timer = setTimeout(()=>clear(j), ttl-(now-j.startedAt));
+    try {
+      chrome.tabs.onCreated.addListener(j.created);
+      chrome.tabs.onRemoved.addListener(j.removed);
+      const tabs = await chrome.tabs.query({url:[host+co+'*',host+review+'*']});
+      if (tabs.length || !live(j)) { clear(j); return {ok:false,reason:'existing'}; }
+      j.phase='opening';
+      return {ok:true,...mode(j)};
+    } catch { clear(j); return deny(); }
+  }
+  function qualified(s,j) {
+    if (s.tab.id === j.id || !j.tabs.has(s.tab.id) || !!s.tab.incognito !== j.incognito ||
+        (s.tab.openerTabId != null && s.tab.openerTabId !== j.id)) return false;
+    return [s.tab.url,s.url].every(url=>{
+      const u=parse(url);
+      return u?.path === j.path && u.docNo === j.docNo;
+    });
+  }
+  async function handle(m,s) {
+    if (!s?.tab || s.id !== chrome.runtime.id || s.frameId !== 0 || s.origin !== host || !s.documentId ||
+        s.tab.discarded || s.tab.pendingUrl || (s.documentLifecycle && s.documentLifecycle !== 'active')) return deny();
+    // 新視窗有時先送出 CLAIM，Chrome 才補上 onCreated 或分頁網址。只允許重新查詢，不授權任何操作。
+    if (m.type==='GWS_CLAIM' && live(pending) && pending.phase==='opening' && !pending.busy) {
+      const j=pending, url=parse(s.url);
+      if (s.tab.id!==j.id && !!s.tab.incognito===j.incognito && url?.path===j.path && url.docNo===j.docNo &&
+          (s.tab.openerTabId===j.id || (s.tab.openerTabId==null && m.sameOpener===true)) &&
+          (!j.tabs.has(s.tab.id) || !s.tab.url || s.tab.url==='about:blank'))
+        return {ok:false,retryClaim:true};
+    }
+    if (m.type === 'GWS_START') return begin(m,s);
+    const j=pending;
+    if (!live(j)) return deny();
+    if (m.type === 'GWS_END' && source(s,j) && m.nonce === j.nonce) { clear(j); return {ok:true}; }
+    if (j.phase === 'spent' || j.busy || !qualified(s,j)) return deny();
+    if (m.type === 'GWS_CLAIM') {
+      if (j.trialOnly && m.acceptsTrial!==true) return stop(j,'changed');
+      if (j.phase === 'opening') {
+        if (s.tab.openerTabId !== j.id && m.sameOpener !== true) return deny();
+        j.popup=s.tab.id;
+      } else if (j.phase !== 'working' || s.tab.id !== j.popup || !j.reloadable ||
+          s.documentId === j.child || j.old?.has(s.documentId)) return deny();
+      j.busy = true;
+      try {
+        if (!(await verify(j,'check'))?.ok || !live(j)) return stop(j,'changed');
+        (j.old ||= new Set()).add(s.documentId);
+        j.child=s.documentId;
+        j.phase='working';
+        j.reloadable=false;
+        return {ok:true, docNo:j.docNo, plan:j.plan, prior:[...j.prior], nonce:j.nonce,
+          startedAt:j.startedAt, sequence:j.sequence, ...mode(j)};
+      } catch { return stop(j,'changed'); }
+      finally { j.busy=false; }
+    }
+    if (s.tab.id !== j.popup || s.documentId !== j.child || j.phase !== 'working' ||
+        j.nonce !== m.nonce || m.sequence !== j.sequence) return deny();
+    if (m.type === 'GWS_ABORT') return stop(j,m.reason);
+    if (m.type !== 'GWS_STEP' || !['department','person','move','reuse','mode','ready'].includes(m.phase) ||
+        m.index !== j.prior.length || (j.path===review && m.phase !== 'ready') ||
+        (m.phase==='ready' && m.index!==j.plan.targets.length)) return deny();
+    if (m.trialOnly!==j.trialOnly) return stop(j,'changed');
+    if (m.phase==='mode' && m.index!==j.plan.targets.length ||
+        !['mode','ready'].includes(m.phase) && m.index>=j.plan.targets.length ||
+        m.phase==='department' && j.used.has('person/'+m.index)) return stop(j,'changed');
+    const key=m.phase+'/'+m.index;
+    if (j.used.has(key)) return stop(j,'duplicate');
+    // 既有右欄只能在首次接手時登記。先逐人對照本案計畫，沿用和右移均不核發送出授權。
+    const adopting=m.phase==='reuse';
+    const choices=adopting?m.choices:m.phase==='move'?[m.choice]:[];
+    if (adopting && (j.sequence!==0 || j.prior.length || !Array.isArray(choices) ||
+        choices.length!==j.plan.targets.length)) return stop(j,'prefilled');
+    const accounts=new Set(j.prior.map(s=>s.split('_')[0].toLowerCase()));
+    for(let i=0;i<choices.length;i++){
+      const choice=choices[i],t=j.plan.targets[m.index+i];
+      const parsed=typeof choice==='string' && /^([a-z]{2}\d{4})_([^_\r\n]+)$/i.exec(choice);
+      if (!t || !parsed || (t.unit!==choice && t.unit!==parsed[2]) || accounts.has(parsed[1].toLowerCase()))
+        return stop(j,adopting?'prefilled':'person');
+      accounts.add(parsed[1].toLowerCase());
+    }
+    j.busy=true;
+    j.used.add(key);
+    j.reloadable=false;
+    try {
+      const final=m.phase==='ready';
+      const phase=final?(j.trialOnly?'trial':'commit'):'check';
+      const auth=await verify(j,phase,final?{route:m.route,...mode(j)}:{});
+      if (auth?.ok!==true || (final && auth.trialOnly!==j.trialOnly) || !live(j) || s.documentId!==j.child)
+        return stop(j,'changed');
+      if (choices.length) j.prior.push(...choices);
+      if (final) j.phase='spent';
+      else j.reloadable=['department','move','mode'].includes(m.phase);
+      if(final && j.trialOnly)clear(j);
+      return {ok:true, sequence:++j.sequence, ...mode(j)};
+    } catch { return stop(j,'changed'); }
+    finally { j.busy=false; }
+  }
+  root.GW_NTPC_BROKER=Object.freeze({handle});
+})(globalThis);

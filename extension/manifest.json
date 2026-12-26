@@ -1,0 +1,158 @@
+{
+  "manifest_version": 3,
+  "name": "公文自動填入小幫手（新北市中和高中）",
+  "short_name": "中和公文小幫手",
+  "version": "1.9.63.114",
+  "version_name": "1.9.63 中和高中第 16 步 修訂 98",
+  "description": "中和高中版。主管待審核和會辦陳核支援快填、單件與批次陳核、決行。提供承辦簽辦、順會、並會、內會會畢、單件與批次判存、檔案下載、轉寄草稿、行程、統計、校網試填與正式發布。",
+  "permissions": [
+    "storage",
+    "downloads",
+    "alarms",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://doc2-4.ntpc.gov.tw/*",
+    "https://www.chshs.ntpc.edu.tw/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_title": "中和公文小幫手｜本機設定",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OD40/OD4000040_2.ASPX",
+        "https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OD40/OD4000040_2.ASPX?*",
+        "https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OD40/OD4000080_2.ASPX",
+        "https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OD40/OD4000080_2.ASPX?*"
+      ],
+      "js": [
+        "edition.js",
+        "sign-templates.js",
+        "parser.js",
+        "notice.js",
+        "ntpc-stats.js",
+        "ntpc-notify.js",
+        "ntpc-menu.js",
+        "ntpc-review.js",
+        "ntpc-review-batch.js",
+        "ntpc-list-tools.js",
+        "ntpc-archive.js",
+        "ntpc-archive-ui.js",
+        "odis.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://doc2-4.ntpc.gov.tw/ntpc_sod20/OdFoot.aspx",
+        "https://doc2-4.ntpc.gov.tw/ntpc_sod20/OdFoot.aspx?*",
+        "https://doc2-4.ntpc.gov.tw/ntpc_sod20/ODCM/ODEDInf.aspx",
+        "https://doc2-4.ntpc.gov.tw/ntpc_sod20/ODCM/ODEDInf.aspx?*"
+      ],
+      "js": [
+        "edition.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://doc2-4.ntpc.gov.tw/SPEED30/SUPERDESK/SUPERDESK/Editor",
+        "https://doc2-4.ntpc.gov.tw/SPEED30/SUPERDESK/SUPERDESK/Editor?*"
+      ],
+      "js": [
+        "edition.js",
+        "sign-templates.js",
+        "parser.js",
+        "notice.js",
+        "ntpc-stats.js",
+        "ntpc-notify.js",
+        "speed-reader.js",
+        "speed-opinion.js",
+        "speed-flow.js",
+        "speed-receipt.js",
+        "speed-dispatch.js",
+        "vendor/pdf.worker.min.js",
+        "vendor/pdf.min.js",
+        "ntpc-local-files.js",
+        "notice-files.js",
+        "ntpc-files.js",
+        "edms.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.chshs.ntpc.edu.tw/platform/home.php",
+        "https://www.chshs.ntpc.edu.tw/platform/home.php?*"
+      ],
+      "js": [
+        "edition.js",
+        "parser.js",
+        "notice.js",
+        "notice-files.js",
+        "vendor/pdf.worker.min.js",
+        "vendor/pdf.min.js",
+        "ntpc-attachment-order.js",
+        "rpage-create.js",
+        "panel.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://doc2-4.ntpc.gov.tw/NTPC_SOD20/ODCM/ODCMPRESETFLOW.aspx?*",
+        "https://doc2-4.ntpc.gov.tw/NTPC_SOD20/ODCM/ODCMSETDECISPEED.aspx?*"
+      ],
+      "js": [
+        "edition.js",
+        "ntpc-co.js",
+        "ntpc-route.js"
+      ],
+      "all_frames": false,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OdPub/ReportViewer.aspx", "https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OdPub/ReportViewer.aspx?*"],
+      "js": ["ntpc-crystal-post.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OdPub/ReportViewer.aspx", "https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OdPub/ReportViewer.aspx?*"],
+      "js": ["ntpc-crystal.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://mail.google.com/mail/u/0/*"],
+      "include_globs": ["https://mail.google.com/mail/u/0/*fs=1*tf=1*", "https://mail.google.com/mail/u/0/*fs=1*tf=cm*"],
+      "js": ["ntpc-gmail.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": ["https://doc2-attach.ntpc.gov.tw/ntpc_sodatt/*"],
+      "js": ["ntpc-portal.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

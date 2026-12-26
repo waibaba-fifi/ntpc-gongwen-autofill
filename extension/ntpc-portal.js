@@ -1,0 +1,175 @@
+// 僅在小幫手本次開啟的新北附件下載分頁接收工作。一般瀏覽不讀、不填。
+(function(root){
+  'use strict';
+  const base='https://doc2-attach.ntpc.gov.tw/ntpc_sodatt/';
+  const here=url=>{try{const u=new URL(url);return u.origin==='https://doc2-attach.ntpc.gov.tw' &&
+    !u.username && !u.password && u.pathname.toLowerCase().startsWith('/ntpc_sodatt/');}catch{return false;}};
+  const allowed=name=>typeof name==='string' && name.length<=220 && !/[/\\:*?"<>|\x00-\x1f]|\.\./.test(name) &&
+    /^[^.].*\.(?:pdf|docx?|xlsx?|pptx?|od[tps]|png|jpe?g|zip|7z|rar|rtf|csv)$/i.test(name);
+  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const fail={ok:false};
+  function broker(tabs,editor,session=root.chrome?.storage?.session){
+    const jobs=new Map();
+    // session 只放單向摘要，瀏覽器關閉即消失。不以檔名相同替代來源核對。
+    async function verified(j,name,b64,remember){
+      if(!session || typeof b64!=='string' || b64.length>33554432)return false;
+      const hash=async text=>{
+        const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+        return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+      };
+      const key='gwPortal_'+await hash(JSON.stringify([j.no,j.post,name]));
+      const digest=await hash(b64);
+      if(remember){await session.set({[key]:digest});return true;}
+      return (await session.get(key))[key]===digest;
+    }
+    function finish(j){
+      if(!jobs.delete(j.tab))return;
+      clearTimeout(j.timer);
+      j.reply?.(fail);j.query=null;j.reply=null;
+      tabs.get(j.tab).then(async t=>{
+        if(!j.page || t.active || t.pendingUrl || t.url && !here(t.url))return;
+        const ack=await tabs.sendMessage(j.tab,{type:'GW_PORTAL_FINISH',id:j.id},{documentId:j.page});
+        if(ack?.id===j.id)await tabs.remove(j.tab);
+      }).catch(()=>{});
+    }
+    async function handle(m,sender){
+      if(sender.frameId!==0 || !sender.tab?.id || !sender.documentId)return fail;
+      if(m.type==='GW_PORTAL_OPEN'){
+        if(!editor(sender) || !/^\d{10}$/.test(m.no) || !/^\d{10}[A-Z0-9]?$/i.test(m.post) ||
+           !/^\d{3}[A-Z0-9]{6}$/i.test(m.token) || [...jobs.values()].some(j=>j.owner===sender.documentId))return fail;
+        const tab=await tabs.create({url:base,active:false});
+        return new Promise(reply=>{
+          const j={tab:tab.id,owner:sender.documentId,editor:sender.tab.id,reply,no:m.no,post:m.post,
+            id:crypto.randomUUID(),time:Date.now(),query:{post:m.post,token:m.token}};
+          jobs.set(j.tab,j);
+          j.timer=setTimeout(()=>finish(j),24000);
+        });
+      }
+      if(m.type==='GW_PORTAL_READ' || m.type==='GW_PORTAL_CLOSE' || m.type==='GW_PORTAL_REUSE'){
+        const j=[...jobs.values()].find(job=>job.id===m.id);
+        if(!j || !editor(sender) || sender.documentId!==j.owner || sender.tab.id!==j.editor ||
+           j.no!==m.no || Date.now()-j.time<0 || Date.now()-j.time>=180000)return fail;
+        if(m.type==='GW_PORTAL_CLOSE'){finish(j);return {ok:true};}
+        if(!j.names?.includes(m.name))return fail;
+        if(m.type==='GW_PORTAL_REUSE')return {ok:await verified(j,m.name,m.b64,false) && jobs.get(j.tab)===j};
+        const res=await tabs.sendMessage(j.tab,{type:'GW_PORTAL_BYTES',name:m.name,id:j.id},{documentId:j.page});
+        if(jobs.get(j.tab)!==j || !res?.ok || res.name!==m.name || typeof res.b64!=='string' ||
+          res.b64.length>33554432)return fail;
+        await verified(j,m.name,res.b64,true).catch(()=>{});
+        return {ok:true,b64:res.b64};
+      }
+      const j=jobs.get(sender.tab.id);
+      if(!j || !here(sender.url) || sender.tab.url && !here(sender.tab.url) || !j.reply)return fail;
+      if(m.type==='GW_PORTAL_HELLO'){
+        if(j.query && sender.url!==base)return fail;
+        const query=j.query;
+        j.query=null;j.page=sender.documentId;
+        return {ok:true,id:j.id,query};
+      }
+      if(m.type!=='GW_PORTAL_LIST' || m.id!==j.id || sender.documentId!==j.page)return fail;
+      if(!Array.isArray(m.names) || !m.names.length || m.names.length>40 || !m.names.every(allowed) ||
+         new Set(m.names.map(n=>n.toLowerCase())).size!==m.names.length){finish(j);return fail;}
+      j.names=m.names;
+      clearTimeout(j.timer);
+      j.timer=setTimeout(()=>finish(j),Math.max(1,180000-(Date.now()-j.time)));
+      j.reply({ok:true,names:j.names,id:j.id});j.reply=null;
+      return {ok:true};
+    }
+    tabs.onRemoved?.addListener(id=>{
+      for(const j of jobs.values())if(id===j.editor || id===j.tab)finish(j);
+    });
+    return handle;
+  }
+  // 不推算內部 API。只接受此次查詢結果列內的本站下載連結。
+  function scan(doc){
+    const map=new Map();
+    const validLink=a=>{
+      try{
+        const u=new URL(a.getAttribute('href'),doc.baseURI);
+        if(!here(u) || u.hash || /(?:logout|delete|update|save|login)/i.test(u.pathname))return null;
+        return u;
+      }catch{return null;}
+    };
+    for(const a of doc.querySelectorAll('a[href]')){
+      if(!a.getClientRects().length || a.closest('[hidden],nav,footer,[aria-disabled=true]'))continue;
+      const u=validLink(a);
+      const row=a.closest('tr,li');
+      const names=[a.getAttribute('download'),a.textContent,a.title,...Array.from(row?.querySelectorAll(':scope > td')||[],td=>td.textContent),
+        u?.searchParams.get('fileName'),u?.searchParams.get('filename')]
+        .filter(Boolean).map(s=>s.trim().normalize('NFC')).filter(allowed);
+      const name=names[0];
+      if(!name || !u || u.href===doc.URL || (!a.hasAttribute('download') && !allowed(a.textContent.trim()) &&
+         !/下載|download/i.test([a.textContent,a.title,a.getAttribute('aria-label'),a.querySelector('img')?.alt,u.pathname].join(' '))))continue;
+      if(map.has(name) && map.get(name).url!==u.href)return null;
+      map.set(name,{url:u.href,a});
+    }
+    // 同一表上混有無法自動下載的列時，不能把局部結果當成全部。
+    for(const tr of doc.querySelectorAll('tr')){
+      if(!tr.getClientRects().length)continue;
+      const file=Array.from(tr.querySelectorAll(':scope > td'),td=>td.textContent.trim().normalize('NFC')).find(allowed);
+      if(file && !map.has(file) && tr.querySelector('button,input[type=button],a[href^="javascript:"]'))return null;
+    }
+    return map;
+  }
+  async function read(file,name,doc){
+    if(!file || !here(file.url) || !file.a.isConnected || new URL(file.a.getAttribute('href'),doc.baseURI).href!==file.url)return fail;
+    const r=await root.fetch(file.url,{mode:'same-origin',credentials:'same-origin',redirect:'error',
+      referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(18000)});
+    if(!r.ok || r.status===206 || /html|json|javascript|svg/i.test(r.headers.get('content-type')||'') ||
+       +r.headers.get('content-length')>25165824)return fail;
+    const data=new Uint8Array(await r.arrayBuffer());
+    if(!data.length || data.length>25165824)return fail;
+    const head=String.fromCharCode(...data.subarray(0,120));
+    if(/^\s*</.test(head) || /\.pdf$/i.test(name) && !head.startsWith('%PDF-') ||
+       /\.(docx|xlsx|pptx|od[tsp]|zip)$/i.test(name) && !head.startsWith('PK') ||
+       /\.(doc|xls|ppt)$/i.test(name) && !head.startsWith('\xd0\xcf\x11\xe0') ||
+       /\.png$/i.test(name) && !head.startsWith('\x89PNG') ||
+       /\.jpe?g$/i.test(name) && !head.startsWith('\xff\xd8'))return fail;
+    let text='';
+    for(let i=0;i<data.length;i+=32768)text+=String.fromCharCode(...data.subarray(i,i+32768));
+    return {ok:true,name,b64:root.btoa(text)};
+  }
+  async function run(doc,api){
+    const task=await api.sendMessage({type:'GW_PORTAL_HELLO'});
+    if(!task?.ok)return;
+    let touched=false;
+    const manual=e=>{if(e.isTrusted)touched=true;};
+    for(const kind of ['keydown','pointerdown','input'])doc.addEventListener(kind,manual,true);
+    api.onMessage.addListener((m,s,reply)=>{
+      if(s.id===api.id && !s.tab && m?.type==='GW_PORTAL_FINISH' && m.id===task.id && !touched)reply({id:task.id});
+      return false;
+    });
+    const list=names=>api.sendMessage({type:'GW_PORTAL_LIST',id:task.id,names});
+    const initial=scan(doc);
+    if(task.query){
+      const form=doc.querySelector('form#frmMain');
+      const post=form?.querySelector('input#txtQueryPostCode[type=text]');
+      const token=form?.querySelector('input#txtQueryToken[type=text]');
+      const button=form?.querySelector('#btnClick[type=button]');
+      if(doc.URL!==base || !form || form.method!=='post' || !here(form.action) || !post || !token || post.value ||
+         token.value || button?.value?.trim()!=='查詢' || button.disabled || initial?.size)return list([]);
+      post.value=task.query.post;token.value=task.query.token;task.query=null;
+      button.click();
+    }
+    let last;
+    for(let i=0;i<65;i++){
+      if(touched)return list([]);
+      const result=scan(doc);
+      if(result?.size && !doc.querySelector('[aria-busy=true]')){
+        const key=JSON.stringify([...result].map(([n,f])=>[n,f.url]));
+        if(key===last){
+          api.onMessage.addListener((m,s,reply)=>{
+            if(touched || s.id!==api.id || s.tab || m?.type!=='GW_PORTAL_BYTES' || m.id!==task.id)return false;
+            read(result.get(m.name),m.name,doc).then(reply,()=>reply(fail));return true;
+          });
+          return list([...result.keys()]);
+        }
+        last=key;
+      }else last=null;
+      await delay(220);
+    }
+    return list([]);
+  }
+  root.GW_NTPC_PORTAL=Object.freeze({broker,scan,run});
+  if(root.document && root.top===root && here(root.location.href))run(root.document,root.chrome.runtime).catch(()=>{});
+})(globalThis);

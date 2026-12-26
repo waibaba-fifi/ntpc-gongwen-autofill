@@ -1,0 +1,123 @@
+// 僅保存使用者選取的公文目錄控制代碼。檔案內容不寫入資料庫。
+(function(root){
+ 'use strict';
+ const max=24*1024*1024; // 與原函、附件及歷程單檔取檔規格相同。
+ async function handle(value){
+   const db=await new Promise((ok,bad)=>{
+     const req=indexedDB.open('chshs-mail-folder',1);
+     req.onupgradeneeded=()=>req.result.createObjectStore('folders');
+     req.onerror=()=>bad(req.error);req.onsuccess=()=>ok(req.result);
+   });
+   try{return await new Promise((ok,bad)=>{
+     const tx=db.transaction('folders',value===undefined?'readonly':'readwrite');
+     const store=tx.objectStore('folders');
+     const op=value===undefined?store.get('root'):value===null?store.delete('root'):store.put(value,'root');
+     tx.oncomplete=()=>ok(op.result);
+     tx.onabort=tx.onerror=()=>bad(tx.error);
+   });}finally{db.close();}
+ }
+ const normal=s=>s.normalize('NFC').toLowerCase();
+ const bare=s=>s.replace(/ \(\d+\)(?=\.[^.]+$)/,'');
+ const good=s=>typeof s==='string' && s.length<165 && !/[\x00-\x1f\\/:*?"<>|\u202a-\u202e\u2066-\u2069]|\.\./.test(s)
+    && /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|png|jpe?g|gif|bmp|webp|zip)$/i.test(s);
+ function encode(data){
+   let out='';
+   for(let i=0;i<data.length;i+=24576)out+=btoa(String.fromCharCode(...data.subarray(i,i+24576)));
+   return out;
+ }
+ async function read(dir,{no,subject,names,mainName,renames}){
+   if(!dir || dir.name!=='公文' || await dir.queryPermission({mode:'read'})!=='granted')return {reason:'folder'};
+   if(!/^\d{10}$/.test(no)||!subject || subject.length>500 || !Array.isArray(names)||names.length>100 ||
+      !names.every(good)||new Set(names.map(normal)).size!==names.length ||
+      mainName && (!good(mainName)||!/\.pdf$/i.test(mainName)))return {reason:'identity'};
+   const relative=root.GW_NTPC_DOWNLOADS.folderFor(no,subject);
+   const labels=root.GW_EDITION.archiveNames(no,subject,renames);
+   const target=relative.split('/')[2];
+   const targets=new Set([target,root.GW_NTPC_DOWNLOADS.folderFor(no,subject,true).split('/')[2]]);
+   if(!target?.startsWith(no+'_'))return {reason:'identity'};
+   const historyNames=[no+'_簽辦歷程表.pdf',labels.stem+'_簽辦歷程表.pdf',labels.history];
+   const decidedNames=historyNames.map(n=>n.replace(/\.pdf$/i,'_決行.pdf'));
+   const decidedKeys=new Set(decidedNames.map(normal));
+   const aliases=[
+     [no+'_原函.pdf',no+'_原函(PDF).pdf',labels.stem+'_原函.pdf','原函(PDF).pdf',mainName,labels.original].filter(Boolean),
+     ...names.map(n=>[labels.attachment(n),labels.legacyAttachment(n)]),
+     [...historyNames,...decidedNames]
+   ];
+   const historySlot=aliases.length-1,pool=aliases.slice(0,-1).map(()=>[]);
+   const slots=new Map();
+   for(const [slot,group] of aliases.entries())for(const name of group){
+     const key=normal(name);
+     if(slots.has(key) && slots.get(key)!==slot)return {reason:'ambiguous'};
+     slots.set(key,slot);
+   }
+   // 舊檔可能只用來源檔名。若來源名恰好是另一個新檔名，優先採用整案配對的結果。
+   names.forEach((n,i)=>{if(!slots.has(normal(n)))slots.set(normal(n),i+1);});
+   // 舊版格式尾碼僅用來找現有檔案，實際原檔名和新檔名優先。
+   const parser=root.GongwenParser;
+   if(parser?.applyFormatTag){
+     const archived=[mainName,...names.map(labels.attachment)];
+     archived.forEach((name,i)=>{
+       if(!name)return;
+       const key=normal(parser.applyFormatTag(name,true));
+       if(!slots.has(key))slots.set(key,i);
+     });
+   }
+   // 「說明 (1).pdf」可能是原檔名，也可能是 Chrome 替「說明.pdf」加的編號。
+   // 兩個名稱能指向不同檔時先停止，避免將其中一份當成另一份的副本。
+   for(const [name,slot] of slots){
+     const other=slots.get(bare(name));
+     if(other!==undefined && other!==slot)return {reason:'ambiguous'};
+   }
+   const folders=[];
+   for await(const [month,monthDir] of dir.entries()){
+     if(monthDir.kind!=='directory'||!/^\d{2,3}年\d{2}月$/.test(month))continue;
+     for(const entry of targets)try{folders.push({node:await monthDir.getDirectoryHandle(entry),path:'公文/'+month+'/'+entry});}
+     catch(e){if(e.name!=='NotFoundError')throw e;}
+   }
+   let reusePath;
+   const reports=new Map();
+   const latest=(a,b)=>b.file.lastModified-a.file.lastModified || Number(b.decided)-Number(a.decided);
+   folders.sort((a,b)=>Number(b.path===relative)-Number(a.path===relative)||b.path.localeCompare(a.path));
+   for(const folder of folders)for await(const [name,node] of folder.node.entries()){
+     if(node.kind!=='file'||!good(name))continue;
+     const exact=normal(name),key=slots.has(exact)?exact:bare(exact),slot=slots.get(key);
+     if(slot===undefined)continue;
+     const file=await node.getFile();
+     if(slot===historySlot){
+       const prior=reports.get(folder.path),candidate={file,decided:decidedKeys.has(key)};
+       if(file.size>0 && Number.isSafeInteger(file.lastModified) &&
+          file.lastModified>0 && file.lastModified<=Date.now()+1000 && (!prior || latest(candidate,prior)<0))
+         reports.set(folder.path,candidate);
+       continue;
+     }
+     if(file.size>max)return {reason:'size'};
+     if(file.size>0){reusePath??=folder.path;pool[slot].push(file);}
+   }
+   reusePath??=[...reports].sort((a,b)=>latest(a[1],b[1]))[0]?.[0];
+   const report=reports.get(reusePath);
+   // 歷程超限也要明確回報，避免寄信流程把既有檔案判為缺件而重抓。
+   if(report?.file.size>max)return {reason:'size'};
+   const files=[];
+   for(const group of pool){
+     if(!group.length){files.push(null);continue;}
+     group.sort((a,b)=>b.lastModified-a.lastModified);
+     const best=group[0];
+     if(group.some(other=>other.size!==best.size))return {reason:'ambiguous'};
+     // 路徑與檔名相同但內容有不同版本時，不能用修改日期猜測。
+     const bytes=new Uint8Array(await best.arrayBuffer());
+     for(const other of group.slice(1)){
+       if(!new Uint8Array(await other.arrayBuffer()).every((b,i)=>b===bytes[i]))return {reason:'ambiguous'};
+     }
+     files.push({name:best.name,b64:encode(bytes)});
+   }
+   // 時間只用來選候選檔。是否能沿用須再由 SPEED 逐頁核對所有簽核意見和流程。
+   let history;
+   if(report){
+     const {file,decided}=report;
+     history={name:file.name,lastModified:file.lastModified,b64:encode(new Uint8Array(await file.arrayBuffer())),
+       ...(decided?{decided:true}:{})};
+   }
+   return {ok:true,files,reusePath,...(history?{history}:{})};
+ }
+ root.CH_FOLDER={handle,read,encode,good};
+})(globalThis);
