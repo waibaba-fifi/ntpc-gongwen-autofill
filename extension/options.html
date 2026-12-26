@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>我的設定｜新北市中和高中公文自動填入小幫手</title>
+<title>我的設定｜新北版公文自動填入小幫手</title>
 <style>
 html { font-size:16px; scroll-padding-block:20px 115px; }
 :root {
@@ -299,6 +299,7 @@ details.qa p { margin: 8px 0 0; color: var(--ink-2); }
 #review-settings h3 { margin:20px 0 8px; font-size:var(--fs-md); }
 #review-settings .emgrp-row { align-items:start; }
 @media(max-width:680px){ #review-settings .emgrp-row { grid-template-columns:1fr; } }
+#school-routes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px 16px;margin-top:12px}#school-routes label{margin:0;min-width:0}#school-routes select{width:100%;min-width:0;text-overflow:ellipsis}#read-school-status{font-weight:600;font-size:14px;line-height:1.6}#school-mapping[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -312,7 +313,7 @@ details.qa p { margin: 8px 0 0; color: var(--ink-2); }
         <circle cx="25" cy="27" r="10" fill="#ffc870" stroke="#10483f" stroke-width="2"/>
         <path d="m20.5 27 3 3 6-6" fill="none" stroke="#10483f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <span>公文小幫手</span><span id="ed-label">新北市中和高中</span>
+      <span>公文小幫手</span><span id="ed-label">新北版</span>
     </div>
     <div class="top-act">
       <a href="local-preview.html" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12q10-15 20 0-10 15-20 0ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/></svg>本機預覽</a>
@@ -455,12 +456,20 @@ details.qa p { margin: 8px 0 0; color: var(--ink-2); }
       </section>
       <section class="card page" id="sec-web" aria-labelledby="h-web" hidden>
         <h2 id="h-web" tabindex="-1">校網公告</h2>
-        <label class="f">校網後台網址 <small>選填，僅限中和高中 RPage</small>
-          <input type="text" id="create-url" placeholder="https://www.chshs.ntpc.edu.tw/platform/home.php" autocomplete="off" aria-describedby="create-url-hint">
+        <label class="f">校網後台網址 <small>選填，支援新北各校 RPage</small>
+          <input type="text" id="create-url" placeholder="https://www.school.ntpc.edu.tw" autocomplete="off" aria-describedby="create-url-hint">
         </label>
-        <p class="hint" id="create-url-hint">請填寫中和高中 RPage 網址，不含查詢參數或登入資訊。</p>
+        <p class="hint" id="create-url-hint">請填寫學校 RPage 網址，不含查詢參數或登入資訊。</p>
         <div class="row-act">
+          <button class="btn primary" type="button" id="read-school">讀取公告分類</button>
           <button class="btn sm" type="button" id="test-create-url">檢查網址格式</button>
+        </div>
+        <p class="hint">先登入校網，打開「公告模組」，再回來讀取左側清單。只讀分類名稱和代碼。</p>
+        <p id="read-school-status" role="status" aria-live="polite"></p>
+        <div class="opt-box" id="school-mapping" hidden>
+          <b>各類公文要放在哪裡？</b>
+          <p class="hint">依主旨自動選分類。選「沿用一般公告」會套用第一格的設定，多個類別可共用同一分類。</p>
+          <div id="school-routes"></div>
         </div>
         <div class="opt-box">
           <b>同步存檔</b>
@@ -543,7 +552,7 @@ details.qa p { margin: 8px 0 0; color: var(--ink-2); }
     <div class="help-body">
       <div class="help-whatsnew">
         <h3 style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
-          <span>中和高中設定版<span id="help-ver"></span></span>
+          <span>新北版<span id="help-ver"></span></span>
           <button class="btn sm" type="button" id="env-check-btn">檢查本機設定</button>
         </h3>
         <div id="problem-copy">遇到問題時，可複製範本，補充操作步驟後貼給校內維護者。不會自動傳送。</div>

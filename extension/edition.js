@@ -1,5 +1,5 @@
 /*
- * 新北市中和高中，沿用原版 GW_EDITION 介面。
+ * 新北版，沿用原版 GW_EDITION 介面。
  * 此檔只定義設定。RPage 試填與本人點選的正式提交分開處理。
  */
 (function (root) {
@@ -7,10 +7,56 @@
   const SCHOOL = 'https://www.chshs.ntpc.edu.tw';
   const RPAGE = SCHOOL + '/platform/home.php';
 
-  // 僅接受固定入口，不把網址參數、片段、使用者資訊或其他站台存進設定。
+  // 僅接受學校主機和已知的 RPage 入口。公告模組的固定錨點可貼入，儲存時去掉。
   function normalizeCreateUrl(value) {
-    const url = typeof value === 'string' ? value.trim() : '';
-    return [SCHOOL, SCHOOL + '/', SCHOOL + '/platform', SCHOOL + '/platform/', RPAGE].includes(url) ? RPAGE : '';
+    if(typeof value!=='string')return '';
+    const match=/^https:\/\/((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ntpc\.edu\.tw)(?:\/|\/platform(?:\/(?:home\.php(?:#mobilercgptmt)?|index\.php)?)?)?$/i.exec(value.trim());
+    return match?'https://'+match[1].toLowerCase()+'/platform/home.php':'';
+  }
+  const schoolPattern=home=>normalizeCreateUrl(home)?.replace(/\/platform\/home\.php$/,'/*');
+  const schoolScripts=Object.freeze(["edition.js","parser.js","notice.js","notice-files.js","vendor/pdf.worker.min.js","vendor/pdf.min.js","ntpc-attachment-order.js","rpage-create.js","panel.js"]);
+  // 舊版分類只用於已有本校網址的舊設定。新安裝時校網留空。
+  const legacyCategories=Object.freeze({
+        '155': '校園公告', '157': '考試升學', '158': '營隊競賽', '159': '研習進修',
+        '160': '校外宣導', '161': '新生專區', '142': '榮譽榜', '163': '國際教育', '162': '新北學科競賽',
+      });
+  const schoolTopics=Object.freeze({
+    general:'一般公告',training:'教師研習',contest:'營隊競賽',exam:'考試升學',
+    outreach:'校外宣導',newcomer:'新生入學',international:'國際教育',ntpcContest:'新北學科競賽'
+  });
+  function schoolTopic(subject,tag) {
+    return /新北.*學科競賽/.test(subject)?'ntpcContest':/升學|招生|入學考試|簡章分則/.test(subject)?'exam':
+      /國際教育|海外交流/.test(subject)?'international':/新生報到|新生入學/.test(subject)?'newcomer':
+      tag==='研習'?'training':tag==='營隊'||tag==='比賽'?'contest':/宣導/.test(subject)?'outreach':'general';
+  }
+  function schoolConfig(raw) {
+    const home=normalizeCreateUrl(raw?.createUrl);
+    const stored=raw?.schoolBoard;
+    const old=home===RPAGE && stored==null;
+    const board=old?{categories:legacyCategories,routes:{general:'155',exam:'157',contest:'158',training:'159',
+      outreach:'160',newcomer:'161',international:'163',ntpcContest:'162'}}:
+      home && stored?.home===home ? stored : {};
+    const categories={},routes={};
+    for(const [id,value] of Object.entries(board.categories||{})){
+      const name=typeof value==='string'?value.trim().replace(/\s+/g,' '):'';
+      if(/^\d+$/.test(id) && name)categories[id]=name;
+    }
+    for(const key of Object.keys(schoolTopics)){
+      const code=board.routes?.[key];
+      if(typeof code==='string' && Object.hasOwn(categories,code))routes[key]=code;
+    }
+    return {home,categories,routes};
+  }
+  // 在指定學校的公告模組執行，只回傳分類代碼和標籤，不取公文、公告、權杖或表單值。
+  function readSchoolCategories(home) {
+    if(window!==window.top || location.origin+location.pathname!==home)return [];
+    const pairs=[];
+    for(const node of document.querySelectorAll('#C11_LeftList_ListDiv [id$="-+-rcg_name-+-td"]')){
+      const id=/^(\d+)-\+-rcg_name-\+-td$/.exec(node.id)?.[1];
+      const name=node.querySelector('a')?.textContent.trim().replace(/\s+/g,' ');
+      if(id && name)pairs.push([id,name]);
+    }
+    return pairs;
   }
 
   // 職稱只用於擬稿。未核對本校檔號表、決行層級及會辦對象前不預填。
@@ -36,7 +82,7 @@
     configured: false,
     office: '教務處',
     title: '教學組長',
-    createUrl: RPAGE,
+    createUrl: '',
     classes: [],
     templates: TEMPLATES,
   };
@@ -338,7 +384,7 @@
     return {
       version: 1, office: text(cfg.office), title: text(cfg.title),
       ...(text(cfg.draftPreset)?{draftPreset:text(cfg.draftPreset)}:{}),
-      createUrl: normalizeCreateUrl(cfg.createUrl),
+      createUrl: normalizeCreateUrl(cfg.createUrl), schoolBoard: schoolConfig(cfg),
       classes:fileRows(cfg.classes),classRules:ruleRows(cfg.classRules),baseRules:baseRules(cfg.baseRules),
       ...reviewPart(cfg),
       classProfiles:rows(cfg.classProfiles).map(p=>({office:text(p.office),title:text(p.title),...reviewPart(p),
@@ -425,7 +471,7 @@
     const sign=(area==='speed' || area==='list') && typeof reason==='string' && Object.hasOwn(signStops,reason);
     const code=sign || reportCodes.has(reason)?reason:'';
     const step=sign?signStops[reason]:Object.hasOwn(reportStages,area)?reportStages[area]:'';
-    return ['【中和公文小幫手】'+(/^\d+(?:\.\d+){1,3}$/.test(version)?' v'+version:''),
+    return ['【新北版公文小幫手】'+(/^\d+(?:\.\d+){1,3}$/.test(version)?' v'+version:''),
       '功能　'+name,...(step?['停止位置　'+step+(code?'（'+code+'）':'')]:[]),
       '操作步驟　','遇到的情況　','請勿附上公文內容、文號、姓名或登入資訊。'].join('\n');
   }
@@ -458,12 +504,12 @@
     archiveNames,
     id: 'ntpc-chshs',
     stage: 16,
-    label: '新北市中和高中',
+    label: '新北版',
     documentUrl: 'https://doc2-4.ntpc.gov.tw/ntpc_sod20/OdMainFrame.aspx',
     defaultCreateUrl: RPAGE,
     // RPage 選擇「公告模組」後會在同一頁加上這個片段。設定仍只儲存固定入口。
     announcementHash: '#mobilercgptmt',
-    normalizeCreateUrl,
+    normalizeCreateUrl,schoolPattern,schoolScripts,schoolTopics,schoolTopic,schoolConfig,readSchoolCategories,
     // 外站直連僅接受無參數、無登入資訊的公立機關或學校靜態檔案。
     publicAttachment(input) {
       if(typeof input!=='string'||input.length>1200||!/^[a-z]+:\/\/[a-z0-9.-]+\//i.test(input)||
@@ -488,12 +534,9 @@
     suggested: TEMPLATES,
     chiefPreset: { office: '教務處', title: '資訊組長', classes: [], templates: INFO_TEMPLATES },
     defaults,
-    // 不接受偏好設定或訊息改寫分類與發布開關。
+    // 保留舊分類供原設定移轉及本機文字預覽。發布開關與校網設定分開。
     announcement: {
-      categories: Object.freeze({
-        '155': '校園公告', '157': '考試升學', '158': '營隊競賽', '159': '研習進修',
-        '160': '校外宣導', '161': '新生專區', '142': '榮譽榜', '163': '國際教育', '162': '新北學科競賽',
-      }),
+      categories: legacyCategories,
       defaultMode: 'preview',
       preview: { label: '試填公告', attach: false, submit: false },
       publish: Object.freeze({ label: '正式發布', attach: true, submit: true, requiresExplicitClick: true, enabled: true, verified: false }),

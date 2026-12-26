@@ -1,5 +1,5 @@
 /*
- * 新北中和版提供同源待辦清單預覽與主辦簽辦，在任何桃園事件註冊前返回。
+ * 新北版提供同源待辦清單預覽與主辦簽辦，在任何桃園事件註冊前返回。
  * 原版桃園公文整合資訊系統（odis.tycg.gov.tw）：在公文清單與「電子檔」視窗加上
  *   📤 送校網：取得本文＋附件 → 自動開校網「新增公告」並帶入面板（同時可存一份到下載資料夾）
  *   📥 存檔：只把本文＋附件存到「下載／公文／年月／文號_主旨／」
@@ -1655,7 +1655,7 @@
     bar.setAttribute('role', 'status');
     // 即使待辦為空，也能從清單標頭核對實際載入的版本。
     const version=globalThis.chrome?.runtime?.getManifest?.()?.version;
-    if(version)bar.title='中和公文小幫手 v'+version;
+    if(version)bar.title='新北版公文小幫手 v'+version;
     const entries = new Map();
     const tools=globalThis.GW_NTPC_LIST_TOOLS?.mount(doc,bar,()=>[...entries.values()],openPreview,clerk ? openMail : null);
     const archive=globalThis.GW_NTPC_ARCHIVE_UI?.mount(doc,bar,()=>[...entries.values()],
@@ -2374,7 +2374,8 @@
         }
       });
     }
-    const trialCleanup=ntpcTrial(box, add, isCurrent, title, body);
+    const school=globalThis.GW_SCHOOL || globalThis.GW_EDITION.schoolConfig(null);
+    const trialCleanup=ntpcTrial(box, add, isCurrent, title, body,school);
     const dispose=()=>trialCleanup?.();
     if (!item) return dispose;
     const api=globalThis.chrome?.runtime, shared=globalThis.GW_NOTICE;
@@ -2451,11 +2452,14 @@
         const cleaned=publicText!==r.body;
         body.value=publicText;
         const tag=parser.guessTag({subject:r.subject},r.subject);
-        if(category)category.value=
-          /新北.*學科競賽/.test(r.subject)?'162':/升學|招生|入學考試|簡章分則/.test(r.subject)?'157':
-          /國際教育|海外交流/.test(r.subject)?'163':/新生報到|新生入學/.test(r.subject)?'161':
-          tag==='研習'?'159':tag==='營隊'||tag==='比賽'?'158':/宣導/.test(r.subject)?'160':'155';
+        const topic=globalThis.GW_EDITION.schoolTopic(r.subject,tag);
+        if(category)category.value=school.routes[topic] || school.routes.general || '';
         body.dispatchEvent(new Event('input',{bubbles:true}));
+        if(!category?.value){
+          trialCleanup?.awaitCategory?.(nonce);
+          progress.textContent=Object.keys(school.categories).length?'已讀取原函。請選擇公告分類，再按「試填公告」。':'請先到「我的設定 → 校網公告」讀取自校分類並儲存，再按「校網」。';
+          return;
+        }
         progress.textContent=(warning||'已帶入同案主旨和說明。')+'將試填無效新稿，依設定同步存檔，不會發布。';
         if (!closed && !edited && isCurrent() && shared.fresh(started) &&
             title.value===r.subject && body.value===publicText.replace(/\r\n?/g,'\n')) {
@@ -2474,21 +2478,25 @@
       }
     }
     pull.addEventListener('click',e=>{ if(e.isTrusted) readOriginal(); });
-    queueMicrotask(readOriginal);
+    if(Object.keys(school.categories).length)queueMicrotask(readOriginal);
+    else {
+      pull.hidden=true;
+      progress.textContent='請先到「我的設定 → 校網公告」填入校網網址，讀取公告分類並儲存。';
+    }
     return ()=>{closed=true;dispose?.();};
   }
 
   // 本人按「送校網」讀回同案或按「試填公告」才交接四個公開欄位。文號不進校網。
-  function ntpcTrial(box, add, isCurrent, title, body) {
+  function ntpcTrial(box, add, isCurrent, title, body,school) {
     const shared = globalThis.GW_NOTICE;
     const runtime = globalThis.chrome?.runtime;
     if (!shared || !runtime?.onMessage) return;
     const field = add(box, 'fieldset', '', 'gw-notice');
-    add(field, 'legend', '中和高中校網');
-    add(field, 'p', '請保留一個校網後台分頁，開啟「公告模組」清單，或先開同一分類的空白「新增資訊」。', 'gw-note');
+    add(field, 'legend', '校網公告'+(school.home?' · '+new URL(school.home).hostname:''));
+    add(field, 'p', '分類來自「我的設定 → 校網公告」。請確認下方公告分類，試填後仍可編輯。', 'gw-note');
     const category = add(add(field, 'label', '公告分類'), 'select');
     add(category, 'option', '請選擇分類').value = '';
-    for (const [id, label] of Object.entries(shared.categories)) add(category, 'option', label).value = id;
+    for (const [id, label] of Object.entries(school.categories)) add(category, 'option', label).value = id;
     const mode = add(add(field, 'label', '詳細說明格式'), 'select');
     add(mode, 'option', '無障礙 HTML').value = 'html';
     add(mode, 'option', '純文字').value = 'text';
@@ -2518,11 +2526,11 @@
         status.textContent = '請填妥上方公開標題、內容並選擇分類。';
         return;
       }
-      const result = shared.prepare(n);
+      const result = shared.prepare(n,school.categories);
       if (!result.ok) { status.textContent = result.message; return; }
       view.hidden = false;
       const heading=shared.rpageTitle(n.title);
-      add(view, 'strong', shared.categories[n.code] + '　' + heading);
+      add(view, 'strong', school.categories[n.code] + '　' + heading);
       if(heading!==n.title)add(view,'p','已縮短公告標題，請核對上方預覽。','gw-note');
       if (n.mode === 'html') {
         const fragment = document.createElement('template');
@@ -2550,13 +2558,13 @@
     async function transfer(direct,filesFor) {
       if (job || trial.disabled || !field.isConnected || !isCurrent()) return;
       const notice = read();
-      if (rendered !== JSON.stringify(notice) || !shared.prepare(notice).ok) { render(); return; }
+      if (rendered !== JSON.stringify(notice) || !shared.prepare(notice,school.categories).ok) { render(); return; }
       const request = job = { nonce: crypto.randomUUID(), startedAt: Date.now(), preview: rendered };
       trial.disabled = true;
       status.textContent = '正在核對同案公文及校網新稿…';
       let result;
       try {
-        result = await runtime.sendMessage({ type: direct?'NTPC_DIRECT':'NTPC_PREVIEW', nonce: request.nonce, notice, ...(direct?{filesFor}:{}) });
+        result = await runtime.sendMessage({ type: direct?'NTPC_DIRECT':'NTPC_PREVIEW', nonce: request.nonce, notice, home:school.home, label:school.categories[notice.code], ...(direct?{filesFor}:{}) });
       } catch {}
       if (request !== job || !field.isConnected) return;
       job = null;
@@ -2566,12 +2574,14 @@
       if(!result?.ok)globalThis.GW_EDITION?.problemButton?.(status,'notice',result?.code);
       return result;
     }
-    trial.addEventListener('click',event=>{if(event.isTrusted)return transfer(false);});
+    let pendingSource;
+    trial.addEventListener('click',event=>{if(event.isTrusted)return transfer(!!pendingSource,pendingSource);});
     render();
     const dispose=()=>{
       cancel();
       try { runtime.onMessage.removeListener(current); } catch {}
     };
+    dispose.awaitCategory=nonce=>{pendingSource=nonce;};
     dispose.direct=filesFor=>transfer(true,filesFor);
     return dispose;
   }

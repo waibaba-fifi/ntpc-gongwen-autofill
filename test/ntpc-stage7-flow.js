@@ -73,7 +73,11 @@ async function fixture(t, withList = false,decidedPost=false) {
       [mode==='切走'?{id:40,windowId:41}:route.crystal]:query(req);
     worker.chrome.windows={update:async(id,args)=>route.focused.push([id,{...args}])};
   };
-  if(withList==='postCopy')worker.chrome.storage={local:{get:async()=>route.settings}};
+  const savedPrefs=async()=>({...route.settings,gwConfig:{...route.settings.gwConfig,createUrl:home}});
+  if(tabs[3]){
+    worker.chrome.storage={local:{get:savedPrefs}};
+    worker.chrome.permissions={contains:async()=>true};
+  }
   if(withList==='mail'||withList==='approvalMail'||withList==='postCopy'){
     route.closedReports=[];
     worker.chrome.tabs.get=async id=>tabs[id];
@@ -149,7 +153,7 @@ async function fixture(t, withList = false,decidedPost=false) {
     t.after(()=>w.close());
     const source = { id,tab:tabs[i],frameId:0,documentId:randomUUID(),origin:new URL(url).origin,url };
     w.chrome = { runtime:{ id,onMessage:wire(i),sendMessage:msg=>call(0,msg,source) },
-      storage:{local:{get:async()=>route.settings,set:()=>effects.push('寫入儲存區')},onChanged:nothing} };
+      storage:{local:{get:tabs[3]?savedPrefs:async()=>route.settings,set:()=>effects.push('寫入儲存區')},onChanged:nothing} };
     w.HTMLElement.prototype.getClientRects = function(){
       return this.isConnected && !this.closest('[hidden],[style*="display:none"]') ? [{}] : [];
     };
@@ -180,7 +184,7 @@ async function fixture(t, withList = false,decidedPost=false) {
     w.document.addEventListener('submit',e=>{e.preventDefault();effects.push('送出表單');});
     w.document.querySelectorAll('form button').forEach(el=>el.addEventListener('click',()=>effects.push('誤按系統按鈕')));
     if (!w.crypto.randomUUID) w.crypto.randomUUID = randomUUID;
-    for (const file of manifest.content_scripts.find(s=>s.matches.includes(url)).js) w.eval(read(file));
+    for (const file of url===home?worker.GW_EDITION.schoolScripts:manifest.content_scripts.find(s=>s.matches.includes(url)).js) w.eval(read(file));
     return w;
   }
   route.extraReport=(age,opener)=>{

@@ -1,6 +1,6 @@
 /*
  * 便簽簽辦範本與檔號（兩版共用）
- * 預設值來自 edition.js。中和高中可先編輯擬稿，不預填檔號及決行層級。
+ * 預設值來自 edition.js。新北版可先編輯擬稿，不預填檔號及決行層級。
  * 使用者在「我的設定」存過的 gwConfig（chrome.storage.local）優先；讀到後「原地替換」陣列內容，
  * edms.js 等程式拿到的是同一個陣列，所以替換後不用重新取得。
  * 範本欄位：label 按鈕名稱、text 填入便簽的內容（可多行，{活動}{時間} 會從來文自動帶入）、
@@ -308,6 +308,7 @@
   // 沿用原地更新，保留現有物件參照。無效設定不得清空使用者先前的範本。
   function apply(cfg) {
     if (localDrafts) {
+      root.GW_SCHOOL=E.schoolConfig(cfg);
       if (!cfg) { contacts.length = 0; root.GW_REVIEW_TEMPLATES=undefined; return; }
       const safe = E.sanitizeConfig(cfg);
       root.GW_REVIEW_TEMPLATES=safe.reviewTemplates || E.reviewTemplates?.(null,safe);

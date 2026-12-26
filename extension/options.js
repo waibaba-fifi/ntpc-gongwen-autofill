@@ -1,4 +1,4 @@
-/* 中和高中本機設定。只管理 gwConfig，不建立簽辦、歸檔或公告工作。 */
+/* 新北版本機設定。校網只讀取分類，不建立公告。 */
 (function () {
   'use strict';
   const $ = (s) => document.querySelector(s);
@@ -64,7 +64,7 @@
   }
   // 所有本機與匯入的設定都經過相同的版別檢查，不使用舊版獨立記住的校網網址。
   const normalizeCreateUrl = ED.normalizeCreateUrl;
-  const invalidUrlMessage = '請填中和高中 RPage 的 HTTPS 網址或留空，不要附帶參數、錨點或登入資訊。';
+  const invalidUrlMessage = '請填寫 https:// 開頭的學校校網網址（*.ntpc.edu.tw），不要附加登入資訊或查詢參數。';
   const emptyClass = () => ({ cls: '', name: '', caseNo: '' });
   let catalog=[],showAllClasses=false;
   function profileDraft(){
@@ -95,7 +95,7 @@
     for(const t of templates)t.coUnits=t.coUnits.map(p=>p.duty && p.unit!=='待填會辦人員'
       ? contacts.find(c=>c.duty===p.duty && c.unit===p.unit && c.parent===p.parent)||p : p);
     return {
-      version: 1, office: safe.office, title: safe.title, createUrl: safe.createUrl,
+      version: 1, office: safe.office, title: safe.title, createUrl: safe.createUrl, schoolBoard:safe.schoolBoard,
       saveCopy: safe.saveCopy !== false,
       uiButtons: safe.uiButtons,
       emailGroups: rawEmailGroups(safe.emailGroups),
@@ -108,12 +108,92 @@
       templates,
     };
   }
+  function showBoard() {
+    const home=normalizeCreateUrl(cfg.createUrl);
+    const b=cfg.schoolBoard;
+    const host=$('#school-routes');
+    host.replaceChildren();
+    const items=home && home===b.home?Object.entries(b.categories):[];
+    $('#school-mapping').hidden=!items.length;
+    $('#read-school-status').textContent=items.length?'已載入 '+items.length+' 個分類。':'';
+    for(const [topic,label] of Object.entries(ED.schoolTopics)){
+      if(!items.length)break;
+      const select=el('select',{'data-topic':topic,'aria-label':label});
+      select.append(el('option',{value:'',text:topic==='general'?'每次自行選擇':'沿用一般公告'}));
+      for(const [id,name] of items)select.append(el('option',{value:id,text:name+'（'+id+'）'}));
+      select.value=b.routes[topic]||'';
+      select.addEventListener('change',()=>{
+        if(select.value)b.routes[topic]=select.value;
+        else delete b.routes[topic];
+        touch();
+      });
+      host.append(field(label,select));
+    }
+  }
+  async function readBoard(){
+    const home=normalizeCreateUrl(cfg.createUrl),output=$('#read-school-status');
+    const button=$('#read-school');
+    if(!home){
+      output.textContent=invalidUrlMessage;
+      $('#create-url').focus();return;
+    }
+    const draft=cfg;
+    const current=()=>draft===cfg && home===normalizeCreateUrl(cfg.createUrl);
+    const status=s=>{if(current())output.textContent=s;};
+    button.disabled=true;
+    try{
+      status('正在連接選定的校網…');
+      // 必須由本次按鈕直接觸發，只向 Chrome 要求一個完整主機名稱。
+      if(!await chrome.permissions.request({origins:[ED.schoolPattern(home)]})){
+        status('尚未授權這個校網，原有分類已保留。');return;
+      }
+      if(!current())return;
+      const pages=await chrome.tabs.query({url:home+'*'});
+      for(const page of pages){
+        if(!current())return;
+        if(page.discarded || page.pendingUrl || new URL(page.url).origin+new URL(page.url).pathname!==home)continue;
+        const rows=await chrome.scripting.executeScript({
+          target:{tabId:page.id,frameIds:[0]},world:'ISOLATED',func:ED.readSchoolCategories,args:[home]
+        }).catch(()=>[]);
+        if(!current())return;
+        const items=rows[0]?.result;
+        if(!Array.isArray(items) || !items.length)continue;
+        const before=ED.schoolConfig(cfg);
+        const categories=Object.fromEntries(items);
+        const routes={};
+        // 既有分類依代碼保留，改號時只對應唯一同名分類。
+        for(const [topic,code] of Object.entries(before.routes)){
+          const name=before.categories[code];
+          const same=items.filter(([,n])=>n===name);
+          if(categories[code]===name)routes[topic]=code;
+          else if(same.length===1)routes[topic]=same[0][0];
+        }
+        if(!Object.keys(before.categories).length){
+          for(const [topic,label] of Object.entries(ED.schoolTopics)){
+            const match=items.filter(([,n])=>n===label);
+            if(match.length===1)routes[topic]=match[0][0];
+          }
+          if(items.length===1)routes.general=items[0][0];
+        }
+        cfg.schoolBoard=ED.schoolConfig({createUrl:home,schoolBoard:{home,categories,routes}});
+        showBoard();touch();
+        status('已讀取 '+Object.keys(cfg.schoolBoard.categories).length+' 個分類。選好對應後請按「儲存設定」。');
+        return;
+      }
+      if(!current())return;
+      if(!pages.length){
+        await chrome.tabs.create({url:home+ED.announcementHash,active:true});
+        status('已開啟校網。登入並進入「公告模組」後，請回來再按「讀取公告分類」。');
+      }else status('未讀到分類。請在後台開啟「公告模組」，看到左側分類後再讀取。若版型不同，請洽維護者。');
+    }catch{status('未能讀取，請確認已授權這個校網，並在後台開啟「公告模組」。');}
+    finally{button.disabled=false;}
+  }
   function refreshCreateUrlHint() {
     const cur = cfg.createUrl.trim();
     $('#create-url-hint').textContent = !cur
       ? '校網網址留空，仍可儲存擬辦範本。'
       : normalizeCreateUrl(cur)
-        ? '使用中和高中 RPage 後台。發布身分與處室由校網決定。'
+        ? '將連結 '+new URL(normalizeCreateUrl(cur)).hostname+'，只向 Chrome 要求此校網的權限。'
         : invalidUrlMessage;
   }
 
@@ -634,6 +714,7 @@
       el.checked = cfg.uiButtons?.[el.dataset.listKey] !== false;
     }
     refreshCreateUrlHint();
+    showBoard();
     renderClasses();
     renderContacts();
     renderTemplates();
@@ -737,7 +818,7 @@
       version: 1,
       office: cfg.office || '',
       title: cfg.title.trim(),
-      createUrl: cfg.createUrl.trim(),
+      createUrl: cfg.createUrl.trim(), schoolBoard:cfg.schoolBoard,
       saveCopy: cfg.saveCopy !== false,
       uiButtons: cfg.uiButtons,
       emailGroups: normEmailGroups(cfg.emailGroups),
@@ -829,6 +910,8 @@
       const safe = ED.sanitizeConfig({...v,classProfiles:[...cfg.profiles.values()]});
       await store.set(safe);
       cfg.createUrl = safe.createUrl;
+      cfg.schoolBoard=safe.schoolBoard;
+      showBoard();
       if ($('#create-url')) $('#create-url').value = cfg.createUrl;
       refreshCreateUrlHint();
       dirty = false;
@@ -1174,7 +1257,7 @@
   $('#catalog-all').addEventListener('click',()=>{showAllClasses=!showAllClasses;renderClasses();});
   $('#office').addEventListener('change', (e) => { switchProfile(e.target.value,cfg.title); renderClasses(); renderReviews(); touch(); });
   $('#title').addEventListener('input', (e) => { switchProfile(cfg.office,e.target.value); renderClasses(); renderReviews(); e.target.classList.remove('bad'); touch(); });
-  if ($('#create-url')) $('#create-url').addEventListener('input', (e) => { cfg.createUrl = e.target.value; e.target.classList.remove('bad'); refreshCreateUrlHint(); touch(); });
+  if ($('#create-url')) $('#create-url').addEventListener('input', (e) => { cfg.createUrl = e.target.value; e.target.classList.remove('bad'); refreshCreateUrlHint(); showBoard(); touch(); });
   $('#save-copy').addEventListener('change', e => { cfg.saveCopy = e.target.checked; touch(); });
   for (const el of document.querySelectorAll('[data-list-key]')) {
     el.addEventListener('change', () => {
@@ -1182,16 +1265,17 @@
       touch();
     });
   }
+  $('#read-school').addEventListener('click',readBoard);
   $('#test-create-url').addEventListener('click', () => {
     const raw = cfg.createUrl.trim();
     const canonical = normalizeCreateUrl(raw);
     if (!canonical) {
       $('#create-url').classList.add('bad');
       $('#create-url').focus();
-      setMsg(raw ? invalidUrlMessage : '如要檢查網址，請先填入中和高中 RPage 網址。', 'err');
+      setMsg(raw ? invalidUrlMessage : '如要檢查網址，請先填入學校的 RPage 網址。', 'err');
       return;
     }
-    setMsg('中和高中 RPage 網址格式正確。僅在本機檢查，未連線。', 'ok');
+    setMsg('新北各校 RPage 網址格式正確。僅在本機檢查，未連線。', 'ok');
   });
   if ($('#add-emgrp')) {
     $('#add-emgrp').addEventListener('click', () => {
@@ -1215,7 +1299,7 @@
       box.textContent = [
         `職稱${hasTitle ? '已填' : '待填'}，檔號選填。`,
         `共有 ${validTemplates} 個已填入名稱與內容的範本。`,
-        `中和高中 RPage 網址${urlState}。`,
+        `新北各校 RPage 網址${urlState}。`,
         '只檢查本機設定，未連線或啟動轉檔工具。',
       ].join('\n');
     });

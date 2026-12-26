@@ -168,7 +168,7 @@
           finally{clearProgress?.();send.disabled=saving=false;refreshFiles();}
         };
       }
-      // 中和高中 Gmail 版只建立一份附件清單。沒有 Gmail 介面的本機版才提供選檔。
+      // 新北版 Gmail只建立一份附件清單。沒有 Gmail 介面的本機版才提供選檔。
       const group=local && add(more,'fieldset','mail-picks');
       if(group)add(group,'legend','','本機存檔');
       const boxes=!local?[]:mail.choices.map(item=>{

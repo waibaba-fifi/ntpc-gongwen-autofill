@@ -14,7 +14,7 @@ const OLD = '1.9.63.67';
 const NEW = '1.9.63.68';
 const origin = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/';
 const manifest = version => ({
-  name: '公文自動填入小幫手（新北市中和高中）', version, manifest_version: 3,
+  name: '公文自動填入小幫手（新北版）', version, manifest_version: 3,
   permissions: ['storage', 'downloads', 'alarms', 'scripting'],
   host_permissions: ['https://example.invalid/*'],
   background: {service_worker: 'background.js'},

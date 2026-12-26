@@ -1,5 +1,5 @@
 /*
- * 中和高中 SPEED 使用原版面板外觀與擬辦推薦，在桃園的事件與待辦流程之前返回。
+ * 新北版 SPEED 使用原版面板外觀與擬辦推薦，在桃園的事件與待辦流程之前返回。
  * 桃園原版文書編輯（edms.tycg.gov.tw/DocEditorHome）：
  *   - 從公文系統清單按「✍ 簽辦」選好範本後，編輯器打開時自動填入便簽
  *   - 左下角也有「✍ 簽辦範本」小面板，可直接在編輯器裡套用
@@ -938,7 +938,7 @@
       <div class="wrap">
         <button type="button" class="fab fab-sign" aria-expanded="false" aria-controls="speed-panel">公文小幫手</button>
         <section id="speed-panel" class="panel" role="region" aria-labelledby="speed-title">
-          <div class="panel-head"><h2 id="speed-title">中和高中 · 原函與擬辦</h2>
+          <div class="panel-head"><h2 id="speed-title">新北版 · 原函與擬辦</h2>
             <div><button class="panel-x clear-case" type="button" aria-label="清除本案的小幫手草稿並關閉，不影響公文系統">清除本案</button>
             <button class="panel-x fold" type="button" aria-label="收合本案面板">收合</button></div></div>
           <div class="list">
@@ -1040,7 +1040,7 @@
       if (typeof removeFiles==='function') removeFiles();
       removeFiles=null;
       box.classList.remove('files-only');
-      find('#speed-title').textContent='中和高中 · 原函與擬辦';
+      find('#speed-title').textContent='新北版 · 原函與擬辦';
       find('.file-area').replaceChildren();
       redaction.hidden = true;
       redaction.textContent = find('.route').textContent = '';
@@ -1326,7 +1326,7 @@
       if (filesOnly) {
         // 檔案工作不存取意見欄、產生擬辦或建立簽辦憑證。重讀僅更新清單，不重按下載。
         box.classList.add('files-only');
-        find('#speed-title').textContent='中和高中 · 原函與附件';
+        find('#speed-title').textContent='新北版 · 原函與附件';
         find('details').open=false;
         const files=find('.ntpc-files');
         if (files) files.open=true;

@@ -1,4 +1,4 @@
-// 中和高中第 16 步。SPEED 傳送限已由本人啟動的單次工作，清單只能交接校網試填。正式發布由校網按鈕獨立處理。
+// 新北版。SPEED 傳送限已由本人啟動的單次工作，清單只能交接校網試填。正式發布由校網按鈕獨立處理。
 'use strict';
 
 try { importScripts('edition.js'); } catch (e) { /* 設定載入失敗時仍拒絕工作訊息 */ }
@@ -44,7 +44,6 @@ const CLERK_PAGE = 'https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OD40/OD4000040_2.ASPX'
 const MANAGER_PAGE = 'https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OD40/OD4000080_2.ASPX';
 const MAIN_PAGE = 'https://doc2-4.ntpc.gov.tw/ntpc_sod20/OdMainFrame.aspx';
 const EDITOR_PAGE = 'https://doc2-4.ntpc.gov.tw/SPEED30/SUPERDESK/SUPERDESK/Editor';
-const RPAGE_HOME = 'https://www.chshs.ntpc.edu.tw/platform/home.php';
 const PREVIEW_TTL = 180000;
 const seenRequests = new Set();
 let pendingPreview = null;
@@ -63,13 +62,13 @@ function validNotice(n) {
     typeof n.title === 'string' && n.title.length <= 200 && n.title.trim() && !/[\x00-\x1f\x7f]/.test(n.title) &&
     typeof n.body === 'string' && n.body.length <= 30000 && n.body.trim() && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(n.body) &&
     ['text', 'html'].includes(n.mode) && typeof n.code === 'string' &&
-    Object.hasOwn(EDITION.announcement.categories, n.code);
+    /^\d+$/.test(n.code);
 }
 
 function atPage(url, page, origin) {
   try {
     const u = new URL(url);
-    const validHash = !u.hash || (page === RPAGE_HOME && u.hash === EDITION.announcementHash);
+    const validHash = !u.hash || (page === EDITION.normalizeCreateUrl(u.origin) && u.hash === EDITION.announcementHash);
     return !u.username && !u.password && validHash && u.origin + u.pathname === page &&
       (origin === undefined || u.origin === origin);
   } catch { return false; }
@@ -95,7 +94,7 @@ function isManager(sender) {
 
 function isTarget(job, sender, targetId) {
   return sender.tab.id === job.targetTab && sender.frameId === 0 &&
-    atPage(sender.url, RPAGE_HOME, sender.origin) && atPage(sender.tab.url, RPAGE_HOME) &&
+    atPage(sender.url, job.home, sender.origin) && atPage(sender.tab.url, job.home) &&
     uuid(targetId) && job.targetId === targetId && (!job.targetDoc || sender.documentId === job.targetDoc);
 }
 
@@ -107,13 +106,31 @@ function live(job) {
 const missingReceiver = err=>/Receiving end does not exist/i.test(err?.message||'');
 // 更新後留在 Chrome 的舊頁可能不只一份。先以不帶案情、不開新稿的訊息識別。
 // 排除名單只屬於這次操作。不能略過中途新增的分頁或把工作改交另一頁。
+// 只有使用者啟動本校試填時才載入面板。登入頁和其他學校不會收到內容。
+async function schoolMessage(job,tabId,msg){
+  const send=()=>chrome.tabs.sendMessage(tabId,msg,{frameId:0});
+  try{return await send();}catch(err){
+    if(!live(job) || !missingReceiver(err) || !chrome.scripting?.executeScript)throw err;
+    const [page]=await chrome.scripting.executeScript({
+      target:{tabId,frameIds:[0]},world:'ISOLATED',
+      func:home=>window===window.top && location.origin+location.pathname===home && !window.__gongwenPanel,
+      args:[job.home]
+    });
+    if(!live(job) || !page?.documentId || !page.result)throw err;
+    await chrome.scripting.executeScript({
+      target:{tabId,documentIds:[page.documentId]},world:'ISOLATED',files:EDITION.schoolScripts
+    });
+    if(!live(job))throw err;
+    return chrome.tabs.sendMessage(tabId,msg,{documentId:page.documentId});
+  }
+}
 async function protectOldPages(job,rows){
   if(!job.direct || job.targetTab!==undefined || job.parked.size)return;
   for(const tab of rows){
-    if(!live(job) || !atPage(tab.url,RPAGE_HOME) || tab.status!=='complete' || tab.pendingUrl ||
+    if(!live(job) || !atPage(tab.url,job.home) || tab.status!=='complete' || tab.pendingUrl ||
        tab.discarded || tab.frozen || !!tab.incognito!==job.incognito || !Number.isSafeInteger(tab.id))continue;
     try {
-      const state=await chrome.tabs.sendMessage(tab.id,{type:'NTPC_RPAGE_STATUS'},{frameId:0});
+      const state=await schoolMessage(job,tab.id,{type:'NTPC_RPAGE_STATUS'});
       // 只有一頁時也保留已有內容的舊稿。唯一一份空白新稿仍交給表單端核對分類。
       if(state?.occupied===true && !(rows.length===1 && state.blank===true))job.parked.add(tab.id);
     }catch(err){
@@ -123,17 +140,17 @@ async function protectOldPages(job,rows){
 }
 async function uniqueRPage(job) {
   if (!live(job)) return false;
-  const tabs = await chrome.tabs.query({ url: RPAGE_HOME + '*' });
+  const tabs = await chrome.tabs.query({ url: job.home + '*' });
   // 同一個後台即使暫時在別的模組也算第二頁，不可忽略。
   const pages = tabs.filter((tab) => {
     if(job.parked.has(tab.id))return false;
     try {
       const url = new URL(tab.url);
-      return url.origin + url.pathname === RPAGE_HOME;
+      return url.origin + url.pathname === job.home;
     } catch { return false; }
   });
   const page = pages[0];
-  if (!live(job) || pages.length !== 1 || !atPage(page.url, RPAGE_HOME) || !Number.isSafeInteger(page.id) || page.id < 0 ||
+  if (!live(job) || pages.length !== 1 || !atPage(page.url, job.home) || !Number.isSafeInteger(page.id) || page.id < 0 ||
       page.discarded || page.pendingUrl || !!page.incognito !== job.incognito ||
       page.id === job.sourceTab || (job.targetTab !== undefined && page.id !== job.targetTab)) return false;
   job.targetTab = page.id;
@@ -149,11 +166,10 @@ async function stillCurrent(job) {
 
 // 校網清單即使還看得見，按下新增後仍可能回到登入頁。只辨識分頁路徑，
 // 不注入登入頁、不接觸帳密。只有在尚未交付內文時才能接回同一份工作。
-const RPAGE_LOGIN='https://www.chshs.ntpc.edu.tw/platform/index.php';
-const loginPage=url=>atPage(url,RPAGE_LOGIN) ||
+const loginPage=(job,url)=>atPage(url,job.login) ||
   (typeof url==='string' && url.endsWith(EDITION.announcementHash) &&
-   atPage(url.slice(0,-EDITION.announcementHash.length),RPAGE_LOGIN));
-const isLoginTab=tab=>loginPage(tab?.url) || loginPage(tab?.pendingUrl);
+   atPage(url.slice(0,-EDITION.announcementHash.length),job.login));
+const isLoginTab=(job,tab)=>loginPage(job,tab?.url) || loginPage(job,tab?.pendingUrl);
 // 校網分頁可能在另一個 Chrome 視窗。使用者切到公文後，光選取分頁不會讓該視窗浮上來。
 async function showNoticeTab(job,page){
   if(!live(job) || job.targetTab===job.sourceTab || !Number.isSafeInteger(job.targetTab))return;
@@ -164,12 +180,12 @@ async function showNoticeTab(job,page){
     if(live(job) && Number.isSafeInteger(windowId))await chrome.windows?.update(windowId,{focused:true});
   }catch{ /* 切換失敗不會重複試填。 */ }
 }
-const schoolTransition=url=>{
+const schoolTransition=(job,url)=>{
   if(!url || url==='about:blank')return true;
   try{
     const u=new URL(url);
-    return !u.username && !u.password && u.origin===new URL(RPAGE_HOME).origin &&
-      (u.pathname==='/' || u.pathname.startsWith('/platform/')) && u.origin+u.pathname!==RPAGE_HOME &&
+    return !u.username && !u.password && u.origin===new URL(job.home).origin &&
+      (u.pathname==='/' || u.pathname.startsWith('/platform/')) && u.origin+u.pathname!==job.home &&
       (!u.hash || u.hash===EDITION.announcementHash);
   }catch{return false;}
 };
@@ -180,10 +196,10 @@ async function waitingForLogin(job){
   for(let i=0;i<12 && live(job);i++){
     const tab=await chrome.tabs.get(job.targetTab).catch(()=>null);
     if(!tab || tab.id!==job.targetTab || !!tab.incognito!==job.incognito || tab.discarded)return false;
-    if(isLoginTab(tab))return true;
-    if(!atPage(tab.url,RPAGE_HOME) && !schoolTransition(tab.url))return false;
+    if(isLoginTab(job,tab))return true;
+    if(!atPage(tab.url,job.home) && !schoolTransition(job,tab.url))return false;
     if(!tab.pendingUrl && tab.status==='complete' && !job.navigationChecks && !job.newTab &&
-       atPage(tab.url,RPAGE_HOME) && i>=2)return false;
+       atPage(tab.url,job.home) && i>=2)return false;
     await new Promise(resolve=>setTimeout(resolve,150));
   }
   return false;
@@ -204,20 +220,20 @@ async function resumeAfterLogin(job){
     let page=await chrome.tabs.get(job.targetTab).catch(()=>null);
     if(!live(job) || (job.files && Date.now()-job.files.start>=PREVIEW_TTL))return false;
     if(page && (page.id!==job.targetTab || page.discarded || !!page.incognito!==job.incognito))return false;
-    if(page && ![page.url,page.pendingUrl].every(url=>atPage(url,RPAGE_HOME) || loginPage(url) || schoolTransition(url)))return false;
+    if(page && ![page.url,page.pendingUrl].every(url=>atPage(url,job.home) || loginPage(job,url) || schoolTransition(job,url)))return false;
     // 有些登入流程另開後台。僅接手登入頁直接開出的唯一新分頁，排除本次之前的舊稿。
-    if(!page || isLoginTab(page)){
-      const children=(await chrome.tabs.query({url:RPAGE_HOME+'*'})).filter(t=>
+    if(!page || isLoginTab(job,page)){
+      const children=(await chrome.tabs.query({url:job.home+'*'})).filter(t=>
         t.openerTabId===job.targetTab && t.id!==job.targetTab && !job.parked.has(t.id));
       if(children.length===1 && children[0].status==='complete' && !children[0].pendingUrl &&
-         atPage(children[0].url,RPAGE_HOME) && !!children[0].incognito===job.incognito && !children[0].discarded){
+         atPage(children[0].url,job.home) && !!children[0].incognito===job.incognito && !children[0].discarded){
         page=children[0];
         job.targetTab=page.id;
       }
     }
     if(!page)return false;
-    if(!page.pendingUrl && atPage(page.url,RPAGE_HOME) && page.status==='complete'){
-      const state=await chrome.tabs.sendMessage(job.targetTab,{type:'NTPC_RPAGE_STATUS'},{frameId:0}).catch(()=>null);
+    if(!page.pendingUrl && atPage(page.url,job.home) && page.status==='complete'){
+      const state=await schoolMessage(job,job.targetTab,{type:'NTPC_RPAGE_STATUS'}).catch(()=>null);
       if(!state || state.loginRequired){
         await new Promise(resolve=>setTimeout(resolve,250));
         continue;
@@ -239,14 +255,14 @@ async function resumeAfterLogin(job){
 }
 // 承辦列直送只開本校固定公告模組，不帶公文參數。已開的分頁原樣保留。
 async function openNoticeTab(job) {
-  const rows=await chrome.tabs.query({url:RPAGE_HOME+'*'});
+  const rows=await chrome.tabs.query({url:job.home+'*'});
   await protectOldPages(job,rows);
   if(!live(job))return false;
   const available=rows.filter(t=>!job.parked.has(t.id));
   if(available.length){
     if(available.length!==1 || !await stillCurrent(job))return false;
     const page=available[0];
-    if(!atPage(page.url,RPAGE_HOME) || !!page.incognito!==job.incognito || page.discarded)return false;
+    if(!atPage(page.url,job.home) || !!page.incognito!==job.incognito || page.discarded)return false;
     job.targetTab=page.id;
     await showNoticeTab(job,page);
     if(page.pendingUrl || page.status==='loading')return waitForNoticeHome(job);
@@ -255,15 +271,15 @@ async function openNoticeTab(job) {
     return await waitingForLogin(job) && resumeAfterLogin(job);
   }
   if(!await stillCurrent(job) || !live(job))return false;
-  const logins=(await chrome.tabs.query({url:RPAGE_LOGIN+'*'})).filter(t=>
-    !job.parked.has(t.id) && isLoginTab(t) && !!t.incognito===job.incognito);
+  const logins=(await chrome.tabs.query({url:job.login+'*'})).filter(t=>
+    !job.parked.has(t.id) && isLoginTab(job,t) && !!t.incognito===job.incognito);
   if(logins.length){
     if(logins.length!==1 || !Number.isSafeInteger(logins[0].id) || logins[0].discarded || !live(job))return false;
     job.targetTab=logins[0].id;
     return resumeAfterLogin(job);
   }
   if(!live(job))return false;
-  const tab=await chrome.tabs.create({url:RPAGE_HOME+EDITION.announcementHash,active:true});
+  const tab=await chrome.tabs.create({url:job.home+EDITION.announcementHash,active:true});
   if(!live(job) || !Number.isSafeInteger(tab?.id) || job.parked.has(tab.id) || !!tab.incognito!==job.incognito)return false;
   job.targetTab=tab.id;
   job.newTab=true;
@@ -271,11 +287,11 @@ async function openNoticeTab(job) {
 }
 async function waitForNoticeHome(job){
   for(let i=0;i<48 && live(job);i++){
-    const pages=(await chrome.tabs.query({url:RPAGE_HOME+'*'})).filter(t=>!job.parked.has(t.id));
+    const pages=(await chrome.tabs.query({url:job.home+'*'})).filter(t=>!job.parked.has(t.id));
     if(pages.length>1 || !live(job))return false;
-    if((!pages.length || isLoginTab(pages[0])) && await waitingForLogin(job))return resumeAfterLogin(job);
+    if((!pages.length || isLoginTab(job,pages[0])) && await waitingForLogin(job))return resumeAfterLogin(job);
     if(pages.length===1 && pages[0].id===job.targetTab && pages[0].status==='complete' &&
-        !pages[0].pendingUrl && atPage(pages[0].url,RPAGE_HOME)) {
+        !pages[0].pendingUrl && atPage(pages[0].url,job.home)) {
       return await stillCurrent(job) && await uniqueRPage(job);
     }
     await new Promise(resolve=>setTimeout(resolve,250));
@@ -316,10 +332,10 @@ async function dispatchPreview(job, notice) {
   if(job.direct && !await openNoticeTab(job))return refused(job.resumed ?
     '登入後未能核對原分頁或已超過三分鐘。請保留一個校網後台分頁，再按「校網」。' :
     '請確認校網後台已登入，只保留一個公告模組分頁，再按試填公告。');
-  if (!await uniqueRPage(job)) return refused('請只開啟一個中和高中校網後台分頁，停在公告模組清單或空白新稿。');
+  if (!await uniqueRPage(job)) return refused('請只開啟一個校網後台分頁，停在公告模組清單或空白新稿。');
   const { nonce, startedAt } = job;
-  const connect=()=>chrome.tabs.sendMessage(job.targetTab,
-    { type: 'NTPC_PROBE', nonce, code: notice.code, ...(job.direct?{waitForModule:true}:{}) }, { frameId: 0 });
+  const connect=()=>schoolMessage(job,job.targetTab,
+    {type:'NTPC_PROBE',nonce,code:notice.code,...(job.label?{label:job.label}:{}),...(job.direct?{waitForModule:true}:{})});
   let probe, retries=0;
   // 新開的替代分頁也可能先顯示首頁、稍後才轉往登入。所有分支只在交付前接續。
   while(live(job) && job.phase==='probing'){
@@ -378,13 +394,24 @@ async function startPreview(msg, sender) {
   const collect=msg.type==='NTPC_DIRECT' && Object.hasOwn(msg,'filesFor');
   const keys=['type','nonce','notice'];
   if(collect)keys.push('filesFor');
+  const selected=Object.hasOwn(msg,'home');
+  if(selected)keys.push('home','label');
   if (!isClerk(sender) || !onlyFields(msg,keys) || !validNotice(msg.notice) ||
       seenRequests.has(msg.nonce)) return refused('請確認公告欄位並重新發起試填。');
+  const board=EDITION.schoolConfig((await chrome.storage.local.get('gwConfig')).gwConfig);
+  const home=board.home, label=board.categories[msg.notice.code];
+  if(!home || !label || (selected ? msg.home!==home || msg.label!==label :
+      home!==EDITION.defaultCreateUrl || label!==EDITION.announcement.categories[msg.notice.code]))
+    return refused('請到「我的設定 → 校網公告」讀取分類並儲存，再重新開啟校網功能。');
+  if(!await chrome.permissions.contains({origins:[EDITION.schoolPattern(home)]}))
+    return refused('請到「我的設定 → 校網公告」按「讀取公告分類」，授權這個校網。');
+  if(seenRequests.has(msg.nonce))return refused();
   if (pendingPreview) {
     if (live(pendingPreview)) return refused('已有試填進行中，請先核對上一份新稿。');
     pendingPreview.cancel();
   }
   const job = {
+    home,login:home.replace(/home\.php$/,'index.php'),label:selected?label:'',
     direct: msg.type==='NTPC_DIRECT', parked:new Set(), nonce: msg.nonce, startedAt: Date.now(), phase: 'probing', code: msg.notice.code, incognito: !!sender.tab.incognito,
     sourceTab: sender.tab.id, sourceWindow:sender.tab.windowId, sourceFrame: sender.frameId, sourceDoc: sender.documentId,
   };
@@ -433,7 +460,7 @@ async function confirmPreview(msg, sender) {
     if (job.phase!=='probing' || !onlyFields(msg,fields) ||
         msg.code!==job.code || !Number.isSafeInteger(job.targetTab) ||
         sender.tab.id!==job.targetTab || sender.frameId!==0 || sender.tab.frozen ||
-        !atPage(sender.url,RPAGE_HOME,sender.origin) || !atPage(sender.tab.url,RPAGE_HOME) ||
+        !atPage(sender.url,job.home,sender.origin) || !atPage(sender.tab.url,job.home) ||
         !!sender.tab.incognito!==job.incognito || sender.documentId===job.beforeLoginDoc || (job.targetDoc && job.targetDoc!==sender.documentId) ||
         // atPage 已限定無片段或精確的公告片段。網址帶片段不代表清單已經載入。
         (tab ? job.tabChecked || job.navigationChecks :

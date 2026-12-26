@@ -10,13 +10,15 @@
     if (globalThis.GW_EDITION.stage === 16) installRPage();
     return;
   }
-  if (location.origin === 'https://www.chshs.ntpc.edu.tw') return;
+  if (location.hostname.endsWith('.ntpc.edu.tw')) return;
 
-  // 中和高中 RPage。保留原面板的本機轉換和無障礙檢查，使用新稿自身的詳細說明欄。
+  // 新北各校 RPage。保留原面板的本機轉換和無障礙檢查，使用新稿自身的詳細說明欄。
   function installRPage() {
     const shared = globalThis.GW_NOTICE;
     const runtime = globalThis.chrome?.runtime;
-    const here = () => window === window.top && location.origin + location.pathname === globalThis.GW_EDITION.defaultCreateUrl &&
+    const home=globalThis.GW_EDITION.normalizeCreateUrl(location.origin);
+    let labels=shared?.categories;
+    const here = () => window === window.top && location.origin + location.pathname === home &&
       (!location.hash || location.hash === globalThis.GW_EDITION.announcementHash) && !!runtime?.id;
     if (!shared || !runtime?.onMessage || !here()) return;
     const fail = message => ({ ok: false, message });
@@ -47,7 +49,7 @@
       const form = one(document, 'form#C11_RightList_FullForm');
       const headings = all(document, 'h1,h2,h3,h4,h5,h6,[role=heading]').filter(el =>
         visible(el) && compact(el.innerText || el.textContent) === '新增資訊');
-      if (!here() || !Object.hasOwn(shared.categories, code) || !visible(form) || headings.length !== 1 ||
+      if (!here() || !Object.hasOwn(labels, code) || !visible(form) || headings.length !== 1 ||
           !one(document, '#C11_RightList') || loginVisible())
         stop('請先登入校網公告模組，從同分類開啟一份空白「新增資訊」。');
       const q = sel => one(form, sel);
@@ -83,7 +85,7 @@
           selected.id !== 'C11_RightList_parlist_rcg_' + code) stop('請核對右側「公告」，只保留指定的公告分類。');
       const label = selected.cloneNode(true);
       label.querySelectorAll('a.small_button.small_button-close').forEach(el => el.remove());
-      if (compact(label.textContent) !== shared.categories[code]) stop('分類代碼與名稱不符，請查看右側「公告」。');
+      if (compact(label.textContent) !== compact(labels[code])) stop('分類代碼與名稱不符，請查看右側「公告」。');
       const owner = ['TB_pt_userid','TB_pt_added','TB_pt_mod_group','TB_pt_mod_user'].map(byName);
       const part = q('#TB_pt_part'), url = q('#TB_pt_url');
       const desc = q('textarea[name=TB_pt_desc]');
@@ -101,7 +103,7 @@
       const fixed = JSON.stringify([start, end, ...owner.map(el => el.value), ...dates.map(el => el.value),
         ...refs.slice(-2).map(el => el?.checked),location.href,form.action,form.method,form.target,
         ...radios.map(el=>el.value)]);
-      return { form, code, refs, fixed, title, body, active, inactive, plain, rich, submit, owner, dates, start, end,
+      return { form, code, label:labels[code], refs, fixed, title, body, active, inactive, plain, rich, submit, owner, dates, start, end,
         state: [title.value, body.value, active.checked, rich.checked] };
     }
     function same(initial, state, allowFiles = false) {
@@ -176,7 +178,7 @@
       const partial = () => fail((progress.length ? '已處理' + progress.join('、') + '，請核對標題、內文及狀態。' : '') +
         '試填停止，尚未提交。請先檢查校網新稿。');
       try {
-        const prepared = shared.prepare(msg.notice);
+        const prepared = shared.prepare(msg.notice,labels);
         if (!prepared.ok) return prepared;
         const html = msg.notice.mode === 'html';
         const heading=shared.rpageTitle(msg.notice.title);
@@ -222,7 +224,7 @@
         incoming.issued=msg.issued||'';
         const review = showNoticeReview(s, state, msg.startedAt, same, () => { dismiss = null; },setEnd,msg.notice,incoming);
         dismiss = review.dispose;
-        return { ok: true, message: '「' + shared.categories[s.code] + '」已試填並核對，狀態無效。'+shortened+review.summary+'尚未儲存、上傳或發布，請切至校網檢查。' };
+        return { ok: true, message: '「' + s.label + '」已試填並核對，狀態無效。'+shortened+review.summary+'尚未儲存、上傳或發布，請切至校網檢查。' };
       } catch { return partial(); }
       finally { filling = false; }
     }
@@ -246,8 +248,13 @@
       }
       if (opening) { reply(fail(outdated)); return false; }
       if (msg.type === 'NTPC_PROBE') {
-        if (!shared.uuid(msg.nonce) || typeof msg.code!=='string' || !Object.hasOwn(shared.categories,msg.code) ||
-            Object.keys(msg).length!==(msg.waitForModule===true?4:3) || filling) { reply(fail(outdated)); return false; }
+        const custom=Object.hasOwn(msg,'label');
+        const next=custom?{[msg.code]:msg.label}:shared.categories;
+        if (!shared.uuid(msg.nonce) || typeof msg.code!=='string' || !/^\d+$/.test(msg.code) ||
+            typeof next[msg.code]!=='string' || !next[msg.code].trim() ||
+            (!custom && home!==globalThis.GW_EDITION.defaultCreateUrl) ||
+            Object.keys(msg).length!==(msg.waitForModule===true?4:3)+Number(custom) || filling) { reply(fail(outdated)); return false; }
+        labels=next;
         const create=globalThis.GW_RPAGE_CREATE;
         const hasDraft=()=>document.querySelector('#C11_RightList_FullForm,#TB_pt_name,#gw-ntpc-notice-review');
         const homeOnly=document.querySelector('#maintbul > #T0.active') ||
@@ -266,7 +273,7 @@
               if(hasDraft())return fail(outdated);
               if(loginVisible())return {...fail(outdated),loginRequired:true};
               if(document.querySelector('#C11_LeftList_ListDiv a') && document.querySelector('#C11_RightList_ListDiv a') && create.tabReady(document)) {
-                const r=await create.open(document,msg.code,current);
+                const r=await create.open(document,msg.code,current,labels);
                 return r?.ok && pageActive && here()?probe(msg):fail(r?.message||outdated);
               }
               // 先讓網站自行載入。左欄只點一次，若它只建立頁籤而未切換，再核對一次 T11。
@@ -293,7 +300,7 @@
         const current=async()=>pageActive && here() && (await runtime.sendMessage({
           type:'NTPC_NEW_DRAFT', nonce:msg.nonce, code:msg.code
         }))?.ok===true && pageActive && here();
-        create.open(document,msg.code,current).then(result=>{
+        create.open(document,msg.code,current,labels).then(result=>{
           opening=false;
           reply(result?.ok && pageActive && here() ? probe(msg) : fail(result?.message || outdated));
         },()=>{opening=false;reply(fail(outdated));});
@@ -365,7 +372,7 @@
     const hide = add(header, 'button', '收合');
     const close = add(header, 'button', '關閉');
     const detail = add(panel, 'section');
-    add(detail, 'strong', shared.categories[s.code] + '　' + state[0]);
+    add(detail, 'strong', s.label + '　' + state[0]);
     if(incoming.readWarning)add(detail,'p',incoming.readWarning).style.color='#92400e';
     const owner = [s.owner[2].value, s.owner[0].value].filter(Boolean).join('／');
     add(detail, 'p', '發布身分　' + (owner || '校網尚未顯示發布者'));
@@ -431,7 +438,7 @@
     const scheduleOK=()=>expires.value>s.start && expires.validity.valid &&
       Date.parse(expires.value+':00+08:00')>Date.now();
     // 每次從最初試填的文字重建。連結只跟著仍在待附檔清單的來源。
-    const linkPrefs=new Map(), originalLinks=new Set(shared.prepare(notice).links.map(shared.urlKey));
+    const linkPrefs=new Map(), originalLinks=new Set(shared.prepare(notice,{[s.code]:s.label}).links.map(shared.urlKey));
     let linkRows=[], linksOk=true;
     const synced=()=>linksOk && !order?.reading() && linkRows.every(({use,name,pref})=>
       use.checked===pref.use && name.value.trim()===pref.label);
@@ -441,7 +448,7 @@
       publish.disabled=true;
       if(s.active.checked || !sameDraft())return dispose();
       const chosen=linkRows.filter(r=>r.pref.use).map(({link,pref})=>({...link,label:pref.label}));
-      const next=shared.includeLinks(notice,chosen);
+      const next=shared.includeLinks(notice,chosen,{[s.code]:s.label});
       if(!next.ok || (s.body.maxLength>=0 && next.value.length>s.body.maxLength)){
         linkStatus.textContent=next.message || '超過後台欄位長度，請減少連結。';
         return;

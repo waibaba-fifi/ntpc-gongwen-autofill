@@ -32,7 +32,7 @@ async function fixture(t, role = 'HdlArea', uiButtons = {}) {
   doc.addEventListener('submit', e => { e.preventDefault(); forbid(); });
   doc.querySelector('tbody a').addEventListener('click', e => { e.preventDefault(); f.opened++; });
   w.Date.now = () => f.now;
-  const settings = { gwConfig: { uiButtons } };
+  const settings = { gwConfig: { uiButtons, createUrl:'https://www.chshs.ntpc.edu.tw' } };
   w.chrome = {
     runtime: {
       id, onMessage: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) },
@@ -72,7 +72,7 @@ async function fixture(t, role = 'HdlArea', uiButtons = {}) {
     .filter(el => !el.hidden && w.getComputedStyle(el).display !== 'none')
     .map(el => roots.get(el)?.querySelector('.gw-btn').textContent || el.textContent);
   f.preferences = uiButtons => {
-    settings.gwConfig = { uiButtons };
+    settings.gwConfig = { uiButtons, createUrl:'https://www.chshs.ntpc.edu.tw' };
     for (const fn of changes) fn({ gwConfig: { newValue: settings.gwConfig } }, 'local');
   };
   f.replace = () => {
@@ -197,7 +197,7 @@ for (const needEditor of [false,true]) {
       assert.deepEqual(f.messages.find(m=>m.nonce===nonce),{type,nonce,docNo,due});
     }
     const direct=f.messages.at(-1);
-    assert.deepEqual(direct,{type:'NTPC_DIRECT',nonce:direct.nonce,notice,filesFor:f.messages.at(-2).nonce});
+    assert.deepEqual(direct,{type:'NTPC_DIRECT',nonce:direct.nonce,notice,home:'https://www.chshs.ntpc.edu.tw/platform/home.php',label:'研習進修',filesFor:f.messages.at(-2).nonce});
     const fields=f.$('.gw-ntpc-post-fields');
     assert.equal(fields.querySelector('input').value,notice.title);
     assert.equal(fields.querySelector('textarea').value,notice.body);
@@ -414,3 +414,25 @@ for(const reason of ['取消','換案','離頁','逾時','取檔失敗']){
     assert.equal(f.$('.gw-ntpc-archive-dialog'),null);
   });
 }
+
+test('自校研習對應與臨時選分類都使用本案附件，不沿用別校代碼',async t=>{
+  for(const mode of ['auto','manual']){
+    const f=await fixture(t),home='https://demo.ntpc.edu.tw/platform/home.php';
+    const schoolBoard={home,categories:{731:'研習與進修'},routes:mode==='auto'?{training:'731'}:{}};
+    f.w.GW_APPLY_CONFIG({createUrl:home,schoolBoard});
+    f.reply=msg=>msg.type==='NTPC_READ_NOTICE'?{ok:true,subject:'教師研習',body:'一、示範說明。'}:{ok:true};
+    f.press(f.$('.gw-ntpc-post'));await flush();
+    const menu=f.$('.gw-notice select');
+    if(mode==='manual'){
+      assert.equal(f.messages.length,1);
+      menu.value='731';menu.dispatchEvent(new f.w.Event('change'));
+      await f.press(f.$('.gw-ntpc-trial'));await flush();
+    }
+    const transfer=f.messages.at(-1);
+    assert.equal(transfer.type,'NTPC_DIRECT');
+    assert.equal(transfer.home,home);
+    assert.equal(transfer.label,'研習與進修');
+    assert.equal(transfer.notice.code,'731');
+    assert.equal(transfer.filesFor,f.messages[0].nonce);
+  }
+});

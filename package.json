@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "name": "gongwen-autofill",
-  "description": "公文自動填入小幫手（新北市中和高中）離線測試",
+  "description": "公文自動填入小幫手（新北版）離線測試",
   "scripts": {
     "test": "node --test --test-concurrency=2 \"test/ntpc-stage*.js\" test/ntpc-files.js"
   },

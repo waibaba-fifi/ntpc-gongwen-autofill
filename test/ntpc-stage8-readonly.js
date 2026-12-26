@@ -110,7 +110,7 @@ test('清單只複製本人選擇的格式，Email、日曆留在文字預覽，
     w.HTMLFormElement.prototype.requestSubmit = w.HTMLAnchorElement.prototype.click = blocked;
   w.chrome = {
     runtime: { id: 'a'.repeat(32), sendMessage: blocked, onMessage: { addListener() {} } },
-    storage: { local: { get: async () => ({}), set: blocked }, onChanged: { addListener() {} } },
+    storage: { local: { get: async () => ({gwConfig:{createUrl:'https://www.chshs.ntpc.edu.tw'}}), set: blocked }, onChanged: { addListener() {} } },
   };
   Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: async value => copies.push(value) } });
   w.HTMLElement.prototype.getClientRects = function () { return this.isConnected && !this.closest('[hidden]') ? [{}] : []; };

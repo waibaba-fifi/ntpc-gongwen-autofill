@@ -49,9 +49,9 @@
     } catch { return false; }
   }
   const fail = message => ({ ok: false, message });
-  function prepare(data) {
+  function prepare(data, available=categories) {
     if (!data || !['title', 'body', 'mode', 'code'].every(k => typeof data[k] === 'string') ||
-        Object.keys(data).length !== 4 || !Object.hasOwn(categories, data.code) ||
+        Object.keys(data).length !== 4 || !Object.hasOwn(available, data.code) ||
         !['text', 'html'].includes(data.mode)) return fail('請指定一個公告分類和內容格式。');
     const { title, body, mode } = data;
     if (!title.trim() || !body.trim() || title.length > 200 || body.length > 30000 ||
@@ -182,8 +182,8 @@
     return {url,label:label && label.length<=60 && !/https?:|www\.|[<>]|簽辦|[\r\n]/i.test(label) &&
       prepare({title:'附件連結',body:label,mode:'html',code:Object.keys(categories)[0]}).ok?label:''};
   }
-  function includeLinks(data,extra){
-    const base=prepare(data);
+  function includeLinks(data,extra,available){
+    const base=prepare(data,available);
     if(!base.ok || !extra.length)return base;
     const seen=new Set(base.links.map(urlKey));
     const links=[];

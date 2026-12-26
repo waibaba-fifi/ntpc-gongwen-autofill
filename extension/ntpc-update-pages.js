@@ -3,13 +3,18 @@
   'use strict';
   const key='ntpcReconnectPagesV1', ttl=180000;
   let prepared;
-  const doc='https://doc2-4.ntpc.gov.tw', school='https://www.chshs.ntpc.edu.tw/platform/';
+  const doc='https://doc2-4.ntpc.gov.tw';
   const paths={
     shell:doc+'/ntpc_sod20/OdMainFrame.aspx',
     clerk:doc+'/NTPC_SOD20/OD40/OD4000040_2.ASPX',
     manager:doc+'/NTPC_SOD20/OD40/OD4000080_2.ASPX',
-    school:school+'home.php'
+    school:''
   };
+  async function schoolPath(){
+    const cfg=(await chrome.storage.local.get('gwConfig')).gwConfig;
+    const home=root.GW_EDITION.normalizeCreateUrl(cfg?.createUrl);
+    paths.school=home && await chrome.permissions.contains({origins:[root.GW_EDITION.schoolPattern(home)]})?home:'';
+  }
   const supported=kind=>['clerk','manager','school'].includes(kind);
   const valid=p=>Number.isSafeInteger(p?.tabId) && p.tabId>=0 && supported(p.kind) &&
     typeof p.documentId==='string' && /^(?:[a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(p.documentId);
@@ -71,7 +76,8 @@
          c.documentUrl?.split('#')[0]!==chrome.runtime.getURL('options.html'))return null;
     }else if(open.length)return null;
     // 只列出有關分頁。有編輯器、報表、流程或登入頁就延後，其他網站完全不查。
-    const tabs=await chrome.tabs.query({url:[doc+'/*',school+'*',
+    await schoolPath();
+    const tabs=await chrome.tabs.query({url:[doc+'/*',...(paths.school?[paths.school.replace('home.php','*')]:[]),
       'https://mail.google.com/mail/u/0/*fs=1*tf=cm*','https://mail.google.com/mail/u/0/*fs=1*tf=1*']});
     const pages=[];
     for(const tab of tabs){
@@ -94,7 +100,7 @@
     if(mode==='present')return true;
     if(!['resume','inject'].includes(mode))return false;
     const entry=page.kind==='school'?'panel.js':'odis.js';
-    const groups=chrome.runtime.getManifest().content_scripts.filter(g=>g.matches.includes(paths[page.kind]) &&
+    const groups=page.kind==='school'?[{js:root.GW_EDITION.schoolScripts}]:chrome.runtime.getManifest().content_scripts.filter(g=>g.matches.includes(paths[page.kind]) &&
       (!g.world || g.world==='ISOLATED') && g.js?.at(-1)===entry);
     if(groups.length!==1)return false;
     // 同一環境中途中止只重建介面，避免再次註冊原有設定監聽器。
@@ -114,6 +120,7 @@
       const age=Date.now()-saved.at;
       if(!Number.isSafeInteger(saved.at) || age<0 || age>=ttl || !Array.isArray(saved.pages) ||
          !saved.pages.every(valid) || new Set(saved.pages.map(p=>p.tabId)).size!==saved.pages.length)return false;
+      if(saved.pages.some(p=>p.kind==='school'))await schoolPath();
       const results=await Promise.allSettled(saved.pages.map(p=>restore(p,!!pending)));
       return removed && results.every(r=>r.status==='fulfilled' && r.value===true);
     }catch{return false;}

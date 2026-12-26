@@ -18,19 +18,19 @@ function settings() {
   return ctx;
 }
 
-test('只允許 storage、downloads、alarms、scripting 和兩個 HTTPS 主機，送件腳本限指定流程頁及最上層視窗', () => {
+test('只允許 storage、downloads、alarms、scripting 、公文主機及按校申請的選用主機，送件腳本限指定流程頁及最上層視窗', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '1.9.63.114');
-  assert.equal(manifest.version_name, '1.9.63 中和高中第 16 步 修訂 98');
-  assert.match(manifest.name, /新北市中和高中/);
+  assert.equal(manifest.version, '1.9.63.115');
+  assert.equal(manifest.version_name, '1.9.63.115 新北版');
+  assert.match(manifest.name, /新北版/);
   assert.deepEqual(manifest.permissions, ['storage','downloads','alarms','scripting']);
-  assert.deepEqual(manifest.host_permissions.sort(), [docHost + '/*', school + '/*'].sort());
+  assert.deepEqual(manifest.host_permissions.sort(), [docHost + '/*'].sort());
   assert.equal(manifest.optional_permissions, undefined);
-  assert.equal(manifest.optional_host_permissions, undefined);
+  assert.deepEqual(manifest.optional_host_permissions, ['https://*.ntpc.edu.tw/*']);
   const withQuery = (...urls) => urls.flatMap(url => [url, url + '?*']);
   const group = (matches, js, all_frames = false) => ({ matches, js, all_frames, run_at: 'document_idle' });
   // 逐組核對路徑、腳本順序及框架範圍，避免將流程視窗腳本掛入待辦清單或舊版頁面。
-  assert.equal(manifest.content_scripts[4].all_frames, false);
+  assert.equal(manifest.content_scripts[3].all_frames, false);
   assert.deepEqual(manifest.content_scripts.map(entry => ({ all_frames: false, ...entry })), [
     group(withQuery(docHost + '/NTPC_SOD20/OD40/OD4000040_2.ASPX', docHost + '/NTPC_SOD20/OD40/OD4000080_2.ASPX'),
       ['edition.js', 'sign-templates.js', 'parser.js', 'notice.js', 'ntpc-stats.js', 'ntpc-notify.js', 'ntpc-menu.js', 'ntpc-review.js', 'ntpc-review-batch.js', 'ntpc-list-tools.js', 'ntpc-archive.js', 'ntpc-archive-ui.js', 'odis.js'], true),
@@ -39,7 +39,6 @@ test('只允許 storage、downloads、alarms、scripting 和兩個 HTTPS 主機�
     group(withQuery(docHost + '/SPEED30/SUPERDESK/SUPERDESK/Editor'),
       ['edition.js', 'sign-templates.js', 'parser.js', 'notice.js', 'ntpc-stats.js', 'ntpc-notify.js', 'speed-reader.js', 'speed-opinion.js', 'speed-flow.js',
         'speed-receipt.js', 'speed-dispatch.js', 'vendor/pdf.worker.min.js', 'vendor/pdf.min.js', 'ntpc-local-files.js', 'notice-files.js', 'ntpc-files.js', 'edms.js']),
-    group(withQuery(rpage), ['edition.js', 'parser.js', 'notice.js', 'notice-files.js', 'vendor/pdf.worker.min.js', 'vendor/pdf.min.js', 'ntpc-attachment-order.js', 'rpage-create.js', 'panel.js']),
     group([docHost + '/NTPC_SOD20/ODCM/ODCMPRESETFLOW.aspx?*', docHost + '/NTPC_SOD20/ODCM/ODCMSETDECISPEED.aspx?*'],
       ['edition.js', 'ntpc-co.js', 'ntpc-route.js']),
     {...group(withQuery(docHost + '/NTPC_SOD20/OdPub/ReportViewer.aspx'), ['ntpc-crystal-post.js']),world:'MAIN'},
@@ -420,7 +419,7 @@ test('離線設定頁無檔號可存，切換 11 個職務保留自訂內容與�
   const { $, all, input, data, writes } = await options(t);
   assert.equal($('#office').value, '教務處');
   assert.equal($('#title').value, '教學組長');
-  assert.equal($('#create-url').value, rpage);
+  assert.equal($('#create-url').value, '');
   assert.equal(all('#tpl-list .tpl').length, 10);
   assert.ok(all('#cls-list input').every((el) => !el.value));
   assert.equal(all('[type=submit]').length, 0);
@@ -434,7 +433,7 @@ test('離線設定頁無檔號可存，切換 11 個職務保留自訂內容與�
     role.click();
     assert.ok(all('#tpl-list textarea').some((el) => el.value === custom));
     assert.ok($('#title').value && $('#office').value);
-    assert.equal($('#create-url').value, rpage);
+    assert.equal($('#create-url').value, '');
   }
   $('[data-role-preset="teaching"]').click();
   assert.equal(all('#tpl-list .tpl').length, 10);
@@ -620,7 +619,7 @@ test('設定備份不帶舊工作或預設收件名單，匯入外站檔案被�
   });
   assert.deepEqual(personal.contacts,[{unit:'示範人員甲',parent:'示範處'}]);
   assert.ok(!('emailGroups' in personal));
-  assert.equal(exported.createUrl, rpage);
+  assert.equal(exported.createUrl, '');
   assert.ok(!('emailGroups' in exported) && !('pendingSign' in exported) && !('signAutoSend' in exported));
 
   async function importConfig(config) {
@@ -641,7 +640,7 @@ test('設定備份不帶舊工作或預設收件名單，匯入外站檔案被�
   }
   await importConfig({ ...exported, createUrl: 'https://wrong.example.invalid/' });
   assert.match($('#msg').textContent, /匯入失敗/);
-  assert.equal($('#create-url').value, rpage);
+  assert.equal($('#create-url').value, '');
   for (const invalid of [
     { coUnits: [{ unit: '', parent: '人事室' }] },
     { coUnits: [{ unit: '示範人員甲', parent: '人事室' }, { unit: '　', parent: '圖書館' }] },
@@ -920,3 +919,63 @@ test('移除兩個舊檔名開關，按鈕設定預設收合，保留使用者�
   assert.equal(cfg.saveCopy,false);
 });
 
+
+test('各校 RPage 只讀正確網域的公告分類，重讀保留選擇，換校不混用',async t=>{
+  const f=await options(t),{w,$,input}=f;
+  const home='https://demo-a.ntpc.edu.tw/platform/home.php';
+  const page=new JSDOM('<div id="C11_LeftList_ListDiv"><li id="820-+-rcg_name-+-td"><a>教育 新訊</a></li>'+
+    '<li id="71-+-rcg_name-+-td"><a>教職員研習</a></li><p>站內其他內容</p></div>'+
+    '<div id="83-+-rcg_name-+-td"><a>非分類</a></div>',{url:home+'#mobilercgptmt',runScripts:'outside-only'});
+  t.after(()=>page.window.close());
+  const grants=[];
+  w.chrome.permissions={request:async opts=>{grants.push(...opts.origins);return true;}};
+  w.chrome.tabs={query:async ({url})=>{assert.equal(url,home+'*');return [{id:14,url:home}];}};
+  w.chrome.scripting={executeScript:async ({func,target,args})=>{
+    assert.equal(target.tabId,14);
+    return [{result:page.window.eval('('+func.toString()+')')(...args)}];
+  }};
+  input('#create-url',home+'#mobilercgptmt');
+  $('#read-school').click();
+  await tick();
+  assert.deepEqual(grants,['https://demo-a.ntpc.edu.tw/*']);
+  const menu=$('[data-topic=training]');
+  assert.deepEqual([...menu.options].map(o=>o.value),['','71','820']);
+  menu.value='71';menu.dispatchEvent(new w.Event('change'));
+  const general=$('[data-topic=general]');
+  general.value='820';general.dispatchEvent(new w.Event('change'));
+  $('#read-school').click();
+  await tick();
+  assert.equal($('[data-topic=training]').value,'71');
+  $('#save').click();await tick();
+  const saved=f.data.gwConfig;
+  assert.equal(saved.createUrl,home);
+  assert.deepEqual(saved.schoolBoard,{home,categories:{71:'教職員研習',820:'教育 新訊'},routes:{general:'820',training:'71'}});
+  const again=await options(t,saved);
+  assert.equal(again.$('[data-topic=training]').value,'71');
+  again.input('#create-url','https://demo-b.ntpc.edu.tw');
+  assert.equal(again.$('#school-mapping').hidden,true);
+  again.$('#save').click();await tick();
+  assert.deepEqual(again.data.gwConfig.schoolBoard.categories,{});
+  assert.deepEqual(again.data.gwConfig.schoolBoard.routes,{});
+});
+test('舊版分類僅留給原校，未授權或找不到公告模組仍保留對應',async t=>{
+  const ed=settings().GW_EDITION;
+  assert.equal(ed.defaults.createUrl,'');
+  assert.equal(ed.schoolConfig({createUrl:school}).routes.training,'159');
+  assert.equal(ed.schoolTopic('示範研習','研習'),'training');
+  assert.equal(ed.schoolTopic('示範活動','比賽'),'contest');
+  for(const url of ['https://ntpc.edu.tw','https://*.ntpc.edu.tw','https://fake.ntpc.edu.tw.example.org',
+    'http://demo.ntpc.edu.tw','https://demo.ntpc.edu.tw/platform/home.php?token=test']){
+    assert.equal(ed.normalizeCreateUrl(url),'');
+  }
+  const f=await options(t,{...ed.defaults,createUrl:rpage});
+  f.w.chrome.permissions={request:async()=>false};
+  f.$('#read-school').click();await tick();
+  assert.match(f.$('#read-school-status').textContent,/未授權/);
+  f.w.chrome.permissions.request=async()=>true;
+  f.w.chrome.tabs={query:async()=>[{id:7,url:rpage}]};
+  f.w.chrome.scripting={executeScript:async()=>[{result:[]}]};
+  f.$('#read-school').click();await tick();
+  assert.match(f.$('#read-school-status').textContent,/未讀到/);
+  assert.equal(f.$('[data-topic=training]').value,'159');
+});

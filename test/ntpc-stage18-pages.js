@@ -35,10 +35,11 @@ function fixture(t){
   const forbid=()=>effects.push('不准傳送資料、導頁、發布或送件');
   const f={tabs,contexts,frames,calls,local};
   const chrome={
+    permissions:{contains:async()=>true},
     runtime:{getContexts:async()=>contexts,getManifest:()=>manifest,getURL:file=>'chrome-extension://local/'+file,sendMessage:forbid},
     tabs:{query:async({url})=>{assert.ok(url.every(s=>s.startsWith('https://')));return tabs;},reload:forbid,remove:forbid,update:forbid},
     storage:{local:{
-      get:async k=>({[k]:structuredClone(local[k])}),
+      get:async k=>({[k]:k==='gwConfig'?{createUrl:school}:structuredClone(local[k])}),
       set:async data=>{if(f.failWrite)throw Error();Object.assign(local,structuredClone(data));},
       remove:async k=>{delete local[k];}
     }},
@@ -56,7 +57,7 @@ function fixture(t){
       }));
     }}
   };
-  f.load=()=>vm.runInNewContext(read('ntpc-update-pages.js')+'\nGW_NTPC_UPDATE_PAGES',{chrome,URL});
+  f.load=()=>vm.runInNewContext(read('edition.js')+'\n'+read('ntpc-update-pages.js')+'\nGW_NTPC_UPDATE_PAGES',{chrome,URL});
   f.add=async(url,outer)=>{
     const tabId=outer?.tabId??tabs.length+1;
     const tab={id:tabId,url:url+'?source=demo',status:'complete'};
@@ -82,7 +83,7 @@ function fixture(t){
       storage:{local:{get:async()=>({}),set:forbid},onChanged:noop}};
     w.fetch=w.open=w.confirm=w.HTMLFormElement.prototype.submit=forbid;
     w.HTMLElement.prototype.getClientRects=function(){return this.isConnected?[{}]:[];};
-    for(const file of manifest.content_scripts.find(g=>g.matches.includes(url))?.js||[])run(file);
+    for(const file of url===school?vm.runInNewContext(read('edition.js')+'\nGW_EDITION.schoolScripts'):manifest.content_scripts.find(g=>g.matches.includes(url))?.js||[])run(file);
     await wait();
     return p;
   };

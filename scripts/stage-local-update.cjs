@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 
-const NAME = '公文自動填入小幫手（新北市中和高中）';
+const OLD_NAME = '公文自動填入小幫手（新北市中和高中）';
+const NAME = '公文自動填入小幫手（新北版）';
 const READY = 'update-ready.json';
 const MANIFEST = 'manifest.json';
 const check = (value, message) => { if (!value) throw new Error(message); };
@@ -47,7 +48,7 @@ function readManifest(dir) {
   check(item?.isFile() && item.nlink === 1 && item.size <= 1024 * 1024, '找不到一般的 manifest.json。');
   const bytes = fs.readFileSync(file);
   const data = JSON.parse(bytes.toString('utf8'));
-  check(data.manifest_version === 3 && data.name === NAME, '此資料夾不是中和高中版小幫手。');
+  check(data.manifest_version === 3 && [NAME,OLD_NAME].includes(data.name), '請指定新北版小幫手資料夾。');
   versionNumber(data.version);
   return { data, bytes };
 }
@@ -69,6 +70,15 @@ function scope(m) {
 function validateUpgrade(old, next, bootstrap, portal) {
   check(versionNumber(next.version) > versionNumber(old.version), '新版號必須比目前的版號高。');
   let expected=old;
+  if(old.name===OLD_NAME && next.name===NAME){
+    const legacy='https://www.chshs.ntpc.edu.tw';
+    const keep=old.content_scripts.filter(group=>!group.matches.includes(legacy+'/platform/home.php'));
+    check(old.version==='1.9.63.114' && next.version==='1.9.63.115' &&
+      keep.length===old.content_scripts.length-1 && old.host_permissions.includes(legacy+'/*') &&
+      !old.optional_host_permissions, '舊校版轉換限 .114 升 .115。');
+    expected={...old,host_permissions:old.host_permissions.filter(p=>p!==legacy+'/*'),
+      optional_host_permissions:['https://*.ntpc.edu.tw/*'],content_scripts:keep};
+  }else check(next.name===old.name,'不相容的版本。');
   if(portal){
     const rule={matches:['https://doc2-attach.ntpc.gov.tw/ntpc_sodatt/*'],js:['ntpc-portal.js'],run_at:'document_idle',all_frames:false};
     check(!bootstrap && old.version==='1.9.63.73' && next.version==='1.9.63.74' &&

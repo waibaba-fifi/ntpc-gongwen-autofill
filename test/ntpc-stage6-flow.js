@@ -17,7 +17,10 @@ const id = 'a'.repeat(32);
 const sender = { id, url: 'chrome-extension://' + id + '/background.js' };
 const { page } = require('./ntpc-clerk-page');
 
-async function fixture(t, simulatedRelease = false) {
+async function fixture(t, simulatedRelease = false,board) {
+  const home=board?.home||school;
+  const code=board?.routes.training||'159';
+  const prefs={createUrl:home,schoolBoard:board};
   const messages = [], effects = [], submissions = [];
   const listeners = {};
   const nothing = { addListener() {} };
@@ -28,8 +31,9 @@ async function fixture(t, simulatedRelease = false) {
       if (listeners[key]?.(structuredClone(msg), from, result => resolve(structuredClone(result))) !== true) resolve(null);
     } catch (e) { reject(e); }
   });
-  const tabs = [null, { id:1, url:clerk }, { id:2, url:school }];
+  const tabs = [null, { id:1, url:clerk }, { id:2, url:home }];
   const worker = vm.createContext({ URL, setTimeout, clearTimeout, chrome: {
+    storage:{local:{get:async()=>({gwConfig:prefs})}},permissions:{contains:async ({origins})=>origins.join()===new URL(home).origin+'/*'},
     runtime: { id, onInstalled:nothing, onMessage:wire(0) }, action: { onClicked:nothing },
     tabs: { query: async () => [tabs[2]], sendMessage: (tab, msg) => call(tab, msg, sender) },
   }, importScripts: file => vm.runInContext(read(file), worker) });
@@ -45,7 +49,7 @@ async function fixture(t, simulatedRelease = false) {
     t.after(() => w.close());
     const source = { id, tab:tabs[tab], frameId:0, documentId:randomUUID(), origin:new URL(url).origin, url };
     w.chrome = { runtime: { id, onMessage:wire(tab), sendMessage:msg => call(0, msg, source) },
-      storage:{ local:{ get:async()=>({}), set:()=>effects.push('永久寫入') }, onChanged:nothing } };
+      storage:{ local:{ get:async()=>({gwConfig:prefs}), set:()=>effects.push('永久寫入') }, onChanged:nothing } };
     w.HTMLElement.prototype.getClientRects = function () { return this.isConnected && !this.closest('[hidden]') ? [{}] : []; };
     const bind = w.HTMLElement.prototype.addEventListener;
     w.HTMLElement.prototype.addEventListener = function (type, fn, opts) {
@@ -61,7 +65,7 @@ async function fixture(t, simulatedRelease = false) {
     w.confirm = () => { effects.push('重複確認'); return false; };
     w.document.addEventListener('submit',e=>{e.preventDefault();effects.push('表單送出');});
     if (!w.crypto.randomUUID) w.crypto.randomUUID = randomUUID;
-    for (const file of manifest.content_scripts.find(s=>s.matches.includes(url)).js) {
+    for (const file of tab===2?worker.GW_EDITION.schoolScripts:manifest.content_scripts.find(s=>s.matches.includes(url)).js) {
       w.eval(read(file));
       if (tab === 2 && file === 'edition.js') {
         assert.equal(w.GW_EDITION.announcement.publish.verified,false);
@@ -70,7 +74,7 @@ async function fixture(t, simulatedRelease = false) {
     }
     return w;
   }
-  const src = mount(1,page()), target = mount(2,draftPage('159'));
+  const src = mount(1,page()), target = mount(2,draftPage('159').replaceAll('159',code).replaceAll('研習進修',board?.categories[code]||'研習進修'));
   const $ = q => src.document.querySelector(q);
   const at = q => target.document.querySelector(q);
   at('#AddReturn').addEventListener('click',()=>submissions.push(at('#pt_acti1').checked));
@@ -86,7 +90,7 @@ async function fixture(t, simulatedRelease = false) {
   const edit = (body=text) => {
     set($('details input'),'示範公開研習');
     set($('details textarea'),body);
-    set(actions.querySelector('select'),'159');
+    set(actions.querySelector('select'),code);
   };
   const submit = () => run(button,'click');
   return { src,target,mount,tabs,browser:worker.chrome.tabs,$,at,messages,edit,set,submit,button,run,submissions,shadow:()=>shadow };
@@ -656,4 +660,21 @@ for(const mode of ['舊清單逾時','已登入後台首頁','登入過渡頁','
   assert.equal(afterLogin.document.querySelector('#TB_pt_name').value,'示範公開研習');
   assert.equal(afterLogin.document.querySelector('#pt_acti2').checked,true);
   assert.equal(f.submissions.length,0);
+});
+
+test('不同校網自訂分類可從清單試填同一分類，保留原本的無效稿與人工發布流程',async t=>{
+  for(const code of ['159','812']){
+    const home='https://demo.ntpc.edu.tw/platform/home.php';
+    const board={home,categories:{[code]:'教師 進修'},routes:{training:code}};
+    const f=await fixture(t,false,board);
+    f.edit();
+    await f.submit();
+    assert.equal(f.messages[0].home,home);
+    assert.equal(f.messages[0].notice.code,code);
+    assert.equal(f.at('#TB_pt_name').value,'示範公開研習',f.$('.gw-notice [role=status]').textContent);
+    assert.equal(f.at('#pt_acti2').checked,true);
+    assert.match(f.shadow().textContent,/教師 進修/);
+    assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,1);
+    assert.deepEqual(f.submissions,[]);
+  }
 });

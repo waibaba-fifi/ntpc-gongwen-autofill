@@ -5,7 +5,7 @@
   const STATE = 'ntpcAutoUpdateV1';
   const MARKER = 'update-ready.json';
   const RETURN_TTL = 180000;
-  const NAME = '公文自動填入小幫手（新北市中和高中）';
+  const NAME = '公文自動填入小幫手（新北版）';
   const requireValid = ok => { if (!ok) throw new Error('本機更新尚未就緒'); };
   let started;
   let handle;
@@ -71,7 +71,7 @@
     const next = JSON.parse(decode(await checkedFile('manifest.json', files['manifest.json'])));
     requireValid(next.name === NAME && next.version === marker.version && next.manifest_version === 3 &&
       next.background?.service_worker === 'background.js' && scope(next) === scope(active));
-    const required = ['background.js', 'edition.js', 'ntpc-update.js', 'ntpc-update-pages.js',
+    const required = [...(root.GW_EDITION?.schoolScripts || []),'background.js', 'edition.js', 'ntpc-update.js', 'ntpc-update-pages.js',
       ...Object.values(next.icons || {}), ...Object.values(next.action?.default_icon || {}),
       ...(next.content_scripts || []).flatMap(s => [...(s.js || []), ...(s.css || [])])];
     if (next.options_ui?.page) required.push(next.options_ui.page);
@@ -92,7 +92,7 @@
     let receiptUntil = 0;
 
     async function title(text = '本機設定', badge = '') {
-      try { await chrome.action.setTitle({ title: '中和公文小幫手 ' + current + '｜' + text }); }
+      try { await chrome.action.setTitle({ title: '新北版公文小幫手 ' + current + '｜' + text }); }
       catch { /* 標題不影響更新控制。 */ }
       try { await chrome.action.setBadgeText?.({text:badge}); } catch { /* 仍可從設定頁查看。 */ }
     }

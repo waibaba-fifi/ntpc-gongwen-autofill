@@ -27,6 +27,7 @@ function fixture(t, omitStats = false) {
   const idle = { addListener() {} };
   const tabs = { query: block, sendMessage: block, create: block };
   const chrome = {
+    permissions:{contains:async()=>true},
     action: { onClicked: idle }, tabs,
     runtime: {
       id: extensionId, onInstalled: idle, onStartup: idle, openOptionsPage: block,
@@ -34,6 +35,7 @@ function fixture(t, omitStats = false) {
     },
     storage: { local: {
       async get(key) {
+        if(key==='gwConfig')return {gwConfig:{createUrl:school}};
         f.reads.push(key);
         if (f.failRead) throw Error();
         return { gwStats: structuredClone(f.data) };

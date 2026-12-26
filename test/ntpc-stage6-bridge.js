@@ -67,6 +67,7 @@ function worker(t, editionMissing = false) {
       vm.runInContext(read(name), ctx);
     },
     chrome: {
+      permissions:{contains:async()=>true},
       action: { onClicked: on('action') },
       runtime: { id: extId, onInstalled: on('install'), onStartup: on('start'), onMessage: on('message'),
         connectNative: block('native'), openOptionsPage: block('options') },
@@ -78,7 +79,7 @@ function worker(t, editionMissing = false) {
               !['archive','email','save','sign'].every(k=>row.gwStats[k]===0) ||
               row.gwStats.post!==1) block('write')();
         },
-        async get(key) {if (key!=='gwStats') block('read')();return {};},
+        async get(key) {if(key==='gwConfig')return {gwConfig:{createUrl:school}};if (key!=='gwStats') block('read')();return {};},
         remove: block('remove') } },
       downloads: { download: block('download') }, debugger: { attach: block('debugger') },
       tabs: {
@@ -649,4 +650,37 @@ for(const blank of [false,true])test('單一舊稿只保留有內容的頁面，
   assert.deepEqual(w.sent('NTPC_RPAGE_STATUS').map(x=>x.tab),[9]);
   assert.deepEqual(w.sent('NTPC_PROBE').map(x=>x.tab),[w.target.tab.id]);
   assert.deepEqual(w.sent('NTPC_FILL').map(x=>x.tab),[w.target.tab.id]);
+});
+
+test('未授權、不符本校或跨校同號不試填，只有指定校網會按需注入',async t=>{
+  const w=worker(t),home='https://demo.ntpc.edu.tw/platform/home.php';
+  const msg=preview(),label='示範新訊';
+  w.browser.storage.local.get=async key=>key==='gwConfig'?{gwConfig:{createUrl:home,schoolBoard:{
+    home,categories:{[msg.notice.code]:label}}}}:{};
+  assert.equal((await w.send({...msg,home:school,label})).ok,false);
+  assert.equal((await w.send({...msg,home,label:'其他'})).ok,false);
+  w.browser.permissions.contains=async()=>false;
+  assert.equal((await w.send({...msg,home,label})).ok,false);
+  assert.equal(w.calls.length,0);
+  w.browser.permissions.contains=async()=>true;
+  w.target.tab.url=w.target.url=w.pages[0].url=home;
+  w.target.origin=new URL(home).origin;
+  const send=w.browser.tabs.sendMessage;
+  const files=[];
+  w.browser.tabs.sendMessage=async(id,m,route)=>{
+    if(m.type==='NTPC_PROBE' && !files.length)throw Error('Receiving end does not exist');
+    return send(id,m,route);
+  };
+  w.browser.scripting={executeScript:async args=>{
+    assert.equal(args.target.tabId,w.target.tab.id);
+    if(args.func){
+      assert.equal(args.args[0],home);
+      return [{documentId:w.target.documentId,result:true}];
+    }
+    assert.equal(args.target.documentIds[0],w.target.documentId);
+    files.push(...args.files);
+  }};
+  assert.equal((await w.send({...msg,home,label})).ok,true);
+  assert.equal(files.at(-1),'panel.js');
+  assert.equal(w.sent('NTPC_FILL').length,1);
 });

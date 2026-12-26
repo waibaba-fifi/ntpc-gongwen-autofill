@@ -2,7 +2,7 @@
 // 不建立網址、不讀取連結中的腳本或參數，既有表單交由 panel 的原流程核對。
 (function (root) {
   'use strict';
-  const home = 'https://www.chshs.ntpc.edu.tw/platform/home.php';
+  const home = root.GW_EDITION.normalizeCreateUrl(root.location.origin);
   const headings = 'h1,h2,h3,h4,h5,h6,[role=heading]';
   const existing = '#C11_RightList_FullForm,#TB_pt_name,#AddReturn,#addContinue,[name=CancelAdd]';
   const unsafe = '#C11_RightList_ListForm,#C11_RightList_FullForm,.commbutton,[role=dialog],' +
@@ -43,7 +43,7 @@
   }
   function selected(right,categories,name) {
     const labels = all(right,headings).filter(el=>visible(el) && !el.closest('form,#C11_RightList_ListForm'))
-      .map(text).filter(label=>Object.values(categories).some(s=>label===s || label===s+s));
+      .map(text).filter(label=>Object.values(categories).some(s=>label===compact(s) || label===compact(s+s)));
     // 試作版記錄右側標題可能同時含圖示的重複文字。
     return labels.length===1 && (labels[0]===name || labels[0]===name+name);
   }
@@ -164,14 +164,14 @@
     return 'menu';
   }
   let busy = false;
-  async function open(doc,code,current) {
+  async function open(doc,code,current,labels) {
     const edition = root.GW_EDITION;
-    const categories = edition?.announcement?.categories;
+    const categories = labels || edition?.announcement?.categories;
     if (busy || doc!==root.document || doc?.defaultView!==root || root!==root.top ||
         edition?.id!=='ntpc-chshs' || !edition.announcement?.enabled || !categories ||
         typeof current!=='function' || typeof code!=='string' || !Object.hasOwn(categories,code))
       return fail(stopped);
-    const name = categories[code];
+    const name = compact(categories[code]);
     const manual = '無法核對新稿。請在公告模組的「'+name+'」清單開啟空白「新增資訊」後再試填。';
     const url = root.location.href;
     const controller = new AbortController();

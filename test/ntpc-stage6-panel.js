@@ -10,7 +10,7 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 const read = (file) => fs.readFileSync(path.join(__dirname, '../extension', file), 'utf8');
 const url = 'https://www.chshs.ntpc.edu.tw/platform/home.php';
 const manifest = JSON.parse(read('manifest.json'));
-const scripts = manifest.content_scripts.filter((s) => s.matches.includes(url)).flatMap((s) => s.js);
+const scripts = require('node:vm').runInNewContext(read('edition.js')+'\nGW_EDITION.schoolScripts');
 const id = 'abcdefghijklmnopabcdefghijklmnop';
 const sender = { id, url: 'chrome-extension://' + id + '/background.js' };
 const { categories, draftPage } = require('./ntpc-stage6-draft');
