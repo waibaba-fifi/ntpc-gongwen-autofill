@@ -2136,7 +2136,14 @@ for(const mode of ['一般','僅有聯絡','限閱','私用','內部欄位'])tes
   assert.ok(text.includes(mailContact72),text);
   assert.doesNotMatch(text,/單位原稿|簽核意見|遮蔽|聯絡資訊略/);
   assert.equal($('.mail .recipient').value,'');
+  // 同案說明重畫不視為換案。這個測試頁沒有簽核歷程，應走到取檔步驟才停。
   item.textContent=mailContact72.replace('demo@','changed@');
+  await press('.mail-gmail');
+  assert.match($('.feedback').textContent,/尚未讀到完整簽核流程/);
+  assert.equal($('.mail .body').value,text);
+  assert.equal(messages.some(m=>m.type==='CH_GMAIL_DRAFT'),false);
+  // 真正換了文號，原草稿不得交給 Gmail。
+  at('.desktop-title').textContent='公文文號：1159900002';
   await press('.mail-gmail');
   assert.equal(messages.some(m=>m.type==='CH_GMAIL_DRAFT'),false);
   assert.match($('.feedback').textContent,/變更/);
