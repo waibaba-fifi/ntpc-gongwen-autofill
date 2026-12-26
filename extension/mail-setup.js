@@ -32,6 +32,10 @@ el('test').onclick=async e=>{
       b64:CH_FOLDER.encode(GW_DEMO_PDF(['original','history','attachment'][i]))}));
     const message={to:'',title:'【小幫手測試】校園閱讀研習｜請勿寄出',text:'這是虛構的附件測試，請勿寄出。'};
     const r=await chrome.runtime.sendMessage({type:'CH_GMAIL_DRAFT',files,message});
+    if(r?.reason==='account'){
+      out.textContent='第一個 Gmail 帳戶與寄信設定不符，請核對完整信箱或登入順序。未填入內容或附件。';
+      return;
+    }
     out.textContent=r?.ok?'Gmail 已顯示三份附件，未寄出。':'尚未確認 Gmail 附檔，請檢查學校帳戶及草稿。原因 '+(r?.reason||'未連線');
   }catch{out.textContent='無法連線，請檢查小幫手是否已更新。';}
   finally{button.disabled=false;}

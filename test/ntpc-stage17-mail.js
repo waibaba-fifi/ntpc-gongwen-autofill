@@ -176,6 +176,10 @@ test('未授權資料夾與不合法檔名不回傳檔案',async()=>{
 test('草稿僅給本次新開的 Gmail 收取一次，未帶公文參數，無寄送介面',async()=>{
  const c=context(),id='demo',url='chrome-extension://demo/mail-setup.html';
  c.chrome.runtime={id,getURL:f=>'chrome-extension://demo/'+f};
+ c.chrome.storage={local:{get:async key=>{
+   assert.equal(key,'gwConfig');
+   return {gwConfig:{gmailAccount:' Teacher@Demo.Invalid '}};
+ }}};
  c.crypto=require('node:crypto').webcrypto;
  c.setTimeout=f=>f();
  vm.runInContext(read('ntpc-draft-worker'),c);
@@ -184,6 +188,9 @@ test('草稿僅給本次新開的 Gmail 收取一次，未帶公文參數，無�
  let created,got,repeated,other;
  c.chrome.windows={getLastFocused:async()=>({id:1})};
  c.chrome.tabs={create:async entry=>{created=entry;return {id:3};},sendMessage:async(tab,m)=>{
+   assert.equal(m.account,'teacher@demo.invalid');
+   assert.equal(m.files,undefined);
+   assert.equal(m.message,undefined);
    const get=id=>receive({type:'CH_GMAIL_TAKE',nonce:m.nonce},{tab:{id},url:created.url.replace('view=cm&fs=1&tf=1','fs=1&tf=cm')});
    other=await get(4);got=await get(tab);repeated=await get(tab);
    assert.equal(c.GW_NTPC_WORK_BUSY.draft(),true);
@@ -199,9 +206,14 @@ test('草稿僅給本次新開的 Gmail 收取一次，未帶公文參數，無�
  assert.equal(c.GW_NTPC_WORK_BUSY.draft(),false);
  assert.equal(created.url,'https://mail.google.com/mail/u/0/?view=cm&fs=1&tf=1');
 });
-for(const warn of [false,true])test('模擬 Gmail 寫信頁 · 三份附檔及乾淨正文，'+(warn?'另顯示差異提醒':'沒有差異提醒'),async t=>{
+for(const [account,login,warn] of [
+  ['','demo@mail2.chshs.ntpc.edu.tw',false],
+  ['','demo@mail2.chshs.ntpc.edu.tw',true],
+  ['demo+work@another.example.invalid','Demo+Work@Another.Example.Invalid',false],
+  ['test@gmail.com','test@gmail.com',true]
+])test('模擬 Gmail 寫信頁 · '+(account?'指定信箱':'沿用舊版')+'，三份附檔及乾淨正文，'+(warn?'另顯示差異提醒':'沒有差異提醒'),async t=>{
  const {JSDOM}=require('jsdom');
- const w=new JSDOM('<title>demo@mail2.chshs.ntpc.edu.tw</title><input name="subjectbox">'+
+ const w=new JSDOM('<title>撰寫 - '+login+' - Gmail</title><input name="subjectbox">'+
    '<div class="Am" contenteditable="true" role="textbox"></div><input type="file" name="Filedata" multiple>'+
    '<button>傳送</button>',{runScripts:'outside-only',url:'https://mail.google.com/mail/u/0/?view=cm&fs=1&tf=1'}).window;
  t.after(()=>w.close());
@@ -224,7 +236,7 @@ for(const warn of [false,true])test('模擬 Gmail 寫信頁 · 三份附檔及�
    return {ok:true,message,files,opinionWarning:warn};
  }}};
  w.eval(read('ntpc-gmail'));
- const response=await new Promise(resolve=>listener({type:'CH_GMAIL_OPEN',nonce:'demo'},{id:'demo'},resolve));
+ const response=await new Promise(resolve=>listener({type:'CH_GMAIL_OPEN',nonce:'demo',account},{id:'demo'},resolve));
  assert.ok(response.ok,response.reason);
  assert.equal(response.count,3);
  assert.deepEqual(input.files.map(f=>f.name),files.map(f=>f.name));
@@ -240,4 +252,28 @@ for(const warn of [false,true])test('模擬 Gmail 寫信頁 · 三份附檔及�
    assert.equal(editor.textContent,message.text);
  }
  assert.equal(sent,0);
+});
+
+for(const [label,account,login] of [
+ ['同校另一帳號','teacher@demo.invalid','other@demo.invalid'],
+ ['相同尾碼','teacher@demo.invalid','oldteacher@demo.invalid'],
+ ['相似網域','teacher@demo.invalid','teacher@demo.invalid.example'],
+ ['已指定外校','teacher@demo.invalid','demo@mail2.chshs.ntpc.edu.tw'],
+ ['未設定外校','','teacher@demo.invalid']
+]) test('第一個 Gmail 帳號不符時，不取公文或附檔 · '+label,async t=>{
+ const {JSDOM}=require('jsdom');
+ const w=new JSDOM('<title>撰寫 - '+login+' - Gmail</title><input name="subjectbox">'+
+  '<div class="Am" contenteditable="true" role="textbox"></div><input type="file" name="Filedata" multiple>',
+  {runScripts:'outside-only',url:'https://mail.google.com/mail/u/0/?view=cm&fs=1&tf=1'}).window;
+ t.after(()=>w.close());
+ let take=0,listener;
+ w.setTimeout=fn=>queueMicrotask(fn);
+ w.chrome={runtime:{id:'demo',onMessage:{addListener(fn){listener=fn;}},sendMessage:async()=>{take++;}}};
+ w.eval(read('ntpc-gmail'));
+ const r=await new Promise(resolve=>listener({type:'CH_GMAIL_OPEN',nonce:'demo',account},{id:'demo'},resolve));
+ assert.equal(r.reason,'account');
+ assert.equal(take,0);
+ assert.equal(w.document.querySelector('[name=subjectbox]').value,'');
+ assert.equal(w.document.querySelector('.Am').textContent,'');
+ assert.equal(w.document.querySelector('input[type=file]').files.length,0);
 });

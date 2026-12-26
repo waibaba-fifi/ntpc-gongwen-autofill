@@ -41,6 +41,9 @@
    const j=active={time:Date.now(),nonce,source:s.tab.id,doc:s.documentId,request:m.request,demo,
      packet:{ok:true,message,files,...(m.opinionWarning===true?{opinionWarning:true}:{})}};
    try{
+     // 使用本機設定。寫信頁先看登入帳號，相符才會索取正文與附件。
+     const {gwConfig}=await chrome.storage.local.get('gwConfig');
+     const account=gwConfig?.gmailAccount?.trim().toLowerCase() || '';
      const url=new URL(base);
      url.searchParams.set('view','cm');url.searchParams.set('fs','1');url.searchParams.set('tf','1');
      if(message.to)url.searchParams.set('to',message.to);
@@ -49,7 +52,7 @@
      for(let k=0;k<75 && fresh(j);k++){
        await wait(300);
        try{
-         const result=await chrome.tabs.sendMessage(j.tab,{type:'CH_GMAIL_OPEN',nonce},{frameId:0});
+         const result=await chrome.tabs.sendMessage(j.tab,{type:'CH_GMAIL_OPEN',nonce,account},{frameId:0});
          if(!result?.ok)return fail(result?.reason||'upload');
          return j.taken && result.count===files.length?{ok:true,count:result.count}:fail('verify');
        }catch(err){

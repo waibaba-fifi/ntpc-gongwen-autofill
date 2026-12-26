@@ -20,32 +20,55 @@
         '155': '校園公告', '157': '考試升學', '158': '營隊競賽', '159': '研習進修',
         '160': '校外宣導', '161': '新生專區', '142': '榮譽榜', '163': '國際教育', '162': '新北學科競賽',
       });
-  const schoolTopics=Object.freeze({
-    general:'一般公告',training:'教師研習',contest:'營隊競賽',exam:'考試升學',
-    outreach:'校外宣導',newcomer:'新生入學',international:'國際教育',ntpcContest:'新北學科競賽'
-  });
-  function schoolTopic(subject,tag) {
-    return /新北.*學科競賽/.test(subject)?'ntpcContest':/升學|招生|入學考試|簡章分則/.test(subject)?'exam':
-      /國際教育|海外交流/.test(subject)?'international':/新生報到|新生入學/.test(subject)?'newcomer':
-      tag==='研習'?'training':tag==='營隊'||tag==='比賽'?'contest':/宣導/.test(subject)?'outreach':'general';
+  // 規則的識別碼與名稱分開，重新命名或調整順序時仍帶著原來的 RPage 分類。
+  const schoolDefaults=[
+    {id:'exam',label:'考試升學',keywords:'升學、招生、入學考試、簡章分則'},
+    {id:'international',label:'國際教育',keywords:'國際教育、海外交流'},
+    {id:'contest',label:'營隊競賽',keywords:'比賽、競賽、徵選、徵文、徵稿、甄選、選拔、大賽、營隊、夏令營、冬令營、營'},
+    {id:'training',label:'教師研習',keywords:'研習、工作坊、講座、增能、社群、培訓、座談、研討、課程'},
+    {id:'outreach',label:'校外宣導',keywords:'宣導'}
+  ];
+  const schoolTopics=Object.freeze({general:'一般公告',...Object.fromEntries(schoolDefaults.map(r=>[r.id,r.label]))});
+  function schoolRules(values){
+    // 缺少規則的舊設定沿用預設，已刪除的規則不因重新讀取分類而出現。
+    if(!Array.isArray(values))return schoolDefaults.map(rule=>({...rule}));
+    const seen=new Set(['general']);
+    return rows(values).flatMap(rule=>{
+      const id=text(rule.id);
+      if(seen.has(id) || !(Object.hasOwn(schoolTopics,id) || /^custom\d+$/.test(id)))return [];
+      seen.add(id);
+      return [{id,label:text(rule.label)||schoolTopics[id]||'自訂類型',keywords:splitKeywords(rule.keywords).join('、')}];
+    });
+  }
+  function schoolTopic(subject,rules=schoolDefaults) {
+    const title=normalizeKeyword(text(subject));
+    for(const {id,keywords} of rules){
+      for(const word of splitKeywords(keywords)){
+        const term=normalizeKeyword(word);
+        // 沿用舊版營隊關鍵字的結尾比對，刪掉這個單字即停用。
+        if(term && (term==='營' ? title.endsWith(term) : title.includes(term)))return id;
+      }
+    }
+    return 'general';
   }
   function schoolConfig(raw) {
     const home=normalizeCreateUrl(raw?.createUrl);
     const stored=raw?.schoolBoard;
     const old=home===RPAGE && stored==null;
     const board=old?{categories:legacyCategories,routes:{general:'155',exam:'157',contest:'158',training:'159',
-      outreach:'160',newcomer:'161',international:'163',ntpcContest:'162'}}:
+      outreach:'160',international:'163'}}:
       home && stored?.home===home ? stored : {};
     const categories={},routes={};
     for(const [id,value] of Object.entries(board.categories||{})){
       const name=typeof value==='string'?value.trim().replace(/\s+/g,' '):'';
       if(/^\d+$/.test(id) && name)categories[id]=name;
     }
-    for(const key of Object.keys(schoolTopics)){
+    const rules=schoolRules(board.rules);
+    for(const key of ['general',...rules.map(r=>r.id)]){
       const code=board.routes?.[key];
       if(typeof code==='string' && Object.hasOwn(categories,code))routes[key]=code;
     }
-    return {home,categories,routes};
+    return {home,categories,routes,rules};
   }
   // 在指定學校的公告模組執行，只回傳分類代碼和標籤，不取公文、公告、權杖或表單值。
   function readSchoolCategories(home) {
@@ -343,12 +366,12 @@
   }
   const defaultRules=value=>JSON.stringify(value)===JSON.stringify(archiveDefaults);
   // 主旨包含任一關鍵字就套用第一個符合的分類。只比文字，不執行使用者輸入的運算式。
+  const normalizeKeyword=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\u200b\ufeff]/g,'');
   function keywordClass(subject,rules){
-    const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\u200b\ufeff]/g,'');
-    const title=normalize(text(subject));
+    const title=normalizeKeyword(text(subject));
     for(const rule of ruleRows(rules)){
       for(const keyword of splitKeywords(rule.keywords)){
-        const term=normalize(keyword);
+        const term=normalizeKeyword(keyword);
         if(term && title.includes(term))return {cls:rule.cls,keyword};
       }
     }
@@ -393,6 +416,7 @@
       templates, uiButtons,
       contacts,
       saveCopy: cfg.saveCopy !== false,
+      ...(text(cfg.gmailAccount)?{gmailAccount:text(cfg.gmailAccount).toLowerCase()}:{}),
       emailGroups: rows(cfg.emailGroups).map((g) => ({ name: text(g.name), to: text(g.to) })),
       allowDecisionSend: false,
     };

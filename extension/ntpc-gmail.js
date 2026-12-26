@@ -14,7 +14,12 @@
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
  const all=selector=>[...doc.querySelectorAll(selector)];
  const one=selector=>{const a=all(selector);return a.length===1?a[0]:null;};
- const school=()=>/@mail2\.chshs\.ntpc\.edu\.tw(?=\s|$)/i.test(doc.title);
+ function accountMatches(account){
+   // 獨立寫信頁標題顯示登入帳號。比對完整位址，避免相同尾碼的其他帳號。
+   const addresses=doc.title.toLowerCase().match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/g)||[];
+   return account ? addresses.length===1 && addresses[0]===account :
+     addresses.some(address=>address.endsWith('@mail2.chshs.ntpc.edu.tw'));
+ }
  const attached=()=>all('.dL, .aZo, [download_url], [aria-label^="移除附件"], [aria-label^="Remove attachment"]');
  function empty(body){
    const test=body.cloneNode(true);
@@ -48,6 +53,7 @@
  async function open(packet,sender){
    if(used || !compose() || sender.id!==api.id || sender.tab || !packet?.nonce)return fail('page');
    used=true;
+   const school=()=>accountMatches(packet.account);
    let title,body,input;
    for(let i=0;i<120;i++){
      title=one('input[name=subjectbox]');

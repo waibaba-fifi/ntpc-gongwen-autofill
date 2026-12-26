@@ -20,8 +20,8 @@ function settings() {
 
 test('只允許 storage、downloads、alarms、scripting 、公文主機及按校申請的選用主機，送件腳本限指定流程頁及最上層視窗', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '1.9.63.115');
-  assert.equal(manifest.version_name, '1.9.63.115 新北版');
+  assert.equal(manifest.version, '1.9.63.116');
+  assert.equal(manifest.version_name, '1.9.63.116 新北版');
   assert.match(manifest.name, /新北版/);
   assert.deepEqual(manifest.permissions, ['storage','downloads','alarms','scripting']);
   assert.deepEqual(manifest.host_permissions.sort(), [docHost + '/*'].sort());
@@ -592,7 +592,7 @@ test('舊版只留會辦處室的範本仍能存，補上人員與所屬單位�
 
 test('設定備份不帶舊工作或預設收件名單，匯入外站檔案被拒絕，合法範本先預覽再存', async (t) => {
   const { $, data, w, writes } = await options(t, {
-    ...settings().GW_EDITION.defaults, pendingSign: {}, signAutoSend: true,
+    ...settings().GW_EDITION.defaults, pendingSign: {}, signAutoSend: true, gmailAccount:'local@demo.invalid',
     contacts:[{unit:'示範人員甲',parent:'示範處'}],
     emailGroups: [{ name: '示範群組', to: 'demo@example.invalid' }],
   });
@@ -609,6 +609,7 @@ test('設定備份不帶舊工作或預設收件名單，匯入外站檔案被�
   });
   const exported = JSON.parse(raw);
   assert.equal(exported.templates.length, 10);
+  assert.equal('gmailAccount' in exported,false);
   assert.ok(!('contacts' in exported));
   $('#export-with-contacts').click();
   $('#export').click();
@@ -619,6 +620,7 @@ test('設定備份不帶舊工作或預設收件名單，匯入外站檔案被�
   });
   assert.deepEqual(personal.contacts,[{unit:'示範人員甲',parent:'示範處'}]);
   assert.ok(!('emailGroups' in personal));
+  assert.equal('gmailAccount' in personal,false);
   assert.equal(exported.createUrl, '');
   assert.ok(!('emailGroups' in exported) && !('pendingSign' in exported) && !('signAutoSend' in exported));
 
@@ -651,13 +653,15 @@ test('設定備份不帶舊工作或預設收件名單，匯入外站檔案被�
     assert.match($('#msg').textContent, /匯入失敗.*會辦清單/);
     assert.deepEqual(writes, []);
   }
-  await importConfig({ ...exported, title: '測試職務', signAutoSend: true, allowDecisionSend: true });
+  await importConfig({ ...exported, title: '測試職務', signAutoSend: true, allowDecisionSend: true, gmailAccount:'other@demo.invalid' });
+  assert.equal($('#gmail-account').value,'local@demo.invalid');
   assert.deepEqual(writes, []);
   assert.equal($('#title').value, '測試職務');
   $('#save').click();
   await tick();
   assert.deepEqual(writes, ['gwConfig']);
   assert.equal(data.gwConfig.emailGroups.length, 1);
+  assert.equal(data.gwConfig.gmailAccount,'local@demo.invalid');
   assert.deepEqual(data.gwConfig.contacts, personal.contacts);
   await importConfig({...personal,contacts:[{unit:'示範人員丙',parent:'測試處',action:'傳送'}]});
   assert.equal($('#contact-list input').value,'示範人員丙');
@@ -920,6 +924,24 @@ test('移除兩個舊檔名開關，按鈕設定預設收合，保留使用者�
 });
 
 
+test('寄件 Gmail 可獨立儲存和清空，無須設定校網，也不會影響收件群組',async t=>{
+  const f=await options(t,{...settings().GW_EDITION.defaults,emailGroups:[{name:'群組',to:'group@example.invalid'}]});
+  assert.equal(f.$('#gmail-account').value,'');
+  f.input('#gmail-account','school.example.invalid');
+  f.$('#save').click();await tick();
+  assert.equal(f.writes.length,0);
+  assert.match(f.$('#msg').textContent,/完整的 Gmail/);
+  f.input('#gmail-account','Teacher+one@SCHOOL.example.invalid');
+  f.$('#save').click();await tick();
+  assert.equal(f.data.gwConfig.gmailAccount,'teacher+one@school.example.invalid');
+  assert.equal(f.data.gwConfig.emailGroups[0].to,'group@example.invalid');
+  const g=await options(t,f.data.gwConfig);
+  assert.equal(g.$('#gmail-account').value,'teacher+one@school.example.invalid');
+  g.input('#gmail-account','');
+  g.$('#save').click();await tick();
+  assert.equal(g.data.gwConfig.gmailAccount,undefined);
+});
+
 test('各校 RPage 只讀正確網域的公告分類，重讀保留選擇，換校不混用',async t=>{
   const f=await options(t),{w,$,input}=f;
   const home='https://demo-a.ntpc.edu.tw/platform/home.php';
@@ -949,7 +971,10 @@ test('各校 RPage 只讀正確網域的公告分類，重讀保留選擇，換�
   $('#save').click();await tick();
   const saved=f.data.gwConfig;
   assert.equal(saved.createUrl,home);
-  assert.deepEqual(saved.schoolBoard,{home,categories:{71:'教職員研習',820:'教育 新訊'},routes:{general:'820',training:'71'}});
+  assert.deepEqual(saved.schoolBoard.categories,{71:'教職員研習',820:'教育 新訊'});
+  assert.equal(saved.schoolBoard.home,home);
+  assert.deepEqual(saved.schoolBoard.routes,{general:'820',training:'71'});
+  assert.deepEqual(saved.schoolBoard.rules.map(r=>r.id),['exam','international','contest','training','outreach']);
   const again=await options(t,saved);
   assert.equal(again.$('[data-topic=training]').value,'71');
   again.input('#create-url','https://demo-b.ntpc.edu.tw');
@@ -962,8 +987,8 @@ test('舊版分類僅留給原校，未授權或找不到公告模組仍保留�
   const ed=settings().GW_EDITION;
   assert.equal(ed.defaults.createUrl,'');
   assert.equal(ed.schoolConfig({createUrl:school}).routes.training,'159');
-  assert.equal(ed.schoolTopic('示範研習','研習'),'training');
-  assert.equal(ed.schoolTopic('示範活動','比賽'),'contest');
+  assert.equal(ed.schoolTopic('示範研習'),'training');
+  assert.equal(ed.schoolTopic('示範比賽'),'contest');
   for(const url of ['https://ntpc.edu.tw','https://*.ntpc.edu.tw','https://fake.ntpc.edu.tw.example.org',
     'http://demo.ntpc.edu.tw','https://demo.ntpc.edu.tw/platform/home.php?token=test']){
     assert.equal(ed.normalizeCreateUrl(url),'');
@@ -978,4 +1003,63 @@ test('舊版分類僅留給原校，未授權或找不到公告模組仍保留�
   f.$('#read-school').click();await tick();
   assert.match(f.$('#read-school-status').textContent,/未讀到/);
   assert.equal(f.$('[data-topic=training]').value,'159');
+});
+
+test('校網分類移除兩個預設，舊版其餘對應與實際後台分類完整保留',async t=>{
+  const ed=settings().GW_EDITION;
+  const {categories}=ed.schoolConfig({createUrl:rpage});
+  const old={home:rpage,categories,routes:{general:'155',exam:'157',contest:'158',training:'159',
+    outreach:'160',newcomer:'161',international:'163',ntpcContest:'162'}};
+  const f=await options(t,{...ed.defaults,createUrl:rpage,schoolBoard:old});
+  assert.equal(f.all('[data-topic]').length,6);
+  assert.equal(f.$('[data-topic=ntpcContest]'),null);
+  assert.equal(f.$('[data-topic=newcomer]'),null);
+  assert.equal(f.$('[data-topic=general]').options.length,10);
+  f.$('#save').click();await tick();
+  const b=f.data.gwConfig.schoolBoard;
+  assert.deepEqual(b.routes,{general:'155',exam:'157',contest:'158',training:'159',outreach:'160',international:'163'});
+  for(const [subj,id] of [['新北市學科競賽','158'],['新生報到','155'],['新生入學','155'],['新生入學考試','157'],
+      ['新北海外交流','163'],['科學探索營','158'],['營養午餐宣導','160'],['教師研習','159'],['競賽指導教師研習','158']]){
+    assert.equal(b.routes[ed.schoolTopic(subj,b.rules)],id,subj);
+  }
+});
+
+test('校網自訂類型與關鍵字可移動、刪除，重讀分類、重開設定都沿用，全部刪掉不回補',async t=>{
+  const ed=settings().GW_EDITION;
+  const f=await options(t,{...ed.defaults,createUrl:rpage});
+  const {$,input,w}=f;
+  $('#add-school-rule').click();
+  const row='#school-routes .school-rule:last-child ';
+  input(row+'input','閱讀推廣');
+  input(row+'textarea','書展、 閱讀，Book Club\n讀書會');
+  const dest=$(row+'select');
+  dest.value='142';dest.dispatchEvent(new w.Event('change'));
+  for(let i=0;i<5;i++) $('[data-topic=custom1]').closest('.school-rule').querySelector('button').click();
+  assert.equal($('#school-routes .school-rule:first-child input').value,'閱讀推廣');
+  input('[aria-label="第 5 條公告關鍵字"]','教師培訓、研習');
+  $('[data-topic=outreach]').closest('.school-rule').querySelector('.danger').click();
+  w.chrome.permissions={request:async()=>true};
+  w.chrome.tabs={query:async()=>[{id:5,url:rpage}]};
+  w.chrome.scripting={executeScript:async()=>[{result:Object.entries(ed.schoolConfig({createUrl:rpage}).categories)
+    .map(([id,label])=>[id==='142'?'731':id,label])}]};
+  $('#read-school').click();await tick();
+  assert.equal($('[data-topic=custom1]').value,'731');
+  $('#save').click();await tick();
+  const saved=f.data.gwConfig,b=saved.schoolBoard;
+  assert.equal(b.rules[0].label,'閱讀推廣');
+  assert.equal(b.rules[0].keywords,'書展、閱讀、Book Club、讀書會');
+  assert.equal(b.routes[ed.schoolTopic('閱讀研習',b.rules)],'731');
+  assert.equal(ed.schoolTopic('BOOK　CLUB講座',b.rules),'custom1');
+  assert.equal(ed.schoolTopic('活動講座',b.rules),'general');
+  assert.equal(ed.schoolTopic('安全宣導',b.rules),'general');
+  assert.equal(ed.schoolTopic('教師研習',b.rules),'training');
+  const g=await options(t,saved);
+  assert.equal(g.$('[data-topic=custom1]').value,'731');
+  assert.equal(g.$('#school-routes input').value,'閱讀推廣');
+  for(let i=0;i<b.rules.length;i++)g.$('#school-routes button.danger').click();
+  g.$('#save').click();await tick();
+  const again=await options(t,g.data.gwConfig);
+  assert.equal(again.all('.school-rule').length,0);
+  assert.equal(again.$('[data-topic=general]').value,'155');
+  assert.equal(ed.schoolTopic('教師研習',g.data.gwConfig.schoolBoard.rules),'general');
 });

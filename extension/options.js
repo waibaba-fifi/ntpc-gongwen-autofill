@@ -98,6 +98,7 @@
       version: 1, office: safe.office, title: safe.title, createUrl: safe.createUrl, schoolBoard:safe.schoolBoard,
       saveCopy: safe.saveCopy !== false,
       uiButtons: safe.uiButtons,
+      gmailAccount: safe.gmailAccount || '',
       emailGroups: rawEmailGroups(safe.emailGroups),
       contacts,
       classes: safe.classes.length ? safe.classes.map((c) => ({ ...c })) : [emptyClass()],
@@ -108,16 +109,16 @@
       templates,
     };
   }
-  function showBoard() {
-    const home=normalizeCreateUrl(cfg.createUrl);
-    const b=cfg.schoolBoard;
-    const host=$('#school-routes');
+  function showBoard(){
+    const home=normalizeCreateUrl(cfg.createUrl),b=cfg.schoolBoard;
+    const host=$('#school-routes'),fallback=$('#school-general');
     host.replaceChildren();
+    fallback.replaceChildren();
     const items=home && home===b.home?Object.entries(b.categories):[];
     $('#school-mapping').hidden=!items.length;
     $('#read-school-status').textContent=items.length?'已載入 '+items.length+' 個分類。':'';
-    for(const [topic,label] of Object.entries(ED.schoolTopics)){
-      if(!items.length)break;
+    if(!items.length)return;
+    function destination(topic,label){
       const select=el('select',{'data-topic':topic,'aria-label':label});
       select.append(el('option',{value:'',text:topic==='general'?'每次自行選擇':'沿用一般公告'}));
       for(const [id,name] of items)select.append(el('option',{value:id,text:name+'（'+id+'）'}));
@@ -127,9 +128,44 @@
         else delete b.routes[topic];
         touch();
       });
-      host.append(field(label,select));
+      return select;
     }
+    fallback.append(field('一般公告',destination('general','一般公告'),'主旨未符合規則時使用'));
+    b.rules.forEach((rule,i)=>{
+      const label='第 '+(i+1)+' 條';
+      const name=el('input',{type:'text',value:rule.label,placeholder:'自訂類型','aria-label':label+'公告類型',
+        oninput:e=>{rule.label=e.target.value;touch();}});
+      const words=el('textarea',{rows:2,placeholder:'例如 講座、培訓','aria-label':label+'公告關鍵字',
+        'aria-describedby':'school-rule-help',oninput:e=>{rule.keywords=e.target.value;touch();}});
+      words.value=rule.keywords;
+      const change=to=>{
+        b.rules.splice(i,1);
+        if(to===null)delete b.routes[rule.id];
+        else b.rules.splice(to,0,rule);
+        showBoard();
+        touch();
+        (host.children[to??Math.min(i,b.rules.length-1)]?.querySelector('input')||$('#add-school-rule')).focus();
+      };
+      const action=(text,title,to,disabled=false)=>el('button',{type:'button',class:'btn sm'+(to===null?' danger':''),
+        text,title,'aria-label':title+label+'公告規則',disabled,onclick:()=>change(to)});
+      const actions=el('div',{class:'school-actions'},[
+        action('↑','上移',i-1,i===0),action('↓','下移',i+1,i===b.rules.length-1),action('刪除','刪除',null)
+      ]);
+      const row=el('div',{class:'school-rule'},[
+        field((i+1)+'. 類型',name),field('主旨關鍵字',words),
+        field('校網分類',destination(rule.id,label+'校網分類')),actions
+      ]);
+      host.append(row);
+    });
   }
+  $('#add-school-rule').addEventListener('click',()=>{
+    const rules=cfg.schoolBoard.rules;
+    let n=1;
+    while(rules.some(rule=>rule.id==='custom'+n))n++;
+    rules.push({id:'custom'+n,label:'',keywords:''});
+    showBoard();touch();
+    $('#school-routes .school-rule:last-child input').focus();
+  });
   async function readBoard(){
     const home=normalizeCreateUrl(cfg.createUrl),output=$('#read-school-status');
     const button=$('#read-school');
@@ -175,7 +211,7 @@
           }
           if(items.length===1)routes.general=items[0][0];
         }
-        cfg.schoolBoard=ED.schoolConfig({createUrl:home,schoolBoard:{home,categories,routes}});
+        cfg.schoolBoard=ED.schoolConfig({createUrl:home,schoolBoard:{home,categories,routes,rules:before.rules}});
         showBoard();touch();
         status('已讀取 '+Object.keys(cfg.schoolBoard.categories).length+' 個分類。選好對應後請按「儲存設定」。');
         return;
@@ -708,6 +744,7 @@
   function renderAll() {
     $('#office').value = cfg.office || '';
     $('#title').value = cfg.title || '';
+    $('#gmail-account').value = cfg.gmailAccount;
     if ($('#create-url')) $('#create-url').value = cfg.createUrl || '';
     $('#save-copy').checked = cfg.saveCopy;
     for (const el of document.querySelectorAll('[data-list-key]')) {
@@ -821,6 +858,7 @@
       createUrl: cfg.createUrl.trim(), schoolBoard:cfg.schoolBoard,
       saveCopy: cfg.saveCopy !== false,
       uiButtons: cfg.uiButtons,
+      gmailAccount: cfg.gmailAccount.trim(),
       emailGroups: normEmailGroups(cfg.emailGroups),
       contacts: mergeContacts(cfg.contacts),
       reviewTemplates:cfg.reviewTemplates,
@@ -893,6 +931,8 @@
     }
     const dup = v.templates.map((t) => t.label).find((l, i, a) => a.indexOf(l) !== i);
     if (dup) return bad(cards[cfg.templates.findLastIndex(t=>t.label.trim()===dup)]?.querySelector('input'),`有兩個範本都叫「${dup}」，請改成不同名稱`);
+    if (v.gmailAccount && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(v.gmailAccount))
+      return bad('#gmail-account','請填寫一個完整的 Gmail 登入信箱。');
     const emRows = document.querySelectorAll('#emgrp-list .emgrp-row');
     for (let i = 0; i < (v.emailGroups || []).length; i++) {
       const grp = v.emailGroups[i];
@@ -909,6 +949,8 @@
       selfSaving = true;
       const safe = ED.sanitizeConfig({...v,classProfiles:[...cfg.profiles.values()]});
       await store.set(safe);
+      cfg.gmailAccount = safe.gmailAccount || '';
+      $('#gmail-account').value = cfg.gmailAccount;
       cfg.createUrl = safe.createUrl;
       cfg.schoolBoard=safe.schoolBoard;
       showBoard();
@@ -946,6 +988,7 @@
     const v = ED.sanitizeConfig(raw);
     const withGroups = !!($('#export-with-groups') && $('#export-with-groups').checked);
     const hadGroups = Array.isArray(v.emailGroups) && v.emailGroups.length > 0;
+    delete v.gmailAccount;
     if (!withGroups) delete v.emailGroups;
     if (!$('#export-with-contacts').checked) {
       delete v.contacts;
@@ -1050,6 +1093,7 @@
         if(typeof v.saveCopy!=='boolean')draft.saveCopy=cfg.saveCopy;
         if (!draft.templates.length) throw new Error('設定檔沒有可用的擬辦範本。');
         // 匯出預設移除信箱，匯回時保留本機群組。
+        draft.gmailAccount = cfg.gmailAccount;
         if (!Array.isArray(v.emailGroups)) draft.emailGroups = cfg.emailGroups;
         if (dirty && !window.confirm('匯入將取代目前未儲存的設定，確定繼續？')) return;
         cfg = draft;
@@ -1265,6 +1309,11 @@
       touch();
     });
   }
+  $('#gmail-account').addEventListener('input',e=>{
+    cfg.gmailAccount=e.target.value;
+    e.target.classList.remove('bad');
+    touch();
+  });
   $('#read-school').addEventListener('click',readBoard);
   $('#test-create-url').addEventListener('click', () => {
     const raw = cfg.createUrl.trim();

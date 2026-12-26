@@ -436,3 +436,20 @@ test('自校研習對應與臨時選分類都使用本案附件，不沿用別�
     assert.equal(transfer.filesFor,f.messages[0].nonce);
   }
 });
+
+test('清單按校網只採用學校自訂關鍵字順序，無命中才用一般公告',async t=>{
+  for(const [subject,code] of [['學生閱讀講座','222'],['教師研習','333'],['學生講座','111'],['新生報到','111'],['新北學科競賽','111']]){
+    const f=await fixture(t),home='https://demo.ntpc.edu.tw/platform/home.php';
+    const schoolBoard={home,categories:{111:'校園消息',222:'閱讀推廣',333:'進修公告'},
+      routes:{general:'111',custom1:'222',training:'333'},
+      rules:[{id:'custom1',label:'圖書館',keywords:'閱讀、書展'},{id:'training',label:'研習',keywords:'研習、閱讀'}]};
+    f.w.GW_APPLY_CONFIG({createUrl:home,schoolBoard});
+    f.reply=msg=>msg.type==='NTPC_READ_NOTICE'?{ok:true,subject,body:'一、示範說明。'}:{ok:true};
+    f.press(f.$('.gw-ntpc-post'));await flush();
+    const m=f.messages.at(-1);
+    assert.equal(m.type,'NTPC_DIRECT');
+    assert.equal(m.notice.code,code,subject);
+    assert.equal(m.label,schoolBoard.categories[code]);
+    assert.equal(m.filesFor,f.messages[0].nonce);
+  }
+});

@@ -1092,7 +1092,7 @@
         const changed='目前案件或信件內容已變動，停止建立草稿。';
         const errors={folder:'請先在寄信設定連結「公文」資料夾，再按寄信。',size:'有檔案超過單檔讀取上限 24 MiB。',
           ambiguous:'本案有內容不同的同名檔，請先確認要保留的版本。',identity:'無法辨識本案檔名或格式。',
-          login:'請確認第一個 Gmail 帳戶已登入學校信箱。',account:'第一個 Gmail 帳戶須為中和高中信箱。',
+          login:'請確認第一個 Gmail 帳戶已登入學校信箱。',account:'第一個 Gmail 帳戶與設定不符，請核對「我的設定 → 寄信與群組」的完整信箱和登入順序。',
           busy:'寫信頁或取檔工作已在使用。',to:'Gmail 收件人與草稿不符。',files:'附件名稱、內容或總大小未通過檢查。',
           stale:changed,verify:'尚未核對全部 Gmail 附件，請查看草稿。',upload:'附件上傳未完成，請查看 Gmail。'};
         gmailBusy=true;

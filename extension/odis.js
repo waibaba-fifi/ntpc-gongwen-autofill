@@ -2451,8 +2451,7 @@
         const publicText=shared.publicBody(r.body)||r.subject;
         const cleaned=publicText!==r.body;
         body.value=publicText;
-        const tag=parser.guessTag({subject:r.subject},r.subject);
-        const topic=globalThis.GW_EDITION.schoolTopic(r.subject,tag);
+        const topic=globalThis.GW_EDITION.schoolTopic(r.subject,school.rules);
         if(category)category.value=school.routes[topic] || school.routes.general || '';
         body.dispatchEvent(new Event('input',{bubbles:true}));
         if(!category?.value){
