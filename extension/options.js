@@ -1463,6 +1463,17 @@
   function initUpdate(){
     if(!hasChrome || !chrome.runtime?.id || !chrome.runtime.sendMessage)return;
     const bar=$('#local-update'), check=$('#check-update'), apply=$('#apply-update'), result=$('#update-result');
+    // 只回報這一份設定是否尚未儲存，不傳設定值。
+    if(chrome.tabs?.getCurrent && chrome.runtime.onMessage?.addListener){
+      chrome.tabs.getCurrent().then(tab=>{
+        if(!Number.isSafeInteger(tab?.id))return;
+        chrome.runtime.onMessage.addListener((m,sender,reply)=>{
+          if(m?.type!=='NTPC_UPDATE_SETTINGS_STATE' || m.tabId!==tab.id ||
+              sender.id!==chrome.runtime.id || sender.tab)return;
+          reply({dirty:dirty || selfSaving});
+        });
+      }).catch(()=>{});
+    }
     const current=chrome.runtime.getManifest().version;
     $('#update-version').textContent='目前版本 '+current;
     bar.hidden=false;
@@ -1477,7 +1488,7 @@
         current:bar.classList.contains('updated')?'已保留原有設定。':'本機目前沒有新版。',
         missing:'尚未偵測到本機更新套件。',
         available:'有新版 '+version+'，可立即更新或關閉設定頁，等候閒置時自動更新。',
-        waiting:'有新版 '+version+'。請先完成目前工作，留意是否另開了設定、原函、報表或草稿。',
+        waiting:'暫緩更新至 '+version+'。'+(info.reason || '舊版沒有回報暫緩原因，請在工作完成後重新載入小幫手。'),
         busy:'正在檢查更新，請稍後再試。',
         failed:'新版未生效，已暫停重試。請檢查安裝資料夾。',
         invalid:'套件不完整或權限不同，未更新。',
@@ -1514,7 +1525,7 @@
     chrome.storage.onChanged?.addListener((changes,area)=>{
       const info=changes.ntpcAutoUpdateV1?.newValue;
       if(pending || area!=='local' || !info)return;
-      if(info.status==='waiting')show({status:'available',version:info.version});
+      if(info.status==='waiting' && target!==info.version)show({status:'available',version:info.version});
       if(info.status==='ok')show({status:'current'});
     });
     run('check');

@@ -1694,9 +1694,24 @@
       [...entries.values()].some(item=>item.filesAbort || item.menu?.busy?.()) ||
       doc.querySelector('#gw-ntpc-dialog,.gw-ntpc-archive-dialog,.gw-ntpc-stats,.gw-ntpc-more[open],.gw-ntpc-copy [aria-expanded=true],'+
         'input[type=checkbox]:checked,textarea,[contenteditable=true],dialog[open],[role=dialog]:not([hidden],[aria-hidden=true]),[aria-busy=true]'));
+    // 清單原生勾選、只展開的工具與空欄位會保留在原頁。
+    const updateReason=()=>{
+      if(openingMail)return '公文清單正在開啟 Gmail 草稿。';
+      if(preview || doc.querySelector('#gw-ntpc-dialog'))return '公文清單有小幫手草稿或預覽，請先完成或關閉該面板。';
+      if(stopWatching)return '公文清單正在等候簽辦結果。';
+      if(reviewBatch?.busy?.())return '主管清單有批次簽核進行中或尚未關閉的核對窗。';
+      if(doc.querySelector('.gw-ntpc-archive-dialog'))return '已決待歸的判存核對窗仍開著，請先完成或取消。';
+      if(tools?.busy?.())return '清單正在複製資料。';
+      for(const item of entries.values()){
+        if(item.filesAbort)return '公文清單正在存檔，請等下載完成。';
+        if(item.menu?.busy?.(true))return '清單有未完成的簽辦、會辦選擇或意見草稿，請先處理。';
+      }
+      return '';
+    };
+    globalThis.GW_NTPC_UPDATE_REASON=updateReason;
     globalThis.GW_NTPC_UPDATE_BUSY=busy;
-    globalThis.GW_NTPC_UPDATE_CLEANUP=()=>{
-      if(lifetime.signal.aborted || busy())return false;
+    globalThis.GW_NTPC_UPDATE_CLEANUP=(manual=false)=>{
+      if(lifetime.signal.aborted || (manual?updateReason():busy()))return false;
       lifetime.abort();
       observer.disconnect();
       clearTimeout(timer);

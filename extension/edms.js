@@ -2196,6 +2196,15 @@
       ticket=Object.freeze({job:task,autoSend:data.autoSend,approved,newReviewWindow:data.newReviewWindow,onSent:receipt.onSent});
       await applyDraft(ticket,data.autoSend,data.autoSend);
     }
+    // 僅回報本頁既有的工作旗標，不讀取意見、憑證或公文內容。
+    globalThis.GW_NTPC_EDITOR_UPDATE_REASON=()=>{
+      if(writing || launch || ticket)return 'SPEED 正在接手或傳送公文，請等本次工作完成。';
+      if((notify?.visible() && !notify.completed?.()) || (gmailPanel?.visible() && !gmailPanel.completed?.()))
+        return 'SPEED 有開啟中的轉寄草稿，請先完成或收起草稿。';
+      if(job?.dirty || edited || job?.filled && !job.savedHere)
+        return 'SPEED 原函有編輯紀錄，請保留未存內容，完成編輯後關閉該原函。';
+      return '';
+    };
     for (const type of ['pointerdown','keydown','beforeinput','input','change','drop']) {
       document.addEventListener(type,e=>{
         if(!e.isTrusted)return;

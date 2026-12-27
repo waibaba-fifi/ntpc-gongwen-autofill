@@ -20,8 +20,8 @@ function settings() {
 
 test('只允許 storage、downloads、alarms、scripting 、公文主機及按校申請的選用主機，送件腳本限指定流程頁及最上層視窗', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '1.9.63.116');
-  assert.equal(manifest.version_name, '1.9.63.116 新北版');
+  assert.equal(manifest.version, '1.9.63.117');
+  assert.equal(manifest.version_name, '1.9.63.117 新北版');
   assert.match(manifest.name, /新北版/);
   assert.deepEqual(manifest.permissions, ['storage','downloads','alarms','scripting']);
   assert.deepEqual(manifest.host_permissions.sort(), [docHost + '/*'].sort());
@@ -186,6 +186,7 @@ async function options(t, old, legacy, extra={}) {
       onChanged: { addListener(fn) {extra.listeners?.push(fn);} },
     },
   };
+  if(extra.tabs)w.chrome.tabs=extra.tabs;
   if(extra.catalog)data.ntpcArchiveCatalogV1=extra.catalog;
   if(extra.apply){
     const btn=w.document.querySelector('#apply-update');
@@ -390,7 +391,7 @@ test('有新版提醒，設定未存不能套用，檢查更新不重載，套�
   const version='1.9.63.107';
   const runtime={id:'demo',sendMessage:async msg=>{
     calls.push({...msg});
-    return {status:msg.action==='check'?'current':'waiting',version};
+    return {status:msg.action==='check'?'current':'waiting',version,reason:'校網公告已選擇附件，請先完成這份稿件。'};
   }};
   const f=await options(t,undefined,false,{runtime,apply,listeners});
   assert.ok(f.$('#update-version').textContent.includes(manifest.version));
@@ -411,7 +412,9 @@ test('有新版提醒，設定未存不能套用，檢查更新不重載，套�
   await tick();
   assert.equal(f.w.document.body.inert,false);
   assert.deepEqual(calls.at(-1),{type:'NTPC_OPTIONS_UPDATE',action:'apply',version});
-  assert.match(f.$('#update-result').textContent,/完成目前工作/);
+  assert.match(f.$('#update-result').textContent,/校網公告已選擇附件/);
+  for(const fn of listeners)fn({ntpcAutoUpdateV1:{newValue:{status:'waiting',version}}},'local');
+  assert.match(f.$('#update-result').textContent,/校網公告已選擇附件/);
   assert.deepEqual(f.writes,[]);
 });
 
@@ -1062,4 +1065,22 @@ test('校網自訂類型與關鍵字可移動、刪除，重讀分類、重開�
   assert.equal(again.all('.school-rule').length,0);
   assert.equal(again.$('[data-topic=general]').value,'155');
   assert.equal(ed.schoolTopic('教師研習',g.data.gwConfig.schoolBoard.rules),'general');
+});
+
+test('同版本設定頁僅回報自己是否已儲存，不傳設定值或接受頁面要求',async t=>{
+  let ping;
+  const runtime={id:'demo',onMessage:{addListener(fn){ping=fn;}},sendMessage:async()=>({status:'current'})};
+  const f=await options(t,undefined,false,{runtime,tabs:{getCurrent:async()=>({id:47})}});
+  const status=(id=47,sender={id:'demo'})=>{
+    let r;
+    ping({type:'NTPC_UPDATE_SETTINGS_STATE',tabId:id},sender,data=>{r={...data};});
+    return r;
+  };
+  assert.deepEqual(status(),{dirty:false});
+  f.input('#title','測試職務');
+  assert.deepEqual(status(),{dirty:true});
+  assert.equal(status(48),undefined);
+  assert.equal(status(47,{id:'demo',tab:{id:13}}),undefined);
+  assert.equal(status(47,{id:'other'}),undefined);
+  assert.deepEqual(f.writes,[]);
 });

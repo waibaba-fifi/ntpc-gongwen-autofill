@@ -48,8 +48,9 @@ async function worker(options = {}) {
   const disk = options.files || candidate();
   const active = manifest(options.current || OLD);
   const local = options.local || {gwConfig: {synthetic: true}};
-  const hooks = {serial: () => options.sequence || 0, busy: () => !!options.busy};
+  const hooks = {serial: () => options.sequence || 0, busy: () => options.workerReason || !!options.busy};
   const pages = {
+    reason:()=>options.pageReason,
     async busy(final = false) {
       log.scans.push(final);
       if (final) options.finalize?.();
@@ -319,4 +320,18 @@ test('reconnect failure leaves a visible status without reloading again', async 
   assert.equal(w.log.reloads, 0);
   assert.equal(w.local[STATE].status, 'reconnect');
   assert.match(w.log.titles.at(-1), /重新開啟/);
+});
+
+test('設定頁顯示當下的工作來源，暫緩後可再按一次，儲存區不留下原因或內容',async()=>{
+  for(const cfg of [{workerReason:'同案下載中'},{pageBusy:true,pageReason:'校網試填中'},{finalBusy:true,pageReason:'有未存設定'}]){
+    const w=await worker(cfg);
+    const result=await w.request('apply');
+    assert.equal(result.reason,cfg.workerReason || cfg.pageReason);
+    assert.equal(result.status,'waiting');
+    assert.equal(w.log.reloads,0);
+    assert.deepEqual(w.local[STATE],{status:'waiting',version:NEW});
+    cfg.workerReason='';cfg.pageBusy=cfg.finalBusy=false;
+    assert.equal((await w.request('apply')).status,'reloading');
+    assert.equal(w.log.reloads,1);
+  }
 });

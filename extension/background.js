@@ -1147,9 +1147,20 @@ if(EDITION.id==='ntpc-chshs' && EDITION.stage===16 && chrome.alarms?.onAlarm &&
     importScripts('ntpc-update.js');
     globalThis.GW_NTPC_UPDATE?.start({
       serial:()=>updateSerial,
-      busy:()=>!!(activeMessages || archiveWorker?.busy() || pendingPreview || pendingEditor || noticeSources.size ||
-        mailOpenings.size || mailDownload || GW_NTPC_TEMP.busy() ||
-        ['launch','broker','downloads','draft'].some(k=>globalThis.GW_NTPC_WORK_BUSY?.[k]?.()!==false))
+      busy:()=>{
+        if(archiveWorker?.busy())return '公文清單正在讀取意見、主管批示或辦理判存，請等本件完成。';
+        if(pendingPreview || pendingEditor || noticeSources.size)return '公文與校網公告正在交接，請等試填完成。';
+        if(mailOpenings.size || mailDownload)return '寄信正在準備同案檔案或開啟 Gmail。';
+        if(GW_NTPC_TEMP.busy())return '小幫手正在處理暫存檔案。';
+        const reasons={launch:'正在從清單開啟原函或接收工作結果。',broker:'SPEED 正在接續簽辦或會辦流程。',
+          downloads:'正在下載原函、附件或歷程。',draft:'正在將附件帶入 Gmail 草稿。'};
+        for(const [key,why] of Object.entries(reasons)){
+          const task=globalThis.GW_NTPC_WORK_BUSY?.[key];
+          if(!task)return '小幫手的工作狀態尚未就緒，請稍後再試。';
+          if(task()!==false)return why;
+        }
+        return activeMessages?'正在處理小幫手的工作要求，請稍後再試。':false;
+      }
     });
   }catch{ /* 更新模組無法啟用時保留現有功能 */ }
 }

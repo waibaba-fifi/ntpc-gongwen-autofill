@@ -16,7 +16,7 @@ const clerk=doc+'/NTPC_SOD20/OD40/OD4000040_2.ASPX', manager=clerk.replace('0040
 const shell=doc+'/ntpc_sod20/OdMainFrame.aspx';
 const school='https://www.chshs.ntpc.edu.tw/platform/home.php';
 const wait=()=>new Promise(resolve=>setImmediate(resolve));
-test('立即更新只接受提出要求的頂層設定頁，另一頁、換頁及消失均會暫緩',async t=>{
+test('立即更新接受另一份已儲存的設定，未存、失聯或換頁都說明原因',async t=>{
   const f=fixture(t),api=f.load(),request={tabId:42,documentId:randomUUID()};
   const settings={...request,contextType:'TAB',frameId:0,documentUrl:'chrome-extension://local/options.html#sec-me'};
   assert.equal(await api.busy(false,request),true);
@@ -26,6 +26,13 @@ test('立即更新只接受提出要求的頂層設定頁，另一頁、換頁�
   assert.equal(await api.busy(true,{...request,documentId:randomUUID()}),true);
   f.contexts.push({...settings,tabId:43});
   assert.equal(await api.busy(true,request),true);
+  assert.match(api.reason(),/設定.*沒有回應/);
+  f.dirty=true;
+  assert.equal(await api.busy(false,request),true);
+  assert.match(api.reason(),/設定.*未儲存/);
+  f.dirty=false;
+  assert.equal(await api.busy(true,request),false);
+  assert.equal(await api.busy(true),true);
   f.contexts.pop();
   settings.documentUrl='chrome-extension://local/local-preview.html';
   assert.equal(await api.busy(true,request),true);
@@ -36,7 +43,7 @@ function fixture(t){
   const f={tabs,contexts,frames,calls,local};
   const chrome={
     permissions:{contains:async()=>true},
-    runtime:{getContexts:async()=>contexts,getManifest:()=>manifest,getURL:file=>'chrome-extension://local/'+file,sendMessage:forbid},
+    runtime:{getContexts:async()=>contexts,getManifest:()=>manifest,getURL:file=>'chrome-extension://local/'+file,sendMessage:async m=>{if(m.type!=='NTPC_UPDATE_SETTINGS_STATE'||m.tabId!==43||Object.keys(m).length!==2)return forbid();return {dirty:f.dirty};}},
     tabs:{query:async({url})=>{assert.ok(url.every(s=>s.startsWith('https://')));return tabs;},reload:forbid,remove:forbid,update:forbid},
     storage:{local:{
       get:async k=>({[k]:k==='gwConfig'?{createUrl:school}:structuredClone(local[k])}),
@@ -234,4 +241,80 @@ for(const mode of ['改頁','新稿','逾期','偽造類型','寫入失敗'])tes
   }
   assert.equal(f.calls.some(x=>x.files),false);
   assert.deepEqual(f.local,{});
+});
+
+function manualRequest(f){
+  const r={tabId:93,documentId:randomUUID()};
+  f.contexts.push({...r,contextType:'TAB',frameId:0,documentUrl:'chrome-extension://local/options.html'});
+  return r;
+}
+test('手動更新略過登入、查詢、報表、Gmail、休眠分頁，保留原站勾選並重新接回清單',async t=>{
+  const f=fixture(t),api=f.load(),r=manualRequest(f),p=await f.add(clerk,await f.add(shell));
+  for(const url of [doc+'/login',doc+'/query',doc+'/NTPC_SOD20/OdPub/ReportViewer.aspx',
+      'https://mail.google.com/mail/u/0/?fs=1&tf=cm',school.replace('home','index')])
+    f.tabs.push({id:f.tabs.length+1,url,status:'complete'});
+  f.tabs.push({id:16,url:clerk,discarded:true});
+  const el=p.w.document.createElement('section');
+  el.innerHTML='<input type=checkbox checked><details open class="gw-ntpc-more"></details><textarea hidden></textarea>';
+  p.w.document.body.append(el);
+  assert.equal(await api.busy(false,r),false);
+  assert.equal(await api.busy(true,r),false);
+  assert.ok(f.calls.every(c=>c.target.tabId===1));
+  assert.equal(el.firstChild.checked,true);
+  assert.ok(!JSON.stringify(f.local).includes('https'));
+  f.freshWorld();
+  assert.equal(await f.load().reconnect(),true);
+  assert.equal(p.w.document.querySelectorAll('.gw-ntpc-sign').length,1);
+  assert.equal(el.firstChild.checked,true);
+  assert.equal(await api.busy(),true);
+});
+test('手動更新讓查詢頁留在公務雲框架，空白校網欄位不影響更新',async t=>{
+  const f=fixture(t),api=f.load(),r=manualRequest(f);
+  await f.add(doc+'/query',await f.add(shell));
+  const p=await f.add(school);
+  p.w.document.body.innerHTML='<form hidden id="C11_RightList_FullForm"><input id="TB_pt_name"><textarea name="TB_pt_detail"></textarea><div contenteditable=true><p><br></p></div><input type=file></form>';
+  assert.equal(await api.busy(true,r),false);
+  f.freshWorld();
+  assert.equal(await f.load().reconnect(),true);
+  assert.equal(p.w.__gongwenPanel,true);
+});
+test('校網有內文、附件或試填稿時，暫緩原因清楚且不包含欄位值',async t=>{
+  const f=fixture(t),api=f.load(),r=manualRequest(f),p=await f.add(school);
+  for(const markup of ['<input id="TB_pt_name" value="TESTTEXT">','<textarea name="TB_pt_detail">TESTTEXT</textarea>',
+      '<div hidden id="gw-ntpc-notice-review"></div>','<input type=file>']){
+    p.w.document.body.innerHTML=markup;
+    if(markup.includes('type=file'))Object.defineProperty(p.w.document.body.firstChild,'files',{value:[{}]});
+    assert.equal(await api.busy(true,r),true);
+    assert.match(api.reason(),/校網.*(內文|試填稿|附件)/);
+    assert.doesNotMatch(api.reason(),/TESTTEXT/);
+  }
+  assert.equal(f.calls.some(x=>x.action==='clean'),false);
+});
+test('SPEED 僅已開啟可手動更新，原函有修改或工作時保留視窗並說明',async t=>{
+  const f=fixture(t),api=f.load(),r=manualRequest(f),p=await f.add(doc+'/SPEED30/SUPERDESK/SUPERDESK/Editor');
+  p.w.GW_NTPC_EDITOR_UPDATE_REASON=()=>'';
+  assert.equal(await api.busy(true,r),false);
+  p.w.GW_NTPC_EDITOR_UPDATE_REASON=()=>'SPEED 原函有編輯紀錄';
+  assert.equal(await api.busy(true,r),true);
+  assert.match(api.reason(),/原函有編輯/);
+  assert.equal(f.calls.some(x=>x.action==='clean'),false);
+});
+test('判存核對窗剛在清理前打開時，保留選擇與操作按鈕',async t=>{
+  const f=fixture(t),api=f.load(),r=manualRequest(f),p=await f.add(clerk);
+  f.before=(action,frame)=>{
+    if(action==='clean')frame.w.document.body.insertAdjacentHTML('beforeend','<div class="gw-ntpc-archive-dialog"></div>');
+  };
+  assert.equal(await api.busy(true,r),true);
+  assert.match(api.reason(),/判存核對窗/);
+  assert.ok(p.w.document.querySelector('.gw-ntpc-sign'));
+  assert.ok(p.w.document.querySelector('.gw-ntpc-archive-dialog'));
+});
+
+test('手動更新會指出原站開啟中的確切流程視窗',async t=>{
+  for(const [type,name] of [['PRESETFLOW','會辦設定'],['SETDECISPEED','陳核速別'],['SETFILLDATA_1','歸檔註記']]){
+    const f=fixture(t),api=f.load(),r=manualRequest(f);
+    await f.add(doc+'/NTPC_SOD20/ODCM/ODCM'+type+'.aspx');
+    assert.equal(await api.busy(false,r),true);
+    assert.ok(api.reason().includes(name));
+  }
 });

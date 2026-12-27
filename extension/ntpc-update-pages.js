@@ -18,85 +18,141 @@
   const supported=kind=>['clerk','manager','school'].includes(kind);
   const valid=p=>Number.isSafeInteger(p?.tabId) && p.tabId>=0 && supported(p.kind) &&
     typeof p.documentId==='string' && /^(?:[a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(p.documentId);
-  // 在 ISOLATED 執行。外框只定位公文清單，其他子框不讀表單也不注入小幫手。
-  async function inspect(paths,action,expected){
+  // 手動更新只取工作狀態，不收集網址、表單值、檔名或信件內容。
+  async function inspect(paths,action,expected,manual){
     const path=location.origin+location.pathname;
     const kind=Object.keys(paths).find(k=>paths[k]===path);
+    const stop=reason=>({reason});
+    const speed=/\/SPEED30\/SUPERDESK\/SUPERDESK\/Editor$/i.test(path);
+    if(manual && speed){
+      const reason=globalThis.GW_NTPC_EDITOR_UPDATE_REASON?.();
+      return reason?stop(reason):'other';
+    }
+    if(manual){
+      const flow=path.match(/\/ODCM(PRESETFLOW|SETDECISPEED|SETFILLDATA_1)\.aspx$/i);
+      if(flow){
+        const label={PRESETFLOW:'會辦設定',SETDECISPEED:'陳核速別',SETFILLDATA_1:'歸檔註記'}[flow[1].toUpperCase()];
+        return stop('公務雲的「'+label+'」視窗仍開啟，請先完成或取消該流程。');
+      }
+    }
     if(window!==window.top){
       if(!window.frameElement?.matches('frame#FUNC')){
-        return /\/SPEED30\/|\/ODCM(?:PRESETFLOW|SETDECISPEED)\.aspx|\/ReportViewer\.aspx/i.test(path)?'busy':'other';
+        return !manual && /\/SPEED30\/|\/ODCM(?:PRESETFLOW|SETDECISPEED)\.aspx|\/ReportViewer\.aspx/i.test(path)?'busy':'other';
       }
       const top=window.top;
-      if(!['clerk','manager'].includes(kind) || top.location.origin+top.location.pathname!==paths.shell ||
-        top.document.querySelectorAll('frame#FUNC').length!==1 || window.frameElement.contentDocument!==document)return 'busy';
+      if(!['clerk','manager'].includes(kind))return manual?'other':'busy';
+      if(top.location.origin+top.location.pathname!==paths.shell ||
+        top.document.querySelectorAll('frame#FUNC').length!==1 || window.frameElement.contentDocument!==document)return manual?'other':'busy';
     }else if(kind==='shell')return 'other';
     if(!kind || kind==='shell' || (expected && kind!==expected) || document.readyState!=='complete')return 'busy';
     const school=kind==='school';
-    if(school && location.hash && location.hash!=='#mobilercgptmt')return 'busy';
+    if(!manual && school && location.hash && location.hash!=='#mobilercgptmt')return 'busy';
     const mounted=()=>!!(school?window.__gongwenPanel:window.__gongwenOdis);
     const wired=()=>typeof globalThis.GW_NTPC_UPDATE_BUSY==='function' && typeof globalThis.GW_NTPC_UPDATE_CLEANUP==='function';
     if(action==='verify'){
       if(!school)await globalThis.GW_CONFIG_READY;
       return mounted() && wired()?kind:'busy';
     }
-    // 在管理頁重載舊版後，保留的校網首頁可能沒有本版的隔離世界。
-    // 只接回完全未掛載、沒有任何稿件的首頁，半載入或失聯的清單仍暫緩。
+    if(manual && school){
+      if(document.getElementById('gw-ntpc-notice-review'))
+        return stop('校網有公告試填稿，請先保留內容並結束試填。');
+      // 只檢查公告欄是否有內容，不讀取登入表單。不因版型預建空欄位而暫緩。
+      if([...document.querySelectorAll('input[type=file]')].some(el=>el.files?.length))
+        return stop('校網公告已選擇附件，請先完成這份稿件。');
+      if([...document.querySelectorAll('input#TB_pt_name:not([type=password]),textarea[name=TB_pt_detail],textarea#TB_pt_detail')].some(el=>el.value.length) ||
+        [...document.querySelectorAll('#C11_RightList_FullForm [contenteditable=true]')].some(el=>el.textContent.trim() || el.querySelector('img,video')))
+        return stop('校網公告已有標題或內文，請先保留這份稿件。');
+    }
     const idleHome=school && window.__gongwenPanel===undefined &&
       globalThis.GW_NTPC_UPDATE_BUSY===undefined && globalThis.GW_NTPC_UPDATE_CLEANUP===undefined;
+    if(manual && idleHome && document.querySelector('input[type=password]'))return 'other';
     if(action==='restore' || action==='cleared' || idleHome){
       if(mounted())return action==='restore' && wired()?'present':'busy';
-      // 從清理到重接期間如有新工作，保留原頁，絕不操作現有稿件。
-      if(document.querySelector('input[type=checkbox]:checked,textarea,[contenteditable=true],dialog[open],'+
+      if(!manual && document.querySelector('input[type=checkbox]:checked,textarea,[contenteditable=true],dialog[open],'+
           '[role=dialog]:not([hidden],[aria-hidden=true]),[aria-busy=true],#gw-ntpc-dialog,.gw-ntpc-archive-dialog,'+
           '#gw-ntpc-notice-review,#C11_RightList_FullForm,#TB_pt_name,[name=TB_pt_detail]'+
           (school?',input[type=file],input[type=password],[contenteditable=""],[contenteditable=plaintext-only]':'')))return 'busy';
+      if(manual && action==='cleared' && !wired() && !idleHome)return 'other';
       return action==='restore'?(wired()?'resume':'inject'):kind;
     }
-    if(!mounted() || !wired() || globalThis.GW_NTPC_UPDATE_BUSY()!==false)return 'busy';
-    if(action==='clean' && globalThis.GW_NTPC_UPDATE_CLEANUP()!==true)return 'busy';
+    if(manual){
+      const reason=globalThis.GW_NTPC_UPDATE_REASON?.();
+      if(reason)return stop(reason);
+      if(!wired() || !mounted())return 'other';
+    }else if(!mounted() || !wired() || globalThis.GW_NTPC_UPDATE_BUSY()!==false)return 'busy';
+    if(action==='clean' && globalThis.GW_NTPC_UPDATE_CLEANUP(manual)!==true)return 'busy';
     return kind;
   }
   const target=({tabId,documentId})=>({tabId,documentIds:[documentId]});
-  const inspectTarget=(target,action,kind='')=>chrome.scripting.executeScript({
-    target,world:'ISOLATED',func:inspect,args:[paths,action,kind]
+  const inspectTarget=(target,action,kind='',manual=false)=>chrome.scripting.executeScript({
+    target,world:'ISOLATED',func:inspect,args:[paths,action,kind,manual]
   });
-  async function exact(page,action){
-    const results=await inspectTarget(target(page),action,page.kind);
+  async function exact(page,action,manual){
+    const results=await inspectTarget(target(page),action,page.kind,manual);
     return results.length===1 && results[0].documentId===page.documentId?results[0].result:'busy';
   }
+  let reason='';
+  function blocked(message){reason=message;return null;}
   async function scan(action,requester){
+    const manual=!!requester;
     const contexts=await chrome.runtime.getContexts({});
-    if(!Array.isArray(contexts))return null;
+    if(!Array.isArray(contexts))return blocked('Chrome 未回報小幫手分頁，請稍後再試。');
     const open=contexts.filter(c=>c.contextType!=='BACKGROUND');
-    // 只豁免已鎖定編輯、本人按下「立即更新」的那一份設定頁。換頁、另一份設定頁或其他工具仍會暫緩。
-    if(requester){
-      const [c]=open;
-      if(open.length!==1 || c.contextType!=='TAB' || c.frameId!==0 ||
-         c.tabId!==requester.tabId || c.documentId!==requester.documentId ||
-         c.documentUrl?.split('#')[0]!==chrome.runtime.getURL('options.html'))return null;
-    }else if(open.length)return null;
-    // 只列出有關分頁。有編輯器、報表、流程或登入頁就延後，其他網站完全不查。
+    const options=c=>c.contextType==='TAB' && c.frameId===0 &&
+      c.documentUrl?.split('#')[0]===chrome.runtime.getURL('options.html');
+    if(manual){
+      const current=open.find(c=>options(c) && c.tabId===requester.tabId && c.documentId===requester.documentId);
+      if(!current)return blocked('提出更新的設定頁已切換，請在目前設定頁再試。');
+      for(const c of open){
+        if(c===current)continue;
+        if(options(c)){
+          let reply;
+          try{reply=await chrome.runtime.sendMessage({type:'NTPC_UPDATE_SETTINGS_STATE',tabId:c.tabId});}catch{}
+          if(reply?.dirty===true)return blocked('另一個「我的設定」分頁有未儲存的修改，請先儲存。');
+          if(reply?.dirty!==false)return blocked('另一個「我的設定」分頁沒有回應，請確認內容已儲存再關閉該頁。');
+        }else if(c.documentUrl?.split('#')[0]===chrome.runtime.getURL('local-preview.html')){
+          return blocked('「本機預覽」仍開啟，重新載入會清除預覽內容，請先完成預覽。');
+        }else if(c.documentUrl?.split('#')[0]!==chrome.runtime.getURL('mail-setup.html')){
+          return blocked('另一個小幫手工具仍在使用，請先完成該工具的工作。');
+        }
+      }
+    }else if(open.length)return blocked('小幫手設定或預覽頁仍開著，背景更新會等候閒置。');
     await schoolPath();
     const tabs=await chrome.tabs.query({url:[doc+'/*',...(paths.school?[paths.school.replace('home.php','*')]:[]),
       'https://mail.google.com/mail/u/0/*fs=1*tf=cm*','https://mail.google.com/mail/u/0/*fs=1*tf=1*']});
     const pages=[];
     for(const tab of tabs){
-      if(!Number.isSafeInteger(tab.id) || tab.id<0 || tab.incognito || tab.discarded || tab.frozen ||
-         tab.pendingUrl || tab.status!=='complete' || !tab.url)return null;
+      if(manual && (tab.discarded || tab.frozen || !tab.url))continue;
+      if(!tab.url)return blocked('Chrome 尚未提供工作分頁的狀態。');
       const url=new URL(tab.url);
       const kind=Object.keys(paths).find(k=>paths[k]===url.origin+url.pathname);
-      if(!kind || url.username || url.password)return null;
-      const results=await inspectTarget(kind==='shell'?{tabId:tab.id,allFrames:true}:{tabId:tab.id},action);
+      const speed=/\/SPEED30\/SUPERDESK\/SUPERDESK\/Editor$/i.test(url.pathname);
+      const route=/\/ODCM(?:PRESETFLOW|SETDECISPEED|SETFILLDATA_1)\.aspx$/i.test(url.pathname);
+      const label=kind==='school'?'校網公告':speed?'SPEED 原函':kind==='manager'?'主管清單':'公務雲清單';
+      // 其他頁面由原站持有，不拆卸、不關閉，不把開著報表或 Gmail 視為傳送中。
+      if(manual && !kind && !speed && !route)continue;
+      if(!Number.isSafeInteger(tab.id) || tab.id<0 || tab.incognito || tab.discarded || tab.frozen ||
+         tab.pendingUrl || tab.status!=='complete' || url.username || url.password)
+        return blocked(label+'尚在切換或載入，請等頁面就緒再試。');
+      if(!manual && !kind)return blocked('背景更新正在等候'+(speed?' SPEED 原函':url.hostname==='mail.google.com'?' Gmail 寫信頁':url.origin===doc?'公務雲工作頁':'校網後台')+'關閉。');
+      let results;
+      try{
+        results=await inspectTarget(kind==='shell'?{tabId:tab.id,allFrames:true}:{tabId:tab.id},action,'',manual);
+      }catch{return blocked('Chrome 無法連接'+label+'，請先保留內容，完成該頁工作後再試。');}
       const rows=results.filter(r=>r.result!=='other');
-      if(rows.length!==1)return null;
+      const pending=rows.find(r=>r.result?.reason);
+      if(pending)return blocked(pending.result.reason);
+      if(manual && !rows.length)continue;
+      if(rows.length!==1)return blocked(label+'正在切換頁面，請稍後再試。');
       const row=rows[0],page={tabId:tab.id,documentId:row.documentId,kind:row.result};
-      if(!valid(page) || (kind==='shell' ? row.frameId===0 || page.kind==='school' : row.frameId!==0 || page.kind!==kind))return null;
+      if(!valid(page) || (kind==='shell' ? row.frameId===0 || page.kind==='school' : row.frameId!==0 || page.kind!==kind))
+        return blocked(label+'尚未就緒或有開啟中的工作。');
       pages.push(page);
     }
     return pages.sort((a,b)=>a.tabId-b.tabId);
   }
-  async function restore(page,sameWorker){
-    const mode=await exact(page,'restore');
+  async function restore(page,sameWorker,manual){
+    const mode=await exact(page,'restore',manual);
     if(mode==='present')return true;
     if(!['resume','inject'].includes(mode))return false;
     const entry=page.kind==='school'?'panel.js':'odis.js';
@@ -106,7 +162,7 @@
     // 同一環境中途中止只重建介面，避免再次註冊原有設定監聽器。
     const files=sameWorker && mode==='resume'?[entry]:groups[0].js;
     await chrome.scripting.executeScript({target:target(page),world:'ISOLATED',files});
-    return await exact(page,'verify')===page.kind;
+    return await exact(page,'verify',manual)===page.kind;
   }
   async function reconnect(){
     try{
@@ -121,30 +177,38 @@
       if(!Number.isSafeInteger(saved.at) || age<0 || age>=ttl || !Array.isArray(saved.pages) ||
          !saved.pages.every(valid) || new Set(saved.pages.map(p=>p.tabId)).size!==saved.pages.length)return false;
       if(saved.pages.some(p=>p.kind==='school'))await schoolPath();
-      const results=await Promise.allSettled(saved.pages.map(p=>restore(p,!!pending)));
+      const results=await Promise.allSettled(saved.pages.map(p=>restore(p,!!pending,saved.manual===true)));
       return removed && results.every(r=>r.status==='fulfilled' && r.value===true);
     }catch{return false;}
   }
   async function busy(prepare=false,requester){
+    reason='';
     let saved=false;
     try{
       const pages=await scan('check',requester);
       if(!pages || prepare!==true)return !pages;
       if(pages.length){
         // storage.session 在 reload 時清空。寫入失敗不能先拆掉按鈕。
-        const snapshot={at:Date.now(),pages};
+        const snapshot={at:Date.now(),pages,...(requester?{manual:true}:{})};
+        reason='無法暫存清單位置，請確認 Chrome 本機儲存空間。';
         await chrome.storage.local.set({[key]:snapshot});
+        reason='';
         prepared=snapshot;
         saved=true;
-        const results=await Promise.allSettled(pages.map(p=>exact(p,'clean')));
-        if(results.some((r,i)=>r.status!=='fulfilled' || r.value!==pages[i].kind))throw new Error();
+        const results=await Promise.allSettled(pages.map(p=>exact(p,'clean',!!requester)));
+        const index=results.findIndex((r,i)=>r.status!=='fulfilled' || r.value!==pages[i].kind);
+        if(index!==-1){
+          reason=results[index].value?.reason || (pages[index].kind==='school'?'校網公告':'公文清單')+'在更新前開始了新工作。';
+          throw new Error();
+        }
       }
       if(JSON.stringify(await scan('cleared',requester))!==JSON.stringify(pages))throw new Error();
       return false;
     }catch{
+      reason ||= '工作頁在更新前已切換，請等頁面穩定再試。';
       if(saved)await reconnect();
       return true;
     }
   }
-  root.GW_NTPC_UPDATE_PAGES=Object.freeze({busy,reconnect});
+  root.GW_NTPC_UPDATE_PAGES=Object.freeze({busy,reconnect,reason:()=>reason});
 })(globalThis);

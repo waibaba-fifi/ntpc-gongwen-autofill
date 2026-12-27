@@ -165,11 +165,11 @@
           requireValid(text === decode(await read(MARKER)));
           validated=true;
         }
-        async function wait() {
+        async function wait(reason='小幫手正在初始化，請稍後再試。') {
           if(!validated && (state?.status!=='waiting' || state.version!==target))await verified();
           await save('waiting', target);
-          await title('等待閒置後更新至 ' + target, '新');
-          return {status:'waiting',version:target};
+          await title('等待閒置後更新至 ' + target+'｜'+reason, '新');
+          return {status:'waiting',version:target,reason};
         }
         // 檢查不會重載。若按下更新前又換了一版，必須先顯示新的版本。
         if (requester && (message.action !== 'apply' || message.version !== target)) {
@@ -181,15 +181,25 @@
         if (typeof busy !== 'function' || typeof serial !== 'function' ||
             typeof pages?.busy !== 'function' || typeof pages.reconnect !== 'function') return await wait();
         const ticket = serial();
-        const idle = () => Number.isSafeInteger(ticket) && busy() === false && serial() === ticket;
-        if (!idle() || await pages.busy(false,requester) !== false) return await wait();
+        const activeReason=()=>{
+          const work=busy();
+          if(work!==false)return typeof work==='string' && work ? work : '小幫手正在處理工作，請稍後再試。';
+          if(!Number.isSafeInteger(ticket) || serial()!==ticket)return '更新期間有新的工作要求，請等本次操作完成再試。';
+          return '';
+        };
+        const pageReason=async prepare=>(await pages.busy(prepare,requester))===false?'':(
+          pages.reason?.() || 'Chrome 未能確認工作分頁的狀態，請稍後再試。');
+        let reason=activeReason() || await pageReason(false);
+        if(reason)return await wait(reason);
         await verified();
-        if (!idle()) return await wait();
+        reason=activeReason();
+        if(reason)return await wait(reason);
         await save('reloading', target, requester ? Date.now() + RETURN_TTL : 0);
         try {
-          if (!idle() || await pages.busy(true,requester) !== false || !idle()) {
+          reason=activeReason() || await pageReason(true) || activeReason();
+          if(reason){
             await reconnect();
-            return await wait();
+            return await wait(reason);
           }
           // 最後的同步檢查和重載之間不再等待任何 API。
           reloading = true;

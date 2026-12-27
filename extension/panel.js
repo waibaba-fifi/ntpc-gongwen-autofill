@@ -318,9 +318,15 @@
     const busy=()=>!!(!pageActive || opening || filling || pending || dismiss ||
       document.querySelector('#C11_RightList_FullForm,#TB_pt_name,[name=TB_pt_detail],#gw-ntpc-notice-review,'+
         'input[type=file],input[type=checkbox]:checked,textarea,[contenteditable=true],dialog[open],[role=dialog]:not([hidden],[aria-hidden=true]),[aria-busy=true]'));
+    const updateReason=()=>{
+      if(opening || filling || pending)return '校網正在開啟公告模組或帶入公文，請等試填完成。';
+      if(dismiss || document.getElementById('gw-ntpc-notice-review'))return '校網有尚未結束的試填稿，請先保留內容並結束試填。';
+      return '';
+    };
+    globalThis.GW_NTPC_UPDATE_REASON=updateReason;
     globalThis.GW_NTPC_UPDATE_BUSY=busy;
-    globalThis.GW_NTPC_UPDATE_CLEANUP=()=>{
-      if(busy())return false;
+    globalThis.GW_NTPC_UPDATE_CLEANUP=(manual=false)=>{
+      if(manual?updateReason():busy())return false;
       pageActive=false;
       window.removeEventListener('pagehide',leave);
       window.removeEventListener('pageshow',enter);

@@ -397,7 +397,7 @@
       if (session) close();
       else open();
     });
-    return {close, destroy, busy:()=>!!session};
+    return {close, destroy, busy:(manual=false)=>manual ? !!(session?.busy || session?.job || session?.selected.length) : !!session};
   }
 
   root.GW_NTPC_MENU = Object.freeze({ mount });

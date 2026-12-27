@@ -297,7 +297,10 @@ test('直接開啟僅預覽。編輯多行純文字，明確操作才填入，�
   assert.match($('.deadlines').textContent,/日前報名/);
   assert.match($('.rec-note').textContent,/教師研習/);
   assert.match($('textarea').value,/擬轉知/);
+  assert.equal(w.GW_NTPC_EDITOR_UPDATE_REASON(),'');
   edit('擬辦草稿{活動}');
+  assert.match(w.GW_NTPC_EDITOR_UPDATE_REASON(),/原函有編輯紀錄/);
+  assert.doesNotMatch(w.GW_NTPC_EDITOR_UPDATE_REASON(),/擬辦草稿/);
   assert.equal($('.fill').disabled,true);
   edit('擬辦草稿 <b>文字</b>\n下一行');
   assert.equal($('.fill').disabled,false,$('.status').textContent);

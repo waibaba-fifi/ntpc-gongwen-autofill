@@ -412,6 +412,7 @@
         if(!person || picker.selectedOptions[0]?.disabled)return;
         recipients.push(person);showPeople();
       });
+      s.hasChoice=()=>recipients.length>0;
       function update(message = '') {
         const text = draft.value;
         const missing = incomplete.test(text);
@@ -609,7 +610,7 @@
       if (!loaded) status.textContent = '無法讀取個人範本，仍可使用快速意見或自行撰寫。';
       place();
     }
-    return {close,destroy,busy:()=>!!sending || !!session || changes.size>0};
+    return {close,destroy,busy:(manual=false)=>!!sending || !!session?.locked || changes.size>0 || !!session && (!manual || session.hasChoice?.())};
   }
   root.GW_NTPC_REVIEW = Object.freeze({mount,startFill,startFiles});
 })(globalThis);
