@@ -164,7 +164,7 @@ function fixture(t,mode){
     w.getComputedStyle=(e,pseudo)=>pseudo?{content:e.dataset.before?JSON.stringify(e.dataset.before):'none'}:style(e);
     w.chrome={runtime:{id,getManifest:()=>manifest,onMessage:event(),sendMessage:m=>{
       if(m.type==='GWA_CONTROL' && m.action==='start' && m.items.some(x=>'notified' in x || 'notify' in x))errors.push('判存夾帶通知狀態');
-      if(!['GWA_CONTROL','GWA_PEEK','GWA_RESTORE'].includes(m.type))return Promise.resolve({ok:false});
+      if(!['GWA_CONTROL','GWA_PEEK','GWA_RESTORE','GWA_RECEIPT'].includes(m.type))return Promise.resolve({ok:false});
       if(m.type==='GWA_PEEK' && (mode.startsWith('empty') || ['batch','single','onlySelect','mail','wrong','alertOnly','partial','all','receiptRedraw','mixed','postback'].includes(mode)))
         return Promise.resolve({ok:true,note:'如擬',docNo:m.docNo,subject:m.subject});
       return api.runtime.onMessage.call(structuredClone(m),origin);
@@ -234,6 +234,11 @@ function fixture(t,mode){
         });
         proof.querySelector('button').onclick=()=>errors.push('按下驗證按鈕');
         finishCheck=()=>{
+          if(mode==='emptyVerifyBatchRefresh'){
+            tabs.delete(opener);api.tabs.onRemoved.fire(opener);
+            doc.defaultView.dispatchEvent(new doc.defaultView.Event('pagehide'));updates++;build();
+            return;
+          }
           if(mode==='emptyVerifyClosed'||mode==='emptyVerifyBatchClosed'){
             tabs.delete(opener);api.tabs.onRemoved.fire(opener);return;
           }
@@ -415,6 +420,13 @@ function fixture(t,mode){
           return;
         }
         d.body.insertAdjacentHTML('beforeend','<div class=k-window>確認訊息核判存查作業成功<button type=button>關閉</button></div>');
+        if(mode==='emptyVerifyBatchFast' && no.endsWith('1')){
+          queueMicrotask(()=>{
+            tabs.delete(editorId);api.tabs.onRemoved.fire(editorId);
+            doc.defaultView.dispatchEvent(new doc.defaultView.Event('pagehide'));updates++;build();
+          });
+          return;
+        }
         d.querySelector('button').onclick=()=>{
           actions.push('關'+no);d.querySelector('.k-window').remove();
           if(mode==='receiptRedraw'||verifyBatch){
@@ -738,6 +750,29 @@ for(const mode of ['emptyVerify','emptyVerifyClosed'])test('加簽與憑證視�
   }
   assert.equal(f.calls.filter(x=>x==='confirm').length,1);
   assert.equal(f.progress.filter(x=>x?.includes('親自完成憑證驗證')).length,1);
+  assert.deepEqual(f.errors,[]);
+});
+for(const mode of ['emptyVerifyBatchFast','emptyVerifyBatchRefresh'])test(mode,async t=>{
+  const f=fixture(t,mode);
+  await f.start(true);
+  await f.until(()=>f.state?.message.includes('親自完成憑證驗證'));
+  f.finishCheck();
+  if(mode==='emptyVerifyBatchFast'){
+    f.finishCheck();
+    await f.until(()=>f.state?.current==='1159900003' && f.state.message.includes('親自完成憑證驗證'),12000);
+    f.finishCheck();f.finishCheck();
+    await f.until(()=>f.state?.status==='done');
+    assert.deepEqual([...f.state.done],['1159900001','1159900003']);
+    assert.equal(f.calls.filter(x=>x==='confirm').length,2);
+  }else{
+    await f.until(()=>f.state?.status==='paused' && f.doc.querySelector('.gw-archive-progress')?.textContent.includes('繼續'));
+    assert.deepEqual([...f.state.unknown],['1159900001']);
+    assert.deepEqual([...f.state.remaining],['1159900003']);
+    assert.equal(f.calls.filter(x=>x==='confirm').length,1);
+    f.press([...f.doc.querySelectorAll('.gw-archive-progress button')].find(b=>b.textContent==='繼續'));
+    await f.until(()=>f.state?.current==='1159900003' && f.state.message.includes('親自完成憑證驗證'));
+    assert.deepEqual(f.actions.filter(x=>x.startsWith('確定')),['確定1159900001 1109','確定1159900003 1102']);
+  }
   assert.deepEqual(f.errors,[]);
 });
 for(const mode of ['emptyVerifyBatchClosed','emptyVerifyBatchNoCard','emptyVerifyBatchNext'])

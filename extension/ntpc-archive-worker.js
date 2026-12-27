@@ -119,6 +119,18 @@
     const prior=win.GW_ARCHIVE_ACTIVE;
     // run 已限定這次的 Chrome documentId。核對同案和工作識別碼，不要求 SPEED 保留舊節點或全文。
     const linked=()=>sameNumber() && prior?.key===a.key;
+    if(phase==='watchReceipt'){
+      if(!linked() || !prior.sent || prior.watcher || notices().length)return;
+      // 原站或使用者可能在下一次輪詢前就關窗。只記錄成功，不操作憑證或按鍵。
+      prior.watcher=new MutationObserver(()=>{
+        if(!notices().length || !linked() || win.GW_ARCHIVE_ACTIVE!==prior)return;
+        prior.watcher.disconnect();
+        win.chrome.runtime.sendMessage({type:'GWA_RECEIPT',key:a.key}).catch(()=>{});
+      });
+      prior.watcher.observe(doc.body,{childList:true,subtree:true,characterData:true,
+        attributes:true,attributeFilter:['class','style','hidden','aria-hidden']});
+      return;
+    }
     if(phase==='result'){
       if(!linked() || !prior.sent)return stop('原頁已變更，請核對歷程。');
       if(!prior.awaiting){
@@ -178,7 +190,7 @@
     if(!preview){
       watch.forEach(name=>doc.addEventListener(name,changed,true));
       win.GW_ARCHIVE_ACTIVE=read;
-      read.end=()=>{clear();if(win.GW_ARCHIVE_ACTIVE===read)delete win.GW_ARCHIVE_ACTIVE;};
+      read.end=()=>{clear();read.watcher?.disconnect();if(win.GW_ARCHIVE_ACTIVE===read)delete win.GW_ARCHIVE_ACTIVE;};
       read.timer=setTimeout(read.end,180000);
       return {subject:a.subject,method:'存查'};
     }
@@ -835,6 +847,13 @@
         }else if(!stoppedAt || last?.status!=='stopped' || Date.now()<stoppedAt || Date.now()-stoppedAt>=180000)return;
         return view(last,match.docNo);
       };
+      scope.receipt=(msg,sender)=>{
+        const c=caseData;
+        if(!scope.alive || !c?.confirming || sender.frameId!==0 || !isEditor(sender.url) ||
+           sender.tab.id!==c.editor.tabId || sender.documentId!==c.editor.doc || msg.key!==c.a.key)return false;
+        c.received=true;
+        return true;
+      };
       scope.removed=tabId=>{
         if(!caseData || !(caseData.editor ? caseData.editor.tabId===tabId : watched?.editors?.has(tabId)))return;
         caseData.editorGone=true;
@@ -1028,6 +1047,8 @@
           c.a.notice=!!c.releaseNotice;
           // 以歸檔註記的文號、分類、案次、年限與時效為準，不回查原函或清單。
           const unsent=message=>({stop:message+' 小幫手尚未按歸檔註記的「確定」。',unsubmitted:true});
+          await run(c.editor,speed,'watchReceipt',ctx);
+          c.confirming=true;
           const result=await run(c.form,form,'confirm',ctx);
           if(result?.stop)return unsent(result.stop);
           // ASP.NET 點確定後可能立即關掉文件。此時只等回條，絕不重新按鍵。
@@ -1050,7 +1071,20 @@
           try{
             // 送件只發生在 confirm。回條等待自確定後起算，不沿用排隊或開窗時間。
             const r=await until(async()=>{
-              if(c.editorGone)return stop('原函在收到判存成功訊息前已關閉，請查核最新待歸清單及歷程。');
+              if(c.editorGone){
+                // 分頁消失和已送出的回條可能以相反順序抵達。
+                if(!c.received)await pause(350);
+                if(!c.received && engine.state().remaining.length){
+                  // 清單重整後將暫停與繼續按鈕接回原工作，不重送結果待查的本案。
+                  await until(async()=>{
+                    const bound=await endpoint('GWA_BIND',{previous:scope.version,reuse:true});
+                    if(bound?.ok && bound.version){scope.version=bound.version;return true;}
+                    return c.received;
+                  },ctx,4000);
+                }
+                return c.received?{afterConfirm:true,message:'核判存查作業成功'}:
+                  stop('原函在收到判存成功訊息前已關閉，請查核最新待歸清單及歷程。');
+              }
               const reply=await run(c.editor,speed,'result',ctx);
               if(!ctx.valid() || reply?.stop || reply?.afterConfirm)return reply;
               const stage=reply?.pending||'waiting';
@@ -1066,7 +1100,7 @@
               }
             },ctx,180000);
             if(!r?.afterConfirm)return r||stop('等待原站回應已滿三分鐘，尚未核對到核判存查作業成功。');
-            await run(c.editor,speed,'close',ctx);
+            if(!c.editorGone)await run(c.editor,speed,'close',ctx);
             return {...base,...r};
           }finally{await c.releaseNotice?.();}
         }
@@ -1157,6 +1191,7 @@
     };
     handle.peek=async(m,s)=>m.consult===true?peek(m,s):withForm(s,m,await peek(m,s));
     handle.restore=restore;
+    handle.receipt=(msg,sender)=>current?.receipt(msg,sender);
     handle.busy=()=>!!current?.busy() || !!peeking;
     return handle;
   }

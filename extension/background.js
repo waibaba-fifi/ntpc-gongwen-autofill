@@ -1052,6 +1052,10 @@ async function historyExport(msg,sender){
 
 let portalBroker,archiveWorker;
 function receiveMessage(msg, sender, sendResponse) {
+  if(msg?.type==='GWA_RECEIPT'){
+    sendResponse({ok:validSender(sender) && !!archiveWorker?.receipt(msg,sender)});
+    return false;
+  }
   if(msg?.type==='GWA_CONTROL' || msg?.type==='GWA_PEEK' || msg?.type==='GWA_RESTORE'){
     // 主管清單只共用原函預覽，不接收判存指令。
     const permitted=validSender(sender) && (msg.reviewRole
