@@ -87,7 +87,7 @@ function fixture(t,mode){
           },95);
         }
         if(phase==='confirm' && mode==='emptyReadConfirmMismatch')
-          r.window.document.querySelector('tr td:nth-child(2)').textContent='1159900099';
+          r.window.document.querySelector('tr td:nth-child(2)').textContent='1159900009';
         if(phase==='editor' && mode==='emptyReadInFlight' && target.tabId===2)await delay(250);
         assert.equal(world,phase==='confirm'?'MAIN':'ISOLATED');
         let result;
@@ -122,7 +122,7 @@ function fixture(t,mode){
   };
   api.windows={update:async (id,opts)=>{assert.equal(opts.focused,true);focused.push(id);}};
   const temporary={};
-  if(consult||mode==='session'||mode==='storageFailure')api.storage.session={
+  if(consult||mode==='session'||mode==='leaders'||mode==='storageFailure')api.storage.session={
     get:async k=>{if(mode==='storageFailure')throw Error('storage unavailable');return structuredClone({[k]:temporary[k]});},
     set:async v=>{if(mode==='storageFailure')throw Error('storage unavailable');Object.assign(temporary,structuredClone(v));},
     remove:async k=>{delete temporary[k];}
@@ -277,7 +277,7 @@ function fixture(t,mode){
       if(editorId===3 && ['peekIgnored','peekFailed','peekNoBody','peekLostReply','peekHang','peekRetry','peekEdit','peekSwap','peekPin','peekRedirect','peekDialog'].includes(mode)){
         actions.push('原頁未關'+no);
         if(mode==='peekEdit')d.body.insertAdjacentHTML('beforeend','<textarea id="flow-opinion-input">尚未儲存</textarea>');
-        if(mode==='peekSwap')d.querySelector('.desktop-title').textContent='公文文號：1159900099';
+        if(mode==='peekSwap')d.querySelector('.desktop-title').textContent='公文文號：1159900009';
         if(mode==='peekPin')tabs.get(editorId).tab.pinned=true;
         if(mode==='peekRedirect')tabs.get(editorId).key=randomUUID();
         if(mode==='peekDialog')d.body.insertAdjacentHTML('beforeend','<div role="dialog">尚未儲存</div>');
@@ -348,6 +348,18 @@ function fixture(t,mode){
       if(mode==='multiNotes' && i===2){
         d.querySelector('.comment-list-group').innerHTML=['已補正，准予存查','如擬，請轉知'].map(v=>
           '<li class="comment-list-item comment-type-4"><div class=commtent-list-item-body>'+v+'</div></li>').join('');
+      }
+      if(mode==='leaders'){
+        const list=d.querySelector('.comment-list-group');
+        const row=(title,body)=>'<li class="comment-list-item comment-type-'+(i===0 && title.includes('主任')?3:[2,1,4][i])+'">'+
+          '<div class=commtent-list-item-head><div class=comment-info><span class=dep>教務處</span>'+
+          '<span class=author>'+title+'-虛構代號</span></div></div><div class=commtent-list-item-body>'+body+'</div></li>';
+        if(i===2)list.innerHTML=no.endsWith('2')?row('主任','准予公假。'):row('校長','如擬');
+        if(i===0){
+          list.innerHTML=row('教學組長','承辦草稿')+(no.endsWith('3')?'':row('教務主任','請通知<a>...顯示全部</a>')+row('總務主任（代理）','請留意時限。'));
+          const link=list.querySelector('a');
+          if(link)link.onclick=()=>link.replaceWith('參加人員。');
+        }
       }
       if(['lateDecision','emptyReadLate'].includes(mode) && i===2 && no.endsWith('1')){
         const list=d.querySelector('.comment-list-group'),row=list.firstElementChild;
@@ -1058,7 +1070,7 @@ test('會畢預覽 · 只有承辦會畢列切至會辦，逐筆保留同單位�
   assert.equal(f.doc.querySelector('.batch-archive,.gw-ntpc-decision,.archive'),null);
   assert.equal(f.labels.get(no).host.parentNode,row.cells[5]);
   assert.equal(row.cells[5].textContent,'測試主題1');
-  assert.deepEqual(f.filters.map(x=>x[1]),[0,1,0]);
+  assert.deepEqual(f.filters.map(x=>x[1]),[0,1]); // 自開原函立即關閉，既有視窗才復原篩選
   assert.deepEqual(f.actions,['開'+no,'讀畢關窗'+no]);
   const hit=await f.restore([{docNo:no,subject:'測試主題1'}]);
   assert.equal(hit.rows.length,0);
@@ -1320,12 +1332,32 @@ test('預覽與正式原函的批示不同仍可直接判存，原函只開一�
   assert.deepEqual(f.actions.slice(6),['開1159900001','判1159900001','確定1159900001 0101','關1159900001']);
   assert.deepEqual(f.errors,[]);
 });
-test('多筆核判照常顯示，附條件的如擬不快選，仍可手動全選判存',async t=>{
+test('校長決行附多筆主任意見，主任決行只顯示決行，缺主任不擋批示，快選只看決行',async t=>{
+  const f=fixture(t,'leaders');
+  const expected=['教務主任　請通知參加人員。\n總務主任(代理)　請留意時限。\n校長決行　如擬','教務主任決行　准予公假。','校長決行　如擬'];
+  const displayed=()=>[1,2,3].map(i=>f.labels.get('115990000'+i)?.textContent);
+  await f.until(()=>f.actions.length===6,13000);
+  assert.deepEqual(displayed(),expected);
+  assert.doesNotMatch(JSON.stringify(f.temporary),/虛構代號|承辦草稿/);
+  f.boot();f.redraw(9);
+  await f.until(()=>[...f.labels.values()].every(r=>r.host.isConnected) && displayed().every((s,i)=>s===expected[i]),2500);
+  f.press(f.doc.querySelector('.batch-archive'));
+  assert.deepEqual([...f.menu.querySelectorAll('.gw-note-pill')].map(n=>n.textContent),expected);
+  assert.equal(f.menu.querySelectorAll('input:checked').length,2);
+  f.press(f.menu.querySelector('#gw-bm-all'));
+  assert.equal(f.menu.querySelectorAll('input:checked').length,3);
+  f.press(f.menu.querySelector('#gw-bm-only-ok'));
+  assert.equal(f.menu.querySelectorAll('input:checked').length,2);
+  assert.equal(f.actions.length,6);
+  assert.deepEqual(f.errors,[]);
+});
+test('多筆核判照常顯示，附條件的如擬不預勾也不快選，仍能手動全選判存',async t=>{
   const f=fixture(t,'multiNotes');
   await f.until(()=>f.labels.size===3 && [...f.labels.values()].every(r=>r.textContent==='主管批示　已補正，准予存查\n如擬，請轉知'),11000);
   f.press(f.doc.querySelector('.batch-archive'));
   assert.equal(f.menu.querySelector('input:checked'),null);
   assert.equal(f.menu.querySelector('#gw-bm-only-ok').disabled,true);
+  assert.equal(f.menu.querySelector('input:checked'),null);
   f.press(f.menu.querySelector('#gw-bm-all'));
   assert.equal(f.menu.querySelectorAll('input:checked').length,3);
   f.press(f.menu.querySelector('#gw-bm-go'));

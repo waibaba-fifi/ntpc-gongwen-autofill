@@ -799,7 +799,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
       const hidden=fromList==='saved-back-hide', covered=fromList==='saved-back-cover-stuck';
       const reason=hidden?/切到背景/:covered?/仍被遮住/:/文號、原函或編輯頁已變更/;
       const bar=()=>list.document.getElementById('gw-ntpc-bar').textContent;
-      await until(()=>bar().includes('小幫手本次未按送出'),5000);
+      await until(()=>bar().includes('小幫手本次未按送出'),covered?18500:5000);
       assert.match(bar(),reason);
       assert.equal(steps.filter(s=>s==='GWL_RESULT').length,1);
       assert.equal(steps.includes('GWS_START'),false);
@@ -1137,7 +1137,7 @@ for(const kind of ['partial','cover'])
 test('會畢回流 · 同文號遮罩下主旨更新，沿用原稿只陳核一次並關窗',{timeout:16000},
   t=>simulate(t,0,true,'saved-back-cover-changed',false,'同案',true));
 for(const kind of ['hide','cover-number','cover-replaced','cover-stuck'])
-  test('會畢回流 · 中止原因回清單、不自動重跑 · '+kind,{timeout:10000},
+  test('會畢回流 · 中止原因回清單、不自動重跑 · '+kind,{timeout:22000},
     t=>simulate(t,0,true,'saved-back-'+kind,false,'同案',true));
 test('會畢回流 · 已觸發送出但原函節點遭替換，標示待查，不重送或關窗',{timeout:16000},
   t=>simulate(t,0,true,'saved-back-uncertain',false,'原函節點',true));

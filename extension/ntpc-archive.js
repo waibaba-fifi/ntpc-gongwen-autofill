@@ -95,21 +95,12 @@
       '只接受已決待歸原列的完整文號與主旨。');
     // 新北的分類與案次通常只在歸檔註記出現。清單只帶使用者選定的分類，後續必須在表單核對。
     if(liveForm){
-      requireThat(!row.classification || /^[a-z0-9._-]{1,30}$/i.test(row.classification),'請核對分類號。');
+      requireThat(!row.classification || text(row.classification),'請核對分類號。');
       requireThat(item.method==='' || item.method==='存查','不是存查案件。');
       return Object.freeze({...row,method:item.method});
     }
     requireThat(fields.every(k => text(row[k])), '缺少檔號、分類、案次或保存年限，無法核對。');
     return Object.freeze(row);
-  }
-  function checkNotice(e) {
-    const notice = e.notice, mail = e.mail;
-    requireThat(notice?.required === false || (notice?.required === true && notice.completed === true &&
-      notice.verified === true && notice.docNo === e.docNo), '本案通知需求或完成結果尚未核實。');
-    requireThat(mail?.required === false || (mail?.required === true && mail.docNo === e.docNo &&
-      mail.sentVerified === true && mail.recipientsVerified === true && mail.originalsVerified === true &&
-      mail.fullHistoryVerified === true && mail.attachmentsVerified === true),
-    '須先核對寄件備份、收件人、原函、完整簽辦歷程及應附附件。');
   }
 
   function create(io) {
@@ -227,7 +218,6 @@
         requireThat(e.subject === item.subject && e.authorized === true &&
           e.method === '存查' && e.classificationVerified === true &&
           fields.every(k => e[k] === item[k]),'授權或歸檔資料與本案不符。');
-        checkNotice(e);
       }
       try {
         const first = clock();
@@ -254,8 +244,7 @@
         await step('prepare',true);
         const form = await step('form');
         editorEvidence(form);
-        requireThat(form.defaultsVerified === true && form.enabled === true && form.action === '確定' &&
-          form.notice.required === editorRead.notice.required && form.mail.required === editorRead.mail.required,
+        requireThat(form.defaultsVerified === true && form.enabled === true && form.action === '確定',
         '歸檔註記的分類、檔號、案次、保存年限或確定按鈕未通過核對。');
         await step('confirm',true);
         const alert = await step('alert');

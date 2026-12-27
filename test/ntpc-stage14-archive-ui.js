@@ -175,7 +175,7 @@ test('多頁判存 · 處理中不換頁，完成後僅提示下一批',async t=
   assert.equal(f.started.length,1);
 });
 
-test('核對窗預設全不勾選，篩選取消隱藏勾選，桃園原版以包含如擬兩字快選',async t=>{
+test('核對窗預設全不勾選，篩選取消隱藏勾選，只快選純如擬',async t=>{
   const f=fixture(t);
   f.batch().click();
   assert.equal(f.doc.querySelector('.gw-ntpc-archive-dialog'),null);
@@ -209,9 +209,9 @@ test('核對窗預設全不勾選，篩選取消隱藏勾選，桃園原版以�
   assert.deepEqual(f.started,[]);
 });
 
-for(const [note,expected] of [['如擬',true],['如擬。',true],['准如擬',true],['如擬辦理，文存查。',true],
-  ['115/12/23 13:15 如擬',true],['如擬，請轉知',false],['請修正後如擬',false],['不如擬',false],['悉',false]]){
-  test('批次判存手動快選看完整批示 · '+note,t=>{
+for(const [note,expected] of [['如擬',true],['如擬。',true],['准如擬',false],['如擬辦理，文存查。',false],
+  ['115/12/23 13:15 如擬',false],['如擬，請轉知',false],['請修正後如擬',false],['不如擬',false],['悉',false]]){
+  test('手動快選與預勾一致 · '+note,t=>{
     const f=fixture(t);
     f.entries[1].tr.cells[5].textContent=note;
     f.open();

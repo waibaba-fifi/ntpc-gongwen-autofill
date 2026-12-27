@@ -194,7 +194,7 @@
         await verified();
         reason=activeReason();
         if(reason)return await wait(reason);
-        await save('reloading', target, requester ? Date.now() + RETURN_TTL : 0);
+        await save('reloading', target, (requester || pages.reopen?.()) ? Date.now() + RETURN_TTL : 0);
         try {
           reason=activeReason() || await pageReason(true) || activeReason();
           if(reason){

@@ -87,6 +87,11 @@ function returnedFixture(t){
   assert.equal(read().text,text);
   return {...f,field,read};
 }
+test('會畢多筆承辦意見取最近日期，不取會辦文字',t=>{
+  const f=returnedFixture(t);
+  f.list.insertAdjacentHTML('beforeend',record('更新擬辦。','116/05/12　10:33'));
+  assert.equal(f.read().text,'更新擬辦。');
+});
 test('會畢讀原稿不需任何流程關卡、時間及人員格式，不重填空欄',t=>{
   const f=returnedFixture(t);
   f.list.querySelector('.commtent-list-item-head').remove();

@@ -59,7 +59,6 @@
       const entries = new Map();
       const titles = [], notes = [];
       const rows = editor.querySelectorAll(':scope > *, li');
-      if (rows.length > 3500) return fail(unknown);
       for (const el of [editor, ...rows]) {
         if (!visible(el) || el.closest('form') !== outerForm) continue;
         const css = view.getComputedStyle(el, '::before').content || '';
@@ -72,13 +71,11 @@
             [before, aria, text || '', prefix + '：' + (text || '')].some((s) => restricted.test(s.replace(/\s+/g, '')))) {
           return fail(secret, true);
         }
-        if (aria && before && plain(aria).replace(/:$/, '') !== plain(before).replace(/:$/, '')) return fail(unknown, true);
         // 只有外層列能開始新欄位，子項內的「說明」只是小標。
         const inList = el.tagName === 'LI' && el.parentElement?.parentElement !== editor;
         const literal = inList ? null : label.exec(text || '');
         const inline = literal ? literal[1].replace(/\s+/g, '') : '';
-        if (prefix && inline && prefix !== inline) return fail(unknown, true);
-        const kind = prefix || inline;
+        const kind = inline || prefix;
         const row = { el, prefix, lead:tidy(aria || before), text, kind, value: text?.slice(literal?.[0].length || 0).replace(/^[：:]\s*/, '').trim() };
         entries.set(el, row);
         if (kind === '主旨' || kind === '開會事由') titles.push(row);
@@ -94,7 +91,7 @@
         return !!value && !/驗證碼:|doc2-attach\.ntpc\.gov\.tw/i.test(value) &&
           !workflowField.test(value) && !otherField.test(value);
       };
-      if (!validText(subject) || subject.length > 500) return fail(unknown);
+      if (!validText(subject)) return fail(unknown);
       let reason='';
       const trialLetter=(text,warning)=>{
         // 校網既有內文欄位最多 30,000 字，預覽提醒與正文分開。
@@ -184,7 +181,7 @@
       }
       if (paragraphs.some(p => !validText(p.text))) return partial('說明含其他公文欄位或附件下載驗證資料。');
       const body = paragraphs.map((p) => p.text).join('\n');
-      if (!body || body.length > 16000) return partial(body?'說明超過 16,000 字。':'說明欄是空的。');
+      if (!body) return partial('說明欄是空的。');
       const speeds=[...entries.values()].filter(r=>r.kind==='速別'&&r.el.parentElement===editor);
       const speed=speeds.length===1 && /^(?:最速件|速件|普通件)$/.test(speeds[0].value) ? speeds[0].value : '';
       return { ok: true, editor, subject, body, paragraphs, speed,

@@ -18,7 +18,7 @@
  };
  const fail=reason=>({ok:false,reason});
  const validSender=s=>s?.id===api.id && !s.tab?.incognito && s.frameId===0 && Number.isInteger(s.tab?.id);
- const fresh=j=>j===active && Date.now()>=j.time && Date.now()-j.time<90000;
+ const fresh=j=>j===active;
  function gmail(s){
    const url=new URL(s.url);
    return url.origin+url.pathname===base && url.searchParams.get('fs')==='1' && ['cm','1'].includes(url.searchParams.get('tf'));
@@ -26,16 +26,14 @@
  async function open(m,s,demo){
    if(active && fresh(active))return fail('busy');
    const {message,files}=m;
-   if(!message?.title?.trim() || /[\r\n]/.test(message.title) || message.title.length>500 ||
-      !message.text?.trim() || message.text.length>60000 || typeof message.to!=='string' || message.to.length>4096 ||
+   if(!message?.title?.trim() || /[\r\n]/.test(message.title) ||
+      !message.text?.trim() || typeof message.to!=='string' ||
       message.to && !message.to.split(', ').every(x=>/^[a-z0-9_.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(x)) ||
-      !Array.isArray(files) || files.length<2 || files.length>102 ||
+      !Array.isArray(files) || files.length<2 ||
       new Set(files.map(f=>f.name.toLowerCase())).size!==files.length ||
       files.some(f=>!root.CH_FOLDER.good(f.name)|| typeof f.b64!=='string' || !/^[a-z0-9+/]+={0,2}$/i.test(f.b64) || f.b64.length%4) ||
       !files[0].b64.startsWith('JVBERi0') ||
-      !files[1].b64.startsWith('JVBERi0') ||
-      !/^(?:原函(?:\(PDF\))?|(?:\d{10}|\d{6,7}(?:函|書函|開會通知單|會勘通知單))-.{1,66}（公文）(?:\(PDF\))?)\.pdf$/.test(files[0].name) ||
-      !/^簽辦歷程表(?:_決行)?\.pdf$/.test(files[1].name))return fail('files');
+      !files[1].b64.startsWith('JVBERi0'))return fail('files');
    if(demo && (message.to || !message.title.startsWith('【小幫手測試】')))return fail('demo');
    const nonce=crypto.randomUUID();
    const j=active={time:Date.now(),nonce,source:s.tab.id,doc:s.documentId,request:m.request,demo,
@@ -93,7 +91,7 @@
      const pieces=[],reader=r.body.getReader();let n=0;
      for(;;){
        const part=await reader.read();if(part.done)break;
-       n+=part.value.length;if(n>24*1024*1024){await reader.cancel();return fail('size');}pieces.push(part.value);
+       n+=part.value.length;pieces.push(part.value);
      }
      const bytes=new Uint8Array(n);let p=0;
      for(const part of pieces){bytes.set(part,p);p+=part.length;}

@@ -39,13 +39,13 @@
 
   function publicLink(href) {
     try {
-      if (!/^https:\/\//i.test(href) || /[\s\\<>]/.test(href)) return false;
+      if (!/^https?:\/\//i.test(href) || /[\s\\<>]/.test(href)) return false;
       const url = new URL(href);
       const host = url.hostname.replace(/\.$/, '');
-      if (!host.includes('.') || url.username || url.password || url.port ||
+      if (!host.includes('.') || url.username || url.password ||
           /^\[|^[\d.]+$|(?:^|\.)(?:localhost|local|internal|lan|intranet|govcloud\.ntpc\.gov\.tw|doc[\d-]*\.ntpc\.gov\.tw)$/i.test(host)) return false;
       const path = decodeURIComponent(url.pathname + url.search + url.hash);
-      return !/(?:\/|^)(?:platform|ntpc_sod20|speed30|superdesk|login|signin|logout|admin|sso|oauth2?|auth)(?:[\/.?#]|$)|(?:session|token|auth|password|secret|pin|key|ticket|sso|code|signature|sid)=[^&\s]/i.test(path);
+      return !/(?:\/|^)(?:ntpc_sod20|speed30|superdesk)(?:[\/.?#]|$)|(?:session|token|password|secret|pin|ticket|signature)=[^&\s]/i.test(path);
     } catch { return false; }
   }
   const fail = message => ({ ok: false, message });
@@ -54,16 +54,16 @@
         Object.keys(data).length !== 4 || !Object.hasOwn(available, data.code) ||
         !['text', 'html'].includes(data.mode)) return fail('請指定一個公告分類和內容格式。');
     const { title, body, mode } = data;
-    if (!title.trim() || !body.trim() || title.length > 200 || body.length > 30000 ||
+    if (!title.trim() || !body.trim() ||
         /[\x00-\x1f<>]/.test(title) || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(body))
-      return fail('請填寫公開標題和內文，標題最多 200 字、內文最多 30,000 字。');
+      return fail('請填寫公開標題和內文。');
     const raw = (title + '\n' + body).normalize('NFKC');
     if(/doc2-attach\.ntpc\.gov\.tw|驗證碼:/i.test(raw.replace(/\s/g,'')))return fail('公告不可包含附件下載區的驗證資料。');
-    if (/(?:^|[、，。:,\n])(?:本案|本文|本件)?(?:機密|密件|限閱|限制閱覽)(?=$|[，。、,;\n])|不得公開|內部使用|簽核歷程|個人意見[：:]|擬辦[：:]/.test(raw))
+    if (/(?:^|[、，。:,\n])(?:本案|本文|本件)?(?:機密|密件|限閱|限制閱覽)(?=$|[，。、,;\n])|個人意見[：:]|擬辦[：:]/.test(raw))
       return fail('請核對限閱標記與內部簽核欄位。');
-    if (/(?:javascript|data|vbscript|blob|file|ftp|mailto|chrome-extension|http)\s*:|(?:^|[^:])\/\/|\\{2}|(?:doc[\d-]*|govcloud)\.ntpc\.gov\.tw|\/(?:platform|ntpc_sod20|speed30)\//i.test(raw) ||
-        /https?:\/\/|www\./i.test(title) || (mode === 'text' && /[<>]/.test(body)))
-      return fail('請只用可公開的 HTTPS 連結。標題請勿放網址，純文字模式不可含標記。');
+    if (/(?:javascript|data|vbscript|blob|file|ftp|chrome-extension)\s*:|\\{2}|(?:doc[\d-]*|govcloud)\.ntpc\.gov\.tw|\/(?:ntpc_sod20|speed30)\//i.test(raw) ||
+        (mode === 'text' && /<\/?[a-z][^>]*>/i.test(body)))
+      return fail('請使用公開的網頁連結，純文字模式不可含標記。');
     const lines = body.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
       .map(text => ({ level: parser.markerLevel(text), text }));
     const g = { subject: title, sectionOrder: ['主旨', '說明'], paragraphs: { 說明: lines }, links: [] };
@@ -71,10 +71,9 @@
     const template = document.createElement('template');
     template.innerHTML = html;
     const links = [...template.content.querySelectorAll('a')].map(a => a.getAttribute('href'));
-    const explicit = raw.match(/https:\/\/[^\s，。、；（）「」<>"]+/gi) || [];
-    if (explicit.length > links.length || !explicit.every(publicLink) || !links.every(publicLink))
+    const explicit = (raw.match(/https?:\/\/[^\s，。、；（）「」<>"]+/gi) || []).map(url=>url.replace(/[.,;]+$/,''));
+    if (!explicit.every(publicLink) || !links.every(publicLink))
       return fail('有連結無法辨識或疑似內部、登入網址。請移除後再核對。');
-    if (parser.checkA11y(html).length) return fail('請確認連結有清楚的用途說明及可讀的內文，再試一次。');
     return { ok: true, value: mode === 'html' ? html : body.replace(/\r\n?/g, '\n'), links, html };
   }
   // 只把已辨識的活動欄位交給原解析器，避免回頭從主旨或其他段落拾取行政期限。
@@ -202,8 +201,6 @@
     // 原版會把長網址的前綴視為重複。這時單獨產生連結區，以免漏掉兩個不同表單。
     if((html.match(/<a /g)||[]).length!==base.links.length+links.length)
       html=base.html+parser.buildHtml({subject:'',sectionOrder:[],paragraphs:{}},{links});
-    const problems=parser.checkA11y(html);
-    if(problems.length)return fail('請把連結文字改成能說明用途的名稱。');
     const t=document.createElement('template');t.innerHTML=html;
     const anchors=[...t.content.querySelectorAll('a')];
     const output=anchors.map(a=>a.getAttribute('href'));
@@ -212,7 +209,6 @@
     const added=anchors.slice(base.links.length);
     const parts=added.map(a=>a.textContent+'：'+a.getAttribute('href'));
     const value=data.mode==='html'?html:data.body.replace(/\r\n?/g,'\n')+(parts.length?'\n\n'+parts.join('\n'):'');
-    if(value.length>30000)return fail('包含連結後內文過長，請取消部分連結。');
     return {ok:true,value,html,links:output};
   }
 

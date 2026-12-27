@@ -34,7 +34,7 @@
     // 沿用原站目前選定的下一關。職稱、姓名、速別只用於顯示。
     const chosen=list.selectedOptions[0], heading=txt(chosen);
     if(!heading || chosen.disabled || chosen.hidden || chosen.closest('optgroup[disabled]') ||
-       /未指定|請選|退回|退件|決行|未設定|空缺/.test(heading)) return null;
+       /未指定|請選|退回|退件|未設定|空缺/.test(heading)) return null;
     const pair=heading.match(/^([^()（）]+)[(（]([^()（）]+)[)）]$/);
     const radio=form.querySelector('input[type=radio][name="ctl00$SubPlace$Speed"]:checked');
     const speed=txt(radio?.labels?.[0]) || '系統速別';
@@ -50,11 +50,11 @@
     } catch {return false;}
   }
   function snapshot(doc,step) {
-    if (step.submit) return [step.submit,step.radio,step.chosen,step.state];
+    if (step.submit) return [step.state];
     const get=id=>doc.getElementById(prefix+id);
     const serial=get('rdoFlow'), parallel=get('rdoSub'), right=get('dlReadUsr_RightListBox');
-    return [get('bbtnSendFlow'),serial,serial.checked,parallel,parallel.checked,right,
-      ...Array.from(right.options).flatMap(o=>[o,o.value,o.text])];
+    return [serial.checked,parallel.checked,
+      ...Array.from(right.options).flatMap(o=>[o.value,o.text])];
   }
   async function run(win,api,helper) {
     const doc=win.document, here=identify(win.location.href);
@@ -68,12 +68,12 @@
     try {
       const href=win.location.href, start=Date.now();
       let job;
-      for(let i=0;i<9;i++) {
-        if(stopped || !api.id || win.location.href!==href || Date.now()<start || Date.now()-start>1000) return;
+      for(let i=0;i<100;i++) {
+        if(stopped || !api.id || win.location.href!==href || Date.now()<start || Date.now()-start>10000) return;
         const sameOpener=safeOpener(win,here.docNo);
         job=await send({type:'GWS_CLAIM',sameOpener,acceptsTrial:true});
-        // Chrome 網址仍在切換時，背景入口只回 ok:false。同案來源可再查兩次，不取得操作權。
-        if(job?.ok!==false || (job.retryClaim!==true && (!sameOpener || i>=2)) || i===8) break;
+        // Chrome 網址仍在切換時，背景入口只回 ok:false。同案來源可等待分頁就緒，不取得操作權。
+        if(job?.ok!==false || (job.retryClaim!==true && (!sameOpener || i>=30)) || i===99) break;
         await new Promise(r=>win.setTimeout(r,100));
       }
       if (job?.ok!==true || job.docNo!==here.docNo || (job.plan?.method==='陳核')!==here.review ||
@@ -91,7 +91,7 @@
       };
       const abort=reason=>send({type:'GWS_ABORT',nonce,sequence,reason});
       const inspect=()=>here.review?inspectReview(doc):helper.inspect(doc,job.plan,prior);
-      let deadline=Date.now()+12000;
+      let deadline=Date.now()+30000;
       while (active()) {
         let step=inspect();
         if (!step || step.phase==='wait') {
@@ -124,8 +124,7 @@
         if (trialOnly && phase==='ready') return;
         if (here.review) {
           const now=inspectReview(doc);
-          if (!now || now.state!==step.state || now.radio!==step.radio || now.chosen!==step.chosen ||
-              now.submit!==step.submit) return abort('changed');
+          if (!now || now.state!==step.state) return abort('changed');
           now.submit.click();
           return;
         }
@@ -133,7 +132,7 @@
         if (phase==='ready') return;
         if (phase==='reuse') prior.push(...step.choices);
         if (phase==='move') prior.push(choice);
-        deadline=Date.now()+12000;
+        deadline=Date.now()+30000;
         await new Promise(r=>win.setTimeout(r,100));
       }
       if (!stopped || !doc.hidden) await abort('changed');

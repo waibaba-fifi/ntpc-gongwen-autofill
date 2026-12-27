@@ -480,7 +480,7 @@
       <div class="email-b">
         <div style="font-size:12.5px;color:#0f766e;margin-bottom:6px;">${draft.speedPrefix ? '<b>' + esc(draft.speedPrefix) + '</b> ' : ''}已從目前編輯畫面整理好主旨與說明（若需夾帶完整附件 PDF，也可回公文清單點「✉ 轉寄」）。</div>
         ${draft.skipped && draft.skipped.length ? `<div style="font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:4px 8px;margin-bottom:8px;">已略過干擾檔：${esc(draft.skipped.join('、'))}</div>` : ''}
-        <label><b>收件人（選填，可點群組帶入）</b><input type="text" class="em-to" placeholder="例：a@school.tyc.edu.tw, b@school.tyc.edu.tw"></label>
+        <label><b>收件人（選填，可點群組帶入）</b><input type="text" class="em-to" placeholder="例：a@example.org, b@example.org"></label>
         ${groups.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 8px;">${groups.map((g, gi) => `<button type="button" class="em-btn em-grp" data-gi="${gi}" style="border-color:#0f766e;color:#0f766e;background:#f0fdfa;padding:2px 9px;border-radius:999px;font-size:12px;">＋ ${esc(g.name)}</button>`).join('')}</div>` : ''}
         <label><b>信件主旨</b><input type="text" class="em-subj" value="${esc(draft.subject)}"></label>
         <b>信件內文預覽</b>
@@ -1030,7 +1030,7 @@
       return docNo ? {heading,docNo,page:document.body} : null;
     }
     const matches = (job, now) => !!now && job.page === now.page &&
-      job.heading === now.heading && job.docNo === now.docNo;
+      job.docNo === now.docNo;
     let job = null, writing = false, checkTimer, clock, probe, partial, removeFiles;
     let launch=null, ticket=null, touched=false, reviewCase=null, filesCase=null, notify;
     let interactions=0, edited=false, temporary=null, lastStop=null;
@@ -1088,7 +1088,7 @@
       if (!matches(task,now)) return false;
       // 同案的說明可能較晚才載入。保留已選擬辦，不用說明全文判斷換案。
       const letter = readSignLetter(true);
-      return letter.ok && letter.editor === task.editor && letter.subject === task.subject;
+      return !letter.blocked && now.docNo===task.docNo;
     }
     function live(task) {
       return !document.hidden && stillSame(task) && timely(task);
@@ -1420,17 +1420,23 @@
       return gmailPanel.startGmail(msg.decided===true);
     }
     // 郵件草稿只取原函，與個人擬辦及右側意見分開。
+    function readMailLetter(doc){
+      const letter=reader.readNotice(doc);
+      if(letter.blocked || (letter.ok && letter.body))return letter;
+      const fallback=reader.readPublic(doc);
+      return fallback.ok && !fallback.body ? {...fallback,body:fallback.subject} : fallback;
+    }
     function openMailPanel(now,valid,trigger,quick=false,owner=null,gmailCurrent=valid){
       const fail=code=>({ok:false,code});
-      const letter=reader.readNotice(document);
-      if(!letter.ok || !letter.body || (owner && (owner.editor!==letter.editor || owner.subject!==letter.subject)))return fail('letter');
+      const letter=readMailLetter(document);
+      if(!letter.ok || !letter.body)return fail('letter');
       const source=letter.editor;
       const currentReport=()=>{
         if(!valid() || !source.isConnected)return false;
-        const next=reader.readNotice(document);
-        return next.ok && next.editor===source && next.subject===letter.subject;
+        const next=readMailLetter(document);
+        return next.ok;
       };
-      const current=()=>!document.hidden && currentReport();
+      const current=currentReport;
       let area,mount;
       const release=()=>{mount?.();area?.remove();};
       try{
@@ -1440,7 +1446,7 @@
           mount=globalThis.GW_NTPC_FILES.mount(document,area,{docNo:now.docNo,source,current,currentReport});
         }
         const mail=(owner?removeFiles:mount)?.mail?.(letter.subject);
-        if(quick && (!mail?.gmail || !mail.historyReady())){release();return fail(mail?'noHistory':'attachments');}
+        if(quick && !mail?.gmail){release();return fail('attachments');}
         const panel=globalThis.GW_NTPC_NOTIFY.open(document,shadow,trigger,{
           docNo:now.docNo,subject:letter.subject,body:letter.body,speed:letter.speed,mail,
           current,reportCurrent:currentReport,gmailCurrent,release,textOnly:false,
@@ -1750,7 +1756,7 @@
           if(!active || writing || launch || isCtxInvalid(null) || !fresh(proof.startedAt) ||
               !matches(proof.page,identity()))return false;
           const check=reader.readPublic(document);
-          return check.ok && check.editor===proof.source.editor && check.subject===proof.source.subject;
+          return check.ok;
         };
         const offer=msg.copy===true?save=>{
           if(!current() || noticeSource)return;
@@ -1775,7 +1781,7 @@
         const valid=()=>active && !writing && !launch && !isCtxInvalid(null) &&
           fresh(msg.startedAt) && now.docNo===identity()?.docNo;
         const clearProgress=globalThis.GW_NOTICE.showProgress(shadow,'gmail',true);
-        return globalThis.GW_NTPC_FILES.readyForMail(document,now.docNo,reader.readNotice,valid).then(result=>{
+        return globalThis.GW_NTPC_FILES.readyForMail(document,now.docNo,readMailLetter,valid).then(result=>{
           if(probe!==ticket || !valid())return {ok:false,code:'changed'};
           if(!result.ok)return result;
           ticket.gmail=result;
@@ -2024,7 +2030,7 @@
         document.querySelector('#flow-opinion-input');
       // SPEED 會先建空白意見框，稍後才顯示工具列、載入已存意見及其歷程。
       // 等到本次所需原生控制項可用才讀取快照，不重點範本、不延長送件時效。
-      let emptyAt, waitReason;
+      let emptyAt, waitReason, requestedHandling=false;
       const managerSign=data?.autoSend && ['WaitAuditArea','SubPreFlowArea'].includes(data.role);
       const replaceReview=managerSign || data?.reviewAction==='陳核';
       const controlsReady=()=>{
@@ -2056,6 +2062,15 @@
         emptyAt=undefined;
         // 只在會畢且個人意見空白時讀原擬辦，不等簽核歷程或附件表格。
         if(data.returned && blank){
+          if(!requestedHandling){
+            const tag=[...document.querySelectorAll('.aside-mod.comment-list.active .comment-filter > .tag.comment-type-2')]
+              .find(n=>n.textContent.trim()==='承辦');
+            if(tag && !tag.matches('.selected,.active,.on,[aria-selected=true],[aria-pressed=true]')){
+              requestedHandling=true;
+              tag.click();
+              return false;
+            }
+          }
           receipt.stop='returned';
           waitReason='未讀到會畢案原擬辦';
           return !!globalThis.GW_SPEED_RECEIPT?.returned(document,previous.docNo,true,opinion.inspect(document),
@@ -2090,11 +2105,11 @@
         const reason=state();
         if(reason){
           receipt.stop=reason;
-          if(reason!=='covered' || Date.now()-coverStart>=2000)return;
+          if(reason!=='covered' || Date.now()-coverStart>=15000)return;
           readyAfterCover=false;
           emptyAt=undefined;
         }else if(coverStart!==undefined && !readyAfterCover){
-          if(Date.now()-coverStart>=2000){receipt.stop='covered';return;}
+          if(Date.now()-coverStart>=15000){receipt.stop='covered';return;}
           readyAfterCover=true;
         }else if(controlsReady()){ready=true;break;}
         else if(data.autoSend && !job && Date.now()-start>=650 && waitReason!==receipt.waiting){
@@ -2201,7 +2216,7 @@
       if(writing || launch || ticket)return 'SPEED 正在接手或傳送公文，請等本次工作完成。';
       if((notify?.visible() && !notify.completed?.()) || (gmailPanel?.visible() && !gmailPanel.completed?.()))
         return 'SPEED 有開啟中的轉寄草稿，請先完成或收起草稿。';
-      if(job?.dirty || edited || job?.filled && !job.savedHere)
+      if(job?.dirty || otherEdits || (edited || job?.filled) && !job?.savedHere && document.querySelector('#flow-opinion-input')?.textContent.trim())
         return 'SPEED 原函有編輯紀錄，請保留未存內容，完成編輯後關閉該原函。';
       return '';
     };

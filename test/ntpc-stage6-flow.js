@@ -127,14 +127,18 @@ test('公開欄位齊全後直接按試填，只傳預覽的四欄，重複操�
 
 test('公開預覽自動更新，未同步的文字或案件更動、內網和權杖不交接',async t=>{
   const f=await fixture(t);
-  for(const text of ['文件：https://doc2-4.ntpc.gov.tw/NTPC_SOD20/', '連結：https://example.org/login',
+  for(const text of ['文件：https://doc2-4.ntpc.gov.tw/NTPC_SOD20/',
     '資訊：https://example.org/view?token=sample','資訊：https://127.0.0.1/path',
-    '限閱','javascript:example()','連結：http://example.org/']) {
+    '限閱','javascript:example()']) {
     f.edit(text);
     assert.ok(f.button.disabled,text);
     await f.submit();
   }
   f.edit();
+  for(const text of ['連結：https://example.org/login','連結：http://example.org/','洽詢：mailto:demo@example.invalid','條件：1 < 2，3 > 2']){
+    f.edit(text);
+    assert.equal(f.button.disabled,false,text);
+  }
   f.edit('已調整公告，示範文號：1159900001，聯絡方式：demo@example.invalid');
   assert.equal(f.button.disabled,false);
   assert.match(f.$('.gw-notice .gw-draft').textContent,/已調整公告/);
@@ -449,6 +453,29 @@ test('下架早於發佈、切換身分或試填超時都不提交',async t=>{
   assert.equal(f.at('#pt_acti2').checked,true);
 });
 
+test('試填多檔時第二欄按鈕延後出現，只加欄一次並回到基本資料',async t=>{
+  const f=await fixture(t,true);
+  f.edit();await f.submit();
+  const w=f.target,block=f.at('#C11_RightList_sm_div_ptattach');
+  const basic=f.at('#C11_RightList_sm_basic'),att=f.at('#C11_RightList_sm_ptattach');
+  const field=i=>'<input type="file" name="ptaFile_'+i+'" id="C11_RightList_ptaFile_'+i+'">';
+  let added=0;
+  att.onclick=e=>{
+    e.preventDefault();basic.className='';att.className='active';block.hidden=false;
+    block.innerHTML=field(0);
+    w.setTimeout(()=>{
+      block.insertAdjacentHTML('beforeend','<a href="#" onclick="addAttachment()">上傳更多附件</a>');
+      block.querySelector('a').onclick=e=>{e.preventDefault();added++;block.insertAdjacentHTML('beforeend',field(1));};
+    },200);
+  };
+  basic.onclick=e=>{e.preventDefault();basic.className='active';att.className='';block.hidden=true;};
+  const result=await w.GW_NOTICE_FILES.prepareSlots(f.at('#C11_RightList_FullForm'),2,()=>true,true);
+  assert.equal(result.ok,true,result.message);
+  assert.equal(added,1);
+  assert.equal(basic.className,'active');
+  assert.deepEqual(f.submissions,[]);
+});
+
 test('實站加欄格式與延後載入附件區，兩個檔案先開空欄再核對，只在離線頁提交一次',async t=>{
   const f=await fixture(t,true);
   f.edit();await f.submit();
@@ -576,7 +603,7 @@ test('RPage 首頁切換公告頁籤 · '+mode,async t=>{
 });
 
 for(const mode of ['舊清單逾時','已登入後台首頁','登入過渡頁','登入後離站','已登入公告片段','登入後保留公告片段',
-  '公告清單稍後自動出現','等待時換模組','公告選單不唯一','展開時自動載入'])test('研習公告'+mode+'，只在原分頁核對成功後試填一次',async t=>{
+  '公告清單稍後自動出現','新稿欄位晚到','清單載入期間已有空白稿','等待時換模組','公告選單不唯一','展開時自動載入'])test('研習公告'+mode+'，只在原分頁核對成功後試填一次',async t=>{
   const f=await fixture(t);
   f.edit();
   const login=school.replace('home.php','index.php');
@@ -598,6 +625,10 @@ for(const mode of ['舊清單逾時','已登入後台首頁','登入過渡頁','
       }else{
         box.hidden=true;
         box.after(heading,form);
+        if(mode==='新稿欄位晚到'){
+          const btn=form.querySelector('#AddReturn'),parent=btn.parentElement;
+          btn.remove();w.setTimeout(()=>parent.append(btn),350);
+        }
       }
     });
     if(!expire){
@@ -608,6 +639,7 @@ for(const mode of ['舊清單逾時','已登入後台首頁','登入過渡頁','
         f.tabs[2].url=w.location.href;
       }
       doc.body.insertAdjacentHTML('afterbegin','<li id="mainmenu_1_mo"><a class="drop drop_mo">模組管理</a><ul id="mainmenu_1_sub_mo" hidden><li id="mainmenu_2_mobilercgptmt"><a class="nodrop drop_mobilercgptmt">公告模組</a></li></ul></li>');
+      if(mode==='清單載入期間已有空白稿')w.setTimeout(()=>right.append(heading,form),200);
       if(mode==='公告清單稍後自動出現')w.setTimeout(()=>right.append(box),200);
       if(mode==='等待時換模組')w.setTimeout(()=>{
         w.history.replaceState(null,'','#other');
@@ -625,7 +657,7 @@ for(const mode of ['舊清單逾時','已登入後台首頁','登入過渡頁','
       });
     }
   };
-  const home=['已登入後台首頁','已登入公告片段','公告清單稍後自動出現','等待時換模組','公告選單不唯一','展開時自動載入'].includes(mode);
+  const home=['新稿欄位晚到','清單載入期間已有空白稿','已登入後台首頁','已登入公告片段','公告清單稍後自動出現','等待時換模組','公告選單不唯一','展開時自動載入'].includes(mode);
   prepareList(initial,!home);
   let afterLogin=home?initial:null, step=0;
   api.get=async tab=>{
@@ -653,8 +685,8 @@ for(const mode of ['舊清單逾時','已登入後台首頁','登入過渡頁','
     assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,0);
     return;
   }
-  const enter=mode==='公告清單稍後自動出現'?[]:mode==='展開時自動載入'?['模組管理']:['模組管理','公告模組'];
-  assert.deepEqual(events,[...(home?[]:['逾時','登入']),...enter,'新增空白稿','切換完成'],f.$('.gw-notice [role=status]').textContent);
+  const enter=['清單載入期間已有空白稿','公告清單稍後自動出現'].includes(mode)?[]:mode==='展開時自動載入'?['模組管理']:['模組管理','公告模組'];
+  assert.deepEqual(events,[...(home?[]:['逾時','登入']),...enter,...(mode==='清單載入期間已有空白稿'?[]:['新增空白稿']),'切換完成'],f.$('.gw-notice [role=status]').textContent);
   assert.equal(f.messages.filter(m=>m.type==='NTPC_NEW_DRAFT' && m.enterModule===true).length,enter.length?1:0);
   assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,1);
   assert.equal(afterLogin.document.querySelector('#TB_pt_name').value,'示範公開研習');

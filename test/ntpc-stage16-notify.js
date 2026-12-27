@@ -204,7 +204,7 @@ test('不接受錯誤收件人、偽造標頭、內部資訊與過長網址',t=>
     assert.match($('feedback').textContent,/收件人/);
   }
   edit('recipient','');
-  edit('body','不得公開。活動時間：116年6月12日。');
+  edit('body','限閱。活動時間：116年6月12日。');
   press('gmail');press('calendar');
   assert.match($('feedback').textContent,/限閱/);
   edit('body','長'.repeat(2000));press('mailto');press('gmail');
@@ -248,7 +248,7 @@ test('開 Gmail 前複製長文完整內容，僅複製目前編輯內容，日�
   assert.equal(new URL(calls[1][0]).searchParams.has('body'),false);
   assert.match($('feedback').textContent,/完整內文已複製/);
   assert.deepEqual(records,['email']);
-  edit('body','不得公開。');
+  edit('body','擬辦：內部意見。');
   await press('gmail');
   assert.equal(copied.length,1);
   assert.equal(calls.length,2);

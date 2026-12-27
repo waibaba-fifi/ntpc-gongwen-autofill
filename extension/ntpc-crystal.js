@@ -24,7 +24,7 @@
   for(const type of ['pointerdown','keydown'])window.addEventListener(type,e=>{if(e.isTrusted)keep();},true);
   const fail=(message,stage)=>({ok:false,message,...(stage?{stage}:{})});
   async function exportAll(m){
-    const live=()=>Date.now()>=m.time && Date.now()-m.time<60000 && same(m.docNo);
+    const live=()=>same(m.docNo);
     const wait=async find=>{
       for(let i=0;i<40 && live();i++){const e=find();if(e)return e;await pause();}
       throw Error('control');
@@ -78,18 +78,16 @@
       form.removeEventListener('gw-crystal-post',onPost);
     }
     if(!response)return fail('Crystal 未交付標準匯出表單，請先查下載紀錄，未重試。','post');
-    const stop=setTimeout(()=>controller.abort(),25000);
     try{
       const r=await response;
-      const max=24*1024*1024;
-      if(!r.ok||r.redirected||Number(r.headers.get('Content-Length'))>max||!live())throw Error('response');
+      if(!r.ok||r.redirected||!live())throw Error('response');
       const reader=r.body.getReader(),parts=[];
       let total=0;
       for(;;){
         const {value,done}=await reader.read();
         if(done)break;
         total+=value.length;
-        if(total>max||!live()){await reader.cancel();throw Error('size');}
+        if(!live()){await reader.cancel();throw Error('size');}
         parts.push(value);
       }
       const bytes=new Uint8Array(total);
@@ -101,21 +99,17 @@
       for(let i=0;i<bytes.length;i+=24576)chunks.push(btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));
       return {ok:true,b64:chunks.join('')};
     }catch{return fail('報表未回傳完整 PDF，未重試。','response');}
-    finally{clearTimeout(stop);}
   }
   chrome.runtime.onMessage.addListener((m,s,reply)=>{
     if(!chrome.runtime.id || s.id!==chrome.runtime.id || s.tab || !Number.isSafeInteger(m?.time) ||
        Date.now()<m.time)return;
     // 僅在同一份報表文件成功交付完整 PDF 後允許收尾。重新載入或換案即失效。
     if(m.type==='NTPC_CRYSTAL_RELEASE'){
-      // Crystal 收合匯出選單後可能重新繪表。核對同一文件、同案、相同表文，避免依賴舊節點。
-      const sheet=one('.crystalstyle');
-      const ok=!!exported && !interrupted && Date.now()-m.time<180000 && exported.time===m.time &&
-        exported.docNo===m.docNo && !!sheet && same(m.docNo) && exported.text===norm(sheet.textContent);
+      // 原站匯出後會重繪報表。只處理本次新開且未被接手的同案視窗。
+      const ok=!!exported && !interrupted && exported.time===m.time && exported.docNo===m.docNo && same(m.docNo);
       exported=null;
       reply({ok});return false;
     }
-    if(Date.now()-m.time>=30000)return;
     const born=performance.timeOrigin;
     const period=!Number.isFinite(born) || born<=0 || born>Date.now()+2 ? 'unknown' :
       born<m.time-2 ? 'old' : 'current';
@@ -128,11 +122,9 @@
     if(used){reply(fail('本報表已開始過匯出，請核對本案資料夾。'));return false;}
     if(!same(m.docNo)){reply({waiting:true,reason:'number'});return false;}
     used=true;
-    const text=norm(one('.crystalstyle').textContent);
     exportAll(m).then(result=>{
       if(result.ok && !interrupted){
-        exported={time:m.time,docNo:m.docNo,text};
-        setTimeout(keep,Math.max(0,180000-(Date.now()-m.time)));
+        exported={time:m.time,docNo:m.docNo};
       }
       reply(result);
     },()=>reply(fail('歷程匯出未取得完整 PDF，未重試或另存。')));

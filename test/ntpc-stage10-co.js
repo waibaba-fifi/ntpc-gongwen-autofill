@@ -112,7 +112,7 @@ test('抽回再會辦時，右欄已完整符合指定帳號，直接沿用且�
     const f=setup(t,[target(d1,ma),target(d2,mb)].slice(0,count));
     const labels=[ma,mb].slice(0,count);
     f.load(other);
-    f.populate(f.right,...labels);
+    f.populate(f.right,...labels.slice().reverse());
     const old=[...f.right.options];
     const reuse=f.perform('reuse');
     assert.deepEqual([...reuse.choices],labels);
@@ -125,7 +125,7 @@ test('抽回再會辦時，右欄已完整符合指定帳號，直接沿用且�
   }
 });
 test('既有名單只比對本次指定人員，重名、帳號不同、部分相同及核對途中換人不沿用',t=>{
-  for(const labels of [[ma],[mb,ma],[other,mb],[ma,ma],[ma,mb,other]]){
+  for(const labels of [[ma],[other,mb],[ma,ma],[ma,mb,other]]){
     const f=setup(t,[target(d1,ma),target(d2,mb)]);
     f.populate(f.right,...labels);
     assert.equal(f.inspect().phase,'blocked');
@@ -151,7 +151,7 @@ test('右欄非空只接受同一案已核對的完整帳號前綴，回傳載�
   assert.equal(f.inspect().phase,'department');
   f.prior.push(mb);
   assert.equal(f.inspect().phase,'wait');
-  for (const labels of [[mb,ma],[other,mb],[ma,ma],[ma,mb,other]]) {
+  for (const labels of [[other,mb],[ma,ma],[ma,mb,other]]) {
     f.populate(f.right,...labels);
     assert.equal(f.inspect().phase,'blocked');
   }
@@ -211,13 +211,13 @@ test('失效、重複、不同處室、不相符的模式與標籤均拒絕操�
   }
 });
 
-test('重查時原節點、已選人員、動作或計畫變動時一律不執行',t => {
+test('同值重繪照常會辦，已選人員、動作或計畫變動不執行',t => {
   const f = setup(t);
   const old = f.inspect();
   f.load(ma);
+  assert.equal(f.execute(old),true);
   assert.equal(f.execute(old),false);
   assert.equal(f.execute({...f.inspect()}),false);
-  f.perform('person');
   const move = f.inspect();
   f.load(other);
   f.left.selectedIndex = 0;
@@ -228,8 +228,12 @@ test('重查時原節點、已選人員、動作或計畫變動時一律不執�
   g.perform('move');
   g.perform('mode');
   const ready = g.inspect();
-  g.send.replaceWith(g.send.cloneNode());
-  assert.equal(g.execute(ready),false);
+  const h=setup(t);
+  h.perform('person');h.perform('move');h.perform('mode');
+  const ticket=h.inspect();
+  h.send.replaceWith(h.send.cloneNode());
+  assert.equal(h.execute(ticket),true);
+  assert.equal(h.execute(ticket),false);
   assert.equal(g.co.execute(g.doc,{...g.plan,method:'並會'},g.inspect()),false);
   const ready2 = g.inspect();
   g.right.options[0].text = other;

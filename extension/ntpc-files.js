@@ -55,8 +55,7 @@
           const response=await send({type:'GW_PORTAL_READ',id,name});
           if(!response?.ok || !response.b64)return false;
           const bytes=Uint8Array.from(root.atob(response.b64),c=>c.charCodeAt(0));
-          if(!bytes.length || bytes.length>25165824 ||
-             saved.rows.reduce((n,r)=>n+(r.bytes?.length||0),0)+bytes.length>50331648)return false;
+          if(!bytes.length)return false;
           row.bytes=bytes;
           if(saved.rows.every(r=>r.bytes))await close();
         }
@@ -81,7 +80,7 @@
        u.searchParams.getAll('fileName').length!==1 || !name || !safeName(name))return false;
     return {name,href:u.href};
   }
-  async function readAttachment(entry,valid,limit=24*1024*1024,signal){
+  async function readAttachment(entry,valid,limit=Infinity,signal){
     if(!valid())return false;
     if(entry.remote){
       const bytes=await entry.read();
@@ -218,8 +217,7 @@
     }
     return rows;
   }
-  const same = (a,b) => !!a && a.length === b?.length && a.every((r,i) =>
-    r.code === b[i].code && r.button === b[i].button && r.anchor === b[i].anchor && r.href===b[i].href);
+  const same = (a,b) => !!a && a.length === b?.length && a.every((r,i) => r.code === b[i].code);
   // 採用簽辦核對的八欄結構，包含隱藏的 No 欄。保留代碼對應，不能按資料列順序猜配。
   function readGrid(grid,rows) {
     if (!visible(grid) || shown(grid,'.k-loading-mask').length) return null;
@@ -280,7 +278,7 @@
       return !!heading(doc,docNo) && !!editor && !restricted(editor);
     };
     const live = () => gmailSession ? bound() && mailPage() : bound() && (verifyingExport?currentReport:current)() === true && (!automatic || automatic()===true) &&
-      title && heading(doc,docNo) === title &&
+      title && !!heading(doc,docNo) &&
       source?.isConnected && only(shown(doc,'.ContentEditor')) === source;
     const say = message => { if (bound()) notice.textContent = prefix + message; };
     const stopped = '文號、原函、附件或頁面狀態已變動。請核對目前案件及下載紀錄。';
@@ -369,9 +367,10 @@
     }
     async function download(queue) {
       let requested = 0;
-      for (const item of queue) {
+      for (const queued of queue) {
         if (requested) await pause(automatic ? 550 : 150);
-        if (!unchanged() || busy(doc)) return say('本次已要求下載 ' + requested + ' 件。' + stopped);
+        const item=readRows(doc)?.find(row=>row.code===queued.code);
+        if (!item || !unchanged() || busy(doc)) return say('本次已要求下載 ' + requested + ' 件。' + stopped);
         if (state.files.has(item.code)) continue;
         state.files.add(item.code);
         requested++;
@@ -401,7 +400,7 @@
                 if(!unchanged() || busy(doc))return say(stopped);
                 const entry=transfer.entries.get(item.button);
                 if(!entry){await download([item]);continue;}
-                const valid=()=>unchanged() && attachmentLink(item,docNo)?.href===entry.href;
+                const valid=()=>unchanged() && attachmentLink(item,docNo)?.name===entry.name;
                 try{
                   if(!valid() || !await sendAttachment(entry,transfer.nonce,valid,transfer.remember))
                     return say('附件未通過同案、檔案或儲存核對。請查看來文附件。');
@@ -495,18 +494,13 @@
       let bundle=null,historyProof;
       const fresh=start=>Number.isSafeInteger(start) && Date.now()>=start && Date.now()-start<180000;
       const outside=plan.mailLinks;
-      const eligible=()=>plan.outside ? outside.length>0 && plan.expected<=rows.length+outside.length &&
-        (plan.expected<=rows.length || !/\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|zip|rar|7z|csv|rtf|png|jpe?g)\b/i.test(
-          (root.GW_SPEED_RECEIPT?.declaration?.(source)||'').replace(/https:\/\/[^\s<>"'，；、。】）》]+/gi,''))) :
-        plan.expected<=rows.length;
-      const externalKey=()=>JSON.stringify(requirements(source).mailLinks);
-      const signature=()=>JSON.stringify([docNo,subject,proofRows(),rows.map(row=>[row.code,markOf(row)]),
+      const externalKey=()=>JSON.stringify(requirements(source).mailLinks.sort());
+      const signature=()=>JSON.stringify([docNo,subject,rows.map(row=>[row.code,markOf(row)]),
         plan.outside?externalKey():null]);
       function keepForDraft(start){
-        if(!fresh(start) || !bundle || !unchanged() || !eligible() ||
-           (plan.outside && externalKey()!==JSON.stringify(outside)) ||
+        if(!fresh(start) || !bundle || !unchanged() ||
+           (plan.outside && externalKey()!==JSON.stringify([...outside].sort())) ||
            bundle.attachments.length!==rows.length+outside.length ||
-           (historyProof && historyProof.rows!==JSON.stringify(proofRows())) ||
            [bundle.original,...bundle.attachments].reduce((n,f)=>n+f.bytes.length,0)>root.GW_NTPC_EML.limit)return;
         state.cached?.clear();
         const saved={start,source,bundle,historyProof,signature:signature()};
@@ -524,7 +518,7 @@
       }
       const cached=state.cached;
       const reusable=()=>!!cached && state.cached===cached && fresh(cached.start) && cached.source===source &&
-        !restricted(source) && !busy(doc) && eligible() && unchanged() &&
+        !restricted(source) && !busy(doc) && unchanged() &&
         cached.bundle.attachments.length===rows.length+outside.length && cached.signature===signature();
       async function reuseDraft(message,selected,guard){
         const fail={ok:false,message:'同案取檔已過期或原函有變更，未製作草稿。'};
@@ -553,7 +547,7 @@
         }
         if(fromList && plan.outside){
           const files=records.publicFiles;
-          if(!eligible() || files?.length!==outside.length || externalKey()!==JSON.stringify(outside))return;
+          if(files?.length!==outside.length || externalKey()!==JSON.stringify([...outside].sort()))return;
           let size=original.length+attachments.reduce((n,f)=>n+f.bytes.length,0);
           const used=new Set([first.actual,...attachments.map(f=>f.name)].map(n=>n.toLowerCase()));
           for(const url of outside){
@@ -568,7 +562,7 @@
                !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024))))return;
             const pdf=await root.GongwenParser.readPdf(root.pdfjsLib,bytes.slice(),{maxPages:60});
             if(!valid() || !pdf.numPages || pdf.numPages!==pdf.pages.length ||
-               externalKey()!==JSON.stringify(outside))return;
+               externalKey()!==JSON.stringify([...outside].sort()))return;
             used.add(file.name.toLowerCase());
             attachments.push({name:file.name,bytes});
           }
@@ -580,8 +574,8 @@
         if(!bundle || !historyProof)return fail('未能取得並核對本次原函、歷程或附件原檔，沒有建立缺件草稿。');
         const {original,attachments,forwarded:prior}=bundle,proof=historyProof;
         bundle=historyProof=null;
-        const valid=()=>guard() && currentReport() && bound() && heading(doc,docNo)===title &&
-          !busy(doc) && same(rows,readRows(doc)) && proof.rows===JSON.stringify(proofRows()) &&
+        const valid=()=>guard() && currentReport() && bound() && !!heading(doc,docNo) &&
+          !busy(doc) && same(rows,readRows(doc)) &&
           (!prior || (prior===forwarded && fresh(prior.start) && prior.signature===signature() && !restricted(source)));
         if(!valid())return fail('公文、意見或收件人已變動，未建立草稿。');
         const files=[original,proof.file,...attachments];
@@ -618,7 +612,7 @@
         if(pdf&&state.pdf || picked.some(i=>state.files.has(rows[i].code)))return;
         const nonce=crypto.randomUUID(),send=(type,fields={})=>root.chrome.runtime.sendMessage({type,nonce,...fields});
         const valid=()=>guard() && unchanged() && !busy(doc) &&
-          (gmailSession || picked.every(i=>attachmentLink(rows[i],docNo)?.href===links[i].href));
+          (gmailSession || picked.every(i=>attachmentLink(rows[i],docNo)?.name===links[i].name));
         let result;
         await perform(async()=>{
           const prefs=await namingPlan;
@@ -655,164 +649,21 @@
         },guard);
         return result;
       };
-      // 只開同案的原生歷程報表。不同受文頁可能有相同文號，不能將開窗視為已取得完整歷程。
-      // 只認本次開報表後取得的檔案。原頁可見意見必須逐列對上，空意見亦保留。
-      const commentPanel=()=>only(shown(doc,'.aside-mod.comment-list.active').filter(p=>
-        p.querySelector(':scope > .aside-mod-content > ul.comment-list-group')));
-      function proofRows(){
-        const panel=commentPanel();
-        const list=panel && only(shown(panel,':scope > .aside-mod-content > ul.comment-list-group'));
-        if(!list)return null;
-        const comments=[];
-        for(const li of all(list,':scope > li.comment-list-item')){
-          const author=only(shown(li,'.commtent-list-item-head .comment-info > .author'));
-          const date=only(shown(li,'.commtent-list-item-head .comment-info > .date'));
-          const body=only(shown(li,':scope > .commtent-list-item-body'));
-          if(!author || !date || !body || !value(author) || !value(date) ||
-              li.querySelector('input,textarea,select,[contenteditable=true]'))return null;
-          comments.push({author:value(author),date:value(date),body:value(body)});
-        }
-        // SPEED 的意見區省略無留言關卡。簽核流程另列簽收與送出時間，整批納入前後比對。
-        const panels=all(doc,'.aside-mod.flow-list').filter(p=>p.querySelector('ul.flow-list-group'));
-        if(!panels.length)return comments.length?{comments}:null;
-        const active=only(panels.filter(p=>p.classList.contains('active') && visible(p)));
-        const group=active && only(shown(active,':scope > .aside-mod-content > ul.flow-list-group'));
-        if(!group || !group.children.length)return null;
-        const flow=[];
-        for(const li of group.children){
-          if(!li.matches('li.comment-list-item') || !visible(li))return null;
-          const info=only(shown(li,':scope > .commtent-list-item-head .comment-info'));
-          const author=info && only(shown(info,':scope > .author'));
-          if(!author || !value(author))return null;
-          const stamps=shown(info,':scope > .date').map(n=>value(n).normalize('NFKC'));
-          const received=only(stamps.filter(s=>/^簽收時間\s*:/.test(s)))?.split(/簽收時間\s*:/)[1].trim();
-          const sent=only(stamps.filter(s=>/^送出時間\s*:/.test(s)))?.split(/送出時間\s*:/)[1].trim();
-          if(stamps.length!==2 || !received || sent===undefined)return null;
-          flow.push({author:value(author),received,sent});
-        }
-        return {comments,flow};
+      // 存檔、寄信與校網同步存檔共用同一份「所有頁面」報表。
+      const historyReady=()=>!!heading(doc,docNo) && !!menu(doc,'列印');
+      async function readHistory(bytes) {
+        const pdf=await root.GongwenParser.readPdf(root.pdfjsLib,bytes.slice(),{maxPages:Infinity,textOnly:true});
+        const comments=shown(doc,'.aside-mod.comment-list.active .commtent-list-item-body')
+          .filter(el=>!el.querySelector('a')).map(el=>({body:value(el)}));
+        return root.GW_NTPC_HISTORY.inspect(pdf,{docNo,comments});
       }
-      // SPEED 右側一次只掛載一類意見。「顯示全部」只展開該筆文字。
-      // 只巡覽簽核意見內的標籤，絕不搜尋或點擊工具列的「會辦」。
-      let unread='未能核對右側簽核意見，已停止取歷程。';
-      const categories=['承辦','會辦','核判'];
-      function filters(){
-        const panel=commentPanel();
-        const area=panel && only(shown(panel,':scope > .aside-mod-content > .comment-filter'));
-        if(!area)return null;
-        if(panel.closest('.ContentEditor,.flow-list,[contenteditable=true]'))return false;
-        const tags=shown(area,':scope > .tag');
-        if(tags.length!==3)return null;
-        const choices=categories.map(name=>only(tags.filter(el=>compact(el)===name)));
-        if(choices.some(el=>!el || !el.matches('div,span,button[type=button],a') ||
-           el.hasAttribute('target') || el.hasAttribute('download') ||
-           !/^(?:#|javascript:void\(0\);?)?$/i.test(el.getAttribute('href')||'') ||
-           el.querySelector('a,button,input,textarea,select,[contenteditable=true]')))return false;
-        const type=el=>only([...el.classList].filter(c=>/^comment-type-\d+$/.test(c)));
-        const types=choices.map(type);
-        const items=shown(panel,':scope > .aside-mod-content > ul.comment-list-group > li.comment-list-item');
-        const visibleTypes=new Set(items.map(type).filter(Boolean));
-        const active=choices.filter(el=>el.matches('.active,.selected,[aria-selected=true],[aria-pressed=true]'));
-        const index=active.length===1?choices.indexOf(active[0]):visibleTypes.size===1?types.indexOf([...visibleTypes][0]):-1;
-        return {choices,index,mixed:visibleTypes.size>1,
-          consistent:!visibleTypes.size || !types[index] || visibleTypes.has(types[index])};
-      }
-      async function allComments(guard){
-        const initial=proofRows(),tabs=filters();
-        if(!initial?.flow?.length || tabs===null || initial.comments.length===initial.flow.length || tabs?.mixed)return {};
-        unread='無法辨識簽核意見目前選用的篩選標籤，未讀取其他類別。';
-        if(!tabs || tabs.index<0 || !tabs.consistent || !guard() || !unchanged() || busy(doc))return null;
-        const started=Date.now(),trail=JSON.stringify(initial.flow),home=tabs.index;
-        const samePage=()=>!doc.hidden && fresh(started) && unchanged();
-        let interrupted=false;
-        const cancel=e=>{if(e.isTrusted)interrupted=true;};
-        const valid=()=>!interrupted && samePage() && !busy(doc) && JSON.stringify(proofRows()?.flow)===trail;
-        const more=[];
-        let returning=false;
-        async function select(index){
-          unread='無法確認簽核意見切到「'+categories[index]+'」後的內容，請核對原頁。';
-          const now=filters();
-          if(!now || !valid())return null;
-          if(index===home)returning=true;
-          if(now.index!==index)now.choices[index].click();
-          let prior,stable=0;
-          for(let i=0;i<25;i++){
-            await pause(80);
-            if(interrupted || !samePage())return null;
-            const view=filters(),next=proofRows();
-            if(next && JSON.stringify(next.flow)!==trail)return null;
-            if(!next || busy(doc) || !view || view.mixed || !view.consistent || view.index!==index){
-              stable=0;prior=null;continue;
-            }
-            const stamp=JSON.stringify(next.comments);
-            stable=stamp===prior?stable+1:1;
-            prior=stamp;
-            if(stable>=(next.comments.length?3:5))return next;
-          }
-          return null;
-        }
-        const events=['pointerdown','keydown'];
-        for(const event of events)doc.addEventListener(event,cancel,true);
-        try{
-          for(const idx of [0,1,2]){
-            if(idx===home)continue;
-            const read=await select(idx);
-            if(!read)return null;
-            more.push(...read.comments);
-          }
-          const restored=await select(home);
-          unread='讀取前後的篩選、意見或簽核流程不符，請核對原頁。';
-          if(!restored || !guard() || !valid() || JSON.stringify(initial)!==JSON.stringify(restored))return null;
-          return {more,trail,home,started};
-        }catch{return null;}
-        finally{
-          try{
-            const last=filters();
-            if(!returning && last && last.index>=0 && last.index!==home && valid())last.choices[home].click();
-          }finally{for(const event of events)doc.removeEventListener(event,cancel,true);}
-        }
-      }
-      function completeRows(visible,scan){
-        if(!visible || !scan?.more)return visible;
-        if(!fresh(scan.started) || JSON.stringify(visible.flow)!==scan.trail || filters()?.index!==scan.home)return null;
-        return {...visible,comments:[...visible.comments,...scan.more]};
-      }
-      // SPEED 匯出原函、開啟歷程時，未送出關卡的顯示時間可能跟著原站時鐘重繪。
-      // 只接納同一筆尚未送出的意見校時，匯出的 PDF 仍逐筆比對最新原頁與列印時間。
-      function sameHistory(previous,started){
-        const next=proofRows();
-        if(previous===JSON.stringify(next))return true;
-        const minute=root.GW_NTPC_HISTORY?.clock,now=Date.now();
-        if(!minute || !Number.isSafeInteger(started) || now<started || now-started>=180000 ||
-           !next?.flow?.length || !previous)return false;
-        const old=JSON.parse(previous);
-        if(!old?.comments?.length || old.comments.length!==next.comments.length ||
-           JSON.stringify(old.flow)!==JSON.stringify(next.flow))return false;
-        const pending=only(next.flow.filter(f=>f.sent===''));
-        if(!pending || !pending.author || next.flow.filter(f=>f.author===pending.author).length!==1 ||
-            next.comments.filter(c=>c.author===pending.author).length!==1)return false;
-        return next.comments.every((c,i)=>{
-          const prev=old.comments[i];
-          if(prev.author!==c.author || prev.body!==c.body)return false;
-          if(prev.date===c.date)return true;
-          if(c.author!==pending.author || !c.body)return false;
-          const original=minute(prev.date),updated=minute(c.date),received=minute(pending.received);
-          return received<=original && original<=updated &&
-            updated>=Math.floor(started/60000)-1 && updated<=Math.floor(now/60000)+1;
-        });
-      }
-      let reportAt,reportScan;
-      async function checkHistory(file,guard,memoryOnly=false,final=finalized(),gmailDraft=false){
+      let reportAt;
+      async function checkHistory(file,guard,memoryOnly=false,final=finalized()){
         const fail=message=>({ok:false,message});
         const time=reportAt;
         if(!time || state.working || !guard() || !unchanged() || busy(doc))return fail('請先從本案開啟簽辦歷程表。');
-        if(!file || !/\.pdf$/i.test(file.name) || file.size<10 || file.size>24*1024*1024 ||
-            !Number.isSafeInteger(file.lastModified) || file.lastModified<time || file.lastModified>Date.now()+1000)
-          return fail('請選本次開啟報表後新匯出的 PDF，最大 24 MB。');
-        const comments=proofRows();
-        if(!comments)return fail('請展開簽核意見與簽核流程，確認沒有隱藏或篩選，再重新拖入。');
-        const valid=()=>reportAt===time && guard() && unchanged() && !busy(doc) &&
-          JSON.stringify(proofRows())===JSON.stringify(comments);
+        if(!file || !file.size)return fail('請選擇歷程 PDF。');
+        const valid=()=>reportAt===time && guard() && unchanged();
         let output;
         await perform(async()=>{
           const bytes=new Uint8Array(await file.arrayBuffer());
@@ -820,18 +671,12 @@
              !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024))) || !valid()){
             output=fail('檔案不完整或案件已變更，未另存。');return;
           }
-          const pdf=await root.GongwenParser.readPdf(root.pdfjsLib,bytes.slice(),{maxPages:30});
-          const complete=completeRows(comments,reportScan);
-          if(!complete){output=fail(unread);return;}
-          const checked=root.GW_NTPC_HISTORY.inspect(pdf,{docNo,subject,...complete,reportAt:time});
-          const warn=gmailDraft && verifyingExport && gmailBusy && checked.opinionMismatch===true;
-          if(!checked.ok && !warn){output=checked;return;}
-          // 只放行本次新取、所有頁面與關卡相符的原始 PDF。警示不進入信件資料。
-          const info=warn?{ok:true,opinionWarning:true,detail:checked.message}:checked;
+          const info=await readHistory(bytes);
+          if(!info.ok){output=fail(info.message);return;}
           if(!valid())return;
           if(memoryOnly && bundle){
             reportAt=null;
-            historyProof={file:{name:docNo+'_簽辦歷程表.pdf',bytes},rows:JSON.stringify(comments)};
+            historyProof={file:{name:docNo+'_簽辦歷程表.pdf',bytes}};
             output={...info,memoryOnly:true};
             return;
           }
@@ -848,11 +693,10 @@
             if(!(await send('NTPC_MAIL_BYTES',{name,b64:encode(bytes)}))?.ok)return;
             const status=await send('NTPC_MAIL_DONE');
             done=true;
-            if(!status?.ok || status.received!==1 || !guard() || !unchanged() ||
-                JSON.stringify(proofRows())!==JSON.stringify(comments))return;
-            const proof={file:{name,bytes},rows:JSON.stringify(comments)};
+            if(!status?.ok || status.received!==1 || !guard() || !unchanged())return;
+            const proof={file:{name,bytes}};
             if(bundle)historyProof=proof;
-            // 先存檔後補歷程時，只有相同受文頁、相同意見與本次存檔的原始檔案才能合併。
+            // 先存檔後補歷程時，只有相同受文頁與本次存檔的原始檔案才能合併。
             if(!bundle && reuseAvailable && reusable() && !cached.historyProof)cached.historyProof=proof;
             if(!bundle && forwarded?.saved && fresh(forwarded.start) && forwarded.signature===signature())
               forwarded.proof=proof;
@@ -862,41 +706,41 @@
         },guard);
         return output||fail('無法解析 PDF 或核對原頁，請檢查資料及時間。');
       }
-      async function history(guard,reportGuard,authorizeSave,returnToMail=false,memoryOnly=false,final=finalized(),{scan,gmailDraft=false}={}) {
-        if(state.working || !guard() || !unchanged() || busy(doc))return false;
+      async function history(guard,reportGuard,authorizeSave,returnToMail=false,memoryOnly=false,final=finalized()) {
+        const unavailable=(message,stage='report')=>reportGuard?{ok:false,stage,message}:false;
+        if(state.working || !guard() || !unchanged() || busy(doc))return unavailable('原函尚未就緒，未開啟歷程報表。');
         reportAt=null;
-        reportScan=scan || await allComments(guard);
-        if(!reportScan)return {ok:false,stage:'changed',message:unread};
-        const snapshot=proofRows(),initial=JSON.stringify(snapshot);
-        if(state.working || !guard() || !unchanged() || busy(doc))return false;
         let requested=false;
         await perform(async()=>{
-          const print=()=>menu(doc,'列印'),top=print();
-          if(!top)return;
-          const find=()=>pdfLink(top,'簽辦歷程表');
-          const valid=()=>guard() && unchanged() && !busy(doc) && print()===top;
-          if(!valid())return;
-          if(!find())top.click();
-          for(let i=0;i<30 && valid();i++){
-            const link=find();
-            if(link && valid() && find()===link){
-              // 等背景記下既有分頁再按列印，無法辨識新舊窗時仍可匯出，但不自動關窗。
-              if(snapshot && reportGuard){
-                try{await root.chrome.runtime.sendMessage({type:'NTPC_HISTORY_WATCH',docNo});}catch{}
-                if(!valid() || find()!==link)return;
-              }
-              reportAt=Date.now();
-              link.click();
-              requested=true;
-              return;
+          const print=()=>menu(doc,'列印');
+          const valid=()=>guard() && unchanged();
+          let opened=false;
+          for(let i=0;i<150 && valid();i++){
+            const top=print();
+            if(top && !busy(doc)){
+              const find=()=>{const current=print();return current && pdfLink(current,'簽辦歷程表');};
+              if(find()){
+                if(reportGuard){
+                  try{await root.chrome.runtime.sendMessage({type:'NTPC_HISTORY_WATCH',docNo});}catch{}
+                }
+                if(!valid())return;
+                const link=find();
+                if(link && !busy(doc)){
+                  reportAt=Date.now();
+                  link.click();
+                  requested=true;
+                  return;
+                }
+              }else if(!opened){opened=true;top.click();}
             }
-            await pause(60);
+            await pause(100);
           }
         },guard);
-        if(!requested || !snapshot || !reportGuard)return requested;
+        if(!requested)return unavailable('SPEED 的「列印 → 簽辦歷程表」未能開啟。');
+        if(!reportGuard)return true;
         const time=reportAt;
-        const valid=()=>reportGuard() && (gmailSession?mailPage():currentReport()) && sameHistory(initial,time);
-        if(!valid())return {ok:false,stage:'changed',message:'簽核意見或原函已變動，停止取得歷程。'};
+        const valid=()=>reportGuard() && (gmailSession?mailPage():currentReport());
+        if(!valid())return {ok:false,stage:'changed',message:'原函已變動，停止取得歷程。'};
         const runtime=root.chrome.runtime;
         const stillOpen=(m,s,reply)=>{
           if(m?.type!=='NTPC_MAIL_ACTIVE' || m.time!==time || Object.keys(m).length!==2 ||
@@ -909,18 +753,20 @@
         try{
           if(returnToMail)runtime.onMessage.addListener(stillOpen);
           result=await runtime.sendMessage({type:'NTPC_HISTORY_EXPORT',time,docNo,...(returnToMail?{returnToMail:true}:{})});
+        }catch{
+          return unavailable('與 SPEED 的歷程報表連線中斷，請查看這次開啟的報表。');
         }finally{
           if(returnToMail)try{runtime.onMessage.removeListener(stillOpen);}catch{}
         }
-        if(!result?.ok || typeof result.b64!=='string' || result.b64.length>33554432)
+        if(!result?.ok || typeof result.b64!=='string')
           return {ok:false,message:result?.message||'未收到歷程 PDF。',stage:result?.stage};
-        if(authorizeSave && (!valid() || !await authorizeSave()))return {ok:false,stage:'changed',message:'簽核流程、清單或原案已變更，未存歷程。'};
+        if(authorizeSave && (!valid() || !await authorizeSave()))return {ok:false,stage:'changed',message:'清單或原案已變更，未存歷程。'};
         if(!valid() || time!==reportAt || state.working)return {ok:false,message:'本案已變更，未另存。'};
         const bytes=Uint8Array.from(root.atob(result.b64),c=>c.charCodeAt(0));
         const file={name:'crvPHBM.pdf',lastModified:Date.now(),size:bytes.length,arrayBuffer:async()=>bytes.buffer};
         verifyingExport=true;
         try{
-          const checked=await checkHistory(file,valid,memoryOnly,final,gmailDraft);
+          const checked=await checkHistory(file,valid,memoryOnly,final);
           if(!checked?.ok || !result.canRelease)return checked;
           const releaseReport=async()=>{
             try{
@@ -932,7 +778,7 @@
           await releaseReport();
           return checked;
         }
-        finally{verifyingExport=false;if(!reportAt)reportScan=null;}
+        finally{verifyingExport=false;}
       }
       // 一般轉寄不需要簽核意見。讀取勾選的來文附件後直接建立本機草稿，不另外下載每份原檔。
       const reuseAvailable=reusable();
@@ -954,7 +800,7 @@
       }
       // 取檔和建立草稿可以分兩次按。保留當次真實選取的索引，不能因取消勾選而把下一件對錯位置。
       async function saveSelection(indexes,guard){
-        if(!indexes.includes(0) || plan.outside || !eligible() || !root.GW_NTPC_EML ||
+        if(!indexes.includes(0) || plan.outside || !root.GW_NTPC_EML ||
            choices.some(c=>c.disabled) || restricted(source))return save(indexes,guard);
         const start=Date.now(),key=signature();
         const picked=indexes.filter(i=>i>0);
@@ -1016,7 +862,7 @@
         // save() 已在每一步核對 unchanged()，其內部 guard 不可再呼叫自身。
         const stable=()=>fresh(stamp) && guard() && !busy(doc) && !restricted(source) &&
           selected.every(i=>i>=rows.length?reuseAvailable && reusable():
-            links[i] && attachmentLink(rows[i],docNo)?.href===links[i].href);
+            links[i] && attachmentLink(rows[i],docNo)?.name===links[i].name);
         const valid=()=>stable() && unchanged() && (!reuseAvailable || reusable());
         if(!valid())return fail;
         forwarding=true;
@@ -1059,38 +905,30 @@
           !!shown(doc,'.aside-mod.comment-list.active .comment-list-group > li.comment-type-4').length ||
           !!shown(doc,'.aside-mod.flow-list.active .flow-list-group > li.comment-type-4').length;
       }
-      async function verifiedHistory(file,current,final,scan){
-        if(!file || (file.decided===true)!==final || !Number.isSafeInteger(file.lastModified) || file.lastModified<=0 ||
-            file.lastModified>Date.now()+1000 || !file.b64 || file.b64.length>32*1024*1024)return null;
-        const proof=proofRows();
-        if(!proof?.flow?.length || !current())return null;
+      async function verifiedHistory(file,current,final){
+        if(!file?.b64 || (file.decided===true)!==final || !current())return null;
         try{
-          const bytes=Uint8Array.from(root.atob(file.b64),ch=>ch.charCodeAt(0));
-          if(String.fromCharCode(...bytes.slice(0,5))!=='%PDF-' || !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024))))return null;
-          const pdf=await root.GongwenParser.readPdf(root.pdfjsLib,bytes.slice(),{maxPages:30});
-          const complete=completeRows(proof,scan);
-          if(!complete)return null;
-          const result=root.GW_NTPC_HISTORY.inspect(pdf,{docNo,subject,...complete,reportAt:file.lastModified,reuse:!final});
-          const rows=JSON.stringify(proof);
-          return result.ok && result.flowMatched===proof.flow.length && current() && rows===JSON.stringify(proofRows())?
-            {file:{name:file.name,bytes},rows}:null;
-        }catch{return null;}
+          const bytes=Uint8Array.from(root.atob(file.b64),c=>c.charCodeAt(0));
+          const info=await readHistory(bytes);
+          if(info.ok && current())return {...info,file:{name:file.name,bytes}};
+        }catch{ /* 無法使用本機檔時由同案原站補取。 */ }
+        return null;
       }
       let gmailBusy=false;
       async function prepareCase(message,guard,reportGuard,say,decided=false,archive=null){
         let stage='busy';
         const fail=(message,code=stage)=>({ok:false,message,code});
         if(gmailBusy || state.working || !guard() || !unchanged())return fail('請等本案取檔完成。');
-        if(!eligible() || links.some(link=>!link) || new Set(names).size!==names.length)
+        if(links.some(link=>!link) || new Set(names).size!==names.length)
           return fail('附件清單、外站連結或件數待核對。尚未上傳 Gmail。','attachments');
-        if(!proofRows()?.flow?.length)return fail('尚未讀到完整簽核流程，未重複下載。','noHistory');
-        const started=Date.now(),api=root.chrome.runtime;
-        const stable=()=>fresh(started) && reportGuard() && bound() && (gmailSession ? mailPage() : source.isConnected && !restricted(source) &&
-          heading(doc,docNo)===title && same(rows,readRows(doc)) &&
-          links.every((l,i)=>attachmentLink(rows[i],docNo)?.href===l.href) && externalKey()===JSON.stringify(outside));
+
+        const api=root.chrome.runtime;
+        const stable=()=>reportGuard() && bound() && (gmailSession ? mailPage() : source.isConnected && !restricted(source) &&
+          !!heading(doc,docNo) && same(rows,readRows(doc)) &&
+          links.every((l,i)=>attachmentLink(rows[i],docNo)?.name===l.name) && externalKey()===JSON.stringify([...outside].sort()));
         const valid=()=>guard() && stable();
         const changed='目前案件或信件內容已變動，停止建立草稿。';
-        const errors={folder:'請先在寄信設定連結「公文」資料夾，再按寄信。',size:'有檔案超過單檔讀取上限 24 MiB。',
+        const errors={folder:'請先在寄信設定連結「公文」資料夾，再按寄信。',
           ambiguous:'本案有內容不同的同名檔，請先確認要保留的版本。',identity:'無法辨識本案檔名或格式。',
           login:'請確認第一個 Gmail 帳戶已登入學校信箱。',account:'第一個 Gmail 帳戶與設定不符，請核對「我的設定 → 寄信與群組」的完整信箱和登入順序。',
           busy:'寫信頁或取檔工作已在使用。',to:'Gmail 收件人與草稿不符。',files:'附件名稱、內容或總大小未通過檢查。',
@@ -1114,7 +952,7 @@
           const missing=local.files.flatMap((f,i)=>f?[]:[i]),reused=local.files.length-missing.length;
           const decode=file=>Uint8Array.from(root.atob(file.b64),c=>c.charCodeAt(0));
           const verifyMain=async file=>await root.GW_NTPC_EML.verifyOriginal(decode(file),subject);
-          if(local.files[0] && !await verifyMain(local.files[0]))return fail('現有原函與本案不符，請檢查同案資料夾。');
+          if(local.files[0] && !await verifyMain(local.files[0]))return fail('同案資料夾的原函 PDF 無法讀取。');
           if(missing.length){
             stage='download';
             say('沿用 '+reused+' 件，正在補存 '+missing.length+' 件…');
@@ -1144,7 +982,7 @@
             if(!valid())return fail(changed);
             local=await read();
             if(!local?.ok || local.files.some(f=>!f))return fail(errors[local?.reason]||'未能在所選資料夾確認補存檔案。');
-            if(!await verifyMain(local.files[0]))return fail('補存原函與主旨不符。');
+            if(!await verifyMain(local.files[0]))return fail('補存的原函 PDF 無法讀取。');
           }
           stage='attachments';
           for(const [i,file] of local.files.slice(1).entries()){
@@ -1154,20 +992,18 @@
           }
           if(!valid())return fail(changed);
           stage='history';
-          say('正在比對同案歷程、簽核意見和所有關卡…');
+          say('正在整理同案簽辦歷程…');
           bundle={original:local.files[0],attachments:local.files.slice(1)};
-          const wasFinal=finalized(),final=decided || wasFinal;
-          const scan=await allComments(valid);
-          if(!scan || !valid())return fail(unread);
-          historyProof=await verifiedHistory(local.history,valid,final,scan);
-          if(!valid() || wasFinal!==finalized())return fail(changed);
+          const final=decided || finalized();
+          historyProof=await verifiedHistory(local.history,valid,final);
+          if(!valid())return fail(changed);
           const historyReused=!!historyProof;
           // 尚在流轉的案子若簽核內容確有改變，使用最新原生報表附信，不另存每一個中間版本。
           const interim=!final && !!local.history;
-          if(!historyReused)say('正在匯出並核對最新完整歷程…');
-          const result=historyReused?{ok:true}:await history(valid,stable,archive?.authorize,!archive,interim,final,{scan,gmailDraft:!archive});
+          if(!historyReused)say('正在匯出完整簽辦歷程…');
+          const result=historyProof || await history(valid,stable,archive?.authorize,!archive,interim,final);
           const proof=historyProof;
-          const authorized=()=>stable() && wasFinal===finalized() && !!proof && proof.rows===JSON.stringify(proofRows());
+          const authorized=()=>stable() && !!proof;
           if(!result?.ok || !authorized())return fail(result?.message||'未能確認最新簽辦歷程。');
           const historyMode=historyReused?'reused':result.memoryOnly?'memory':'saved';
           if(archive){
@@ -1177,13 +1013,15 @@
               attachments:local.files.slice(1).map((file,i)=>({name:labels.attachment(allNames[i]),bytes:decode(file)}))};
             keepForDraft(archive.startedAt);
             await result.releaseReport?.();
-            return {ok:true,pdf:true,count:allNames.length,total:allNames.length,history:historyMode,reused,added:missing.length};
+            return {ok:true,pdf:true,count:allNames.length,total:allNames.length,history:historyMode,reused,added:missing.length,
+              ...(result.opinionWarning?{opinionWarning:true}:{})};
           }
           stage='gmail';
           const files=[{name:labels.original,b64:local.files[0].b64,type:'application/pdf'},
             {name:final?'簽辦歷程表_決行.pdf':labels.history,b64:encode(proof.file.bytes),type:'application/pdf'},
             ...local.files.slice(1).map((file,i)=>({name:labels.attachment(allNames[i]),b64:file.b64,
               type:/\.pdf$/i.test(file.name)?'application/pdf':'application/octet-stream'}))];
+          await nameOutgoingCopies(files);
           const request=crypto.randomUUID();
           function verify(m,s,reply){
             if(m?.type!=='CH_DRAFT_CURRENT' || m.request!==request || !api.id || s.id!==api.id || s.tab)return false;
@@ -1201,7 +1039,10 @@
               historyMode,...warning,detail:result.detail,
               message:'Gmail 草稿已附 '+r.count+' 份檔案，未寄出。'};
           }finally{api.onMessage.removeListener(verify);}
-        }catch{return fail('本案處理中斷，請檢查下載或 Gmail 狀態。未寄出。');}
+        }catch{
+          const action={folder:'讀取同案資料夾',original:'讀取原函',download:'補存缺件',attachments:'讀取附件',history:'取得歷程',gmail:'建立 Gmail 草稿'}[stage];
+          return fail(action+'時連線中斷。未寄出。');
+        }
         finally{gmailBusy=false;bundle=historyProof=null;}
       }
       const gmail=async(message,guard,reportGuard,say,decided)=>{
@@ -1227,6 +1068,7 @@
         }
         gmailSession=true;
         try{return await prepareCase(message,guard,reportGuard,say,decided);}
+        catch{return {ok:false,code:'source',message:'同案 SPEED 的取檔工作未能啟動。未建立 Gmail 草稿。'};}
         finally{gmailSession=false;}
       };
       const resumeArchive=(local,valid,authorize,startedAt,decided,prepared)=>prepareCase(null,valid,valid,()=>{},decided,{local,authorize,startedAt,prepared});
@@ -1234,10 +1076,10 @@
         const labels=root.GW_EDITION?.archiveNames?.(docNo,subject,prefs.renames);
         return labels?[labels.original,finalized()?'簽辦歷程表_決行.pdf':labels.history,...allNames.map(labels.attachment)]:null;
       });
-      return {choices,plannedNames,gmail,resumeArchive,save,saveSelection,completedSelection,history,checkHistory,saveDraft,forwardDraft,prepareApproval,historyReady:()=>!!proofRows(),historySignature:()=>JSON.stringify(proofRows()),sameHistory,collect,keepForDraft,
+      return {choices,plannedNames,gmail,resumeArchive,save,saveSelection,completedSelection,history,checkHistory,saveDraft,forwardDraft,prepareApproval,historyReady,collect,keepForDraft,
         externalNames:reuseAvailable?[]:outside.map(url=>root.GW_EDITION.publicAttachment(url).name),
         reuseDraft:reuseAvailable && cached.historyProof?reuseDraft:null,
-        reuseForwardOnly:reuseAvailable && !cached.historyProof,discardDraft(){bundle=historyProof=reportScan=null;reportAt=null;forgetForward();},
+        reuseForwardOnly:reuseAvailable && !cached.historyProof,discardDraft(){bundle=historyProof=null;reportAt=null;forgetForward();},
         missing:!reuseAvailable && (plan.outside || plan.expected>rows.length)};
     };
     dispose.report = () => ({pdf:state.pdf,count:state.files.size,total:rows?.length??-1,
@@ -1282,6 +1124,19 @@
     }
     return prefs;
   }
+  // 只改已取得的對外副本，原檔、下載計畫、同案查找及歷程不受影響。
+  async function nameOutgoingCopies(files,notice=false){
+    const parser=root.GongwenParser;
+    if(!parser?.outgoingAttachmentNames || !root.pdfjsLib)return;
+    try{
+      const names=await parser.outgoingAttachmentNames(files,{
+        lib:root.pdfjsLib,
+        decode:file=>Uint8Array.from(root.atob(file.b64),c=>c.charCodeAt(0)),
+        acceptable:notice?name=>root.GW_NOTICE_FILES.review([new root.File(['x'],name)]).ok:null
+      });
+      files.forEach((file,i)=>{file.name=names[i];});
+    }catch{ /* 標題辨識不影響原本的附檔流程。 */ }
+  }
   // 舊版發文日期檔名僅供讀取同案舊檔。新下載和 Gmail 一律用原函.pdf。
   function legacyOriginal(source,docNo,subject){
     const parser=root.GongwenParser;
@@ -1297,7 +1152,7 @@
     // 歷程逐字核對使用完整主旨，資料夾名稱交由下載端縮短。
     const subject=(root.GW_SPEED_READER?.read(doc)?.subject || first?.textContent || '').trim()
       .replace(/^(?:主旨|開會事由)[：:]\s*/,'');
-    return subject.length<=500?subject:'';
+    return subject;
   }
   function restricted(source){
     // SPEED 會用 ::before 畫出「密等」欄。檢查表頭，勿把一般活動說明當成密等。
@@ -1311,29 +1166,20 @@
     });
   }
   function requirements(source) {
-    const field=root.GW_SPEED_RECEIPT?.declaration?.(source) || '';
     const portal=root.GW_SPEED_RECEIPT?.portalInfo?.(source);
-    const names=field.match(/\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|zip|rar|7z|csv|rtf|png|jpe?g)(?=[^a-z0-9]|$)/ig)||[];
-    const count=field.match(/(?:共|計)?\s*(\d{1,2})\s*(?:件|份|個檔)/);
-    // 常見「中文資料.pdf（系統檔名.pdf）」只是同一檔案的兩個名稱。
-    const listed=field.normalize('NFKC').replace(/(\.[a-z0-9]{2,5})\s*\([^()、,;\n]+\1\)/ig,'$1')
-      .match(/[^()、,;\n\s]+\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|zip|rar|7z|csv|rtf|png|jpe?g)(?![a-z0-9])/ig);
-    const listedCount=listed?new Set(listed.map(n=>n.toLowerCase())).size:names.length;
-    let expected=Math.max(listedCount,Number(count?.[1]||0));
+    let expected=0;
     const saved=catalogue(source,portal);
     if(portal)expected=saved?saved.rows.length+portal.rows.length:portal.expected;
     const routes=new Map(),direct=new Map();
-    let outside=false,allDirect=true;
-    const publicNames=new Set();
+    let outside=false;
     const lines=[...source.querySelectorAll(':scope > div,li')].filter(el=>!el.querySelector('li') &&
       !el.closest('.RecipientLineheight,.Signature,form input,textarea,.comment-text-input') && visible(el));
     for (const el of lines) {
       const s=value(el), t=s.replace(/\s/g,'');
       if(portal && root.GW_SPEED_RECEIPT.portalLine(t)){
-        if(!portal.ready && !saved){outside=true;allDirect=false;}
+        if(!portal.ready && !saved){outside=true;}
         continue;
       }
-      if(/檢附|隨函附|如附件|詳附件/.test(t))expected=Math.max(1,expected);
       if(!/(?:附件|附檔|檔案|簡章|表件|資料|另行|網站|自行|請至|逕至|請上|下載區).{0,60}下載|下載.{0,24}(?:附件|附檔|檔案|區|網站|網址|連結|專區|簡章|表件|專頁|驗證碼)|附件.{0,18}https?:/i.test(t)) continue;
       // 系統操作指引可能寫「請自行下載並參閱『操作手冊』」。沒有檔案或連結的參閱指引不是另附檔案。
       const reference=/下載(?:並|及|後)?(?:請)?(?:參閱|參考|查閱|詳閱)[^。；]{0,55}(?:操作手冊|操作指南|操作說明)/.test(t);
@@ -1344,16 +1190,7 @@
       const actionable=/(?:附件|附檔|檔案|簡章|表件|資料|檢附|表單).{0,60}下載|下載.{0,30}(?:附件|附檔|檔案|簡章|表件|資料|表單)/.test(t) &&
         !/驗證碼|密碼|登入|報名網址|線上報名|填寫表單|勿下載|不用下載|無須下載|不需下載/.test(t);
       const candidates=[...all(el,'a[href]').filter(visible).map(a=>a.getAttribute('href')),...textUrls];
-      const declared=t.match(/(?:共|計)?(\d{1,2})(?:件|份|個檔)/);
-      const listed=new Set();
-      if(!actionable || !candidates.length || /http:\/\//i.test(s))allDirect=false;
       for (const raw of candidates) {
-        const publicItem=root.GW_EDITION?.publicAttachment?.(raw);
-        if(!publicItem || !/\.pdf$/i.test(publicItem.name))allDirect=false;
-        else {
-          listed.add(publicItem.url);
-          publicNames.add(publicItem.name.toLowerCase());
-        }
         try {
           if(!/^https:\/\//i.test(raw)||/[\s\\<>]/.test(raw))continue;
           const u=new URL(raw);
@@ -1365,18 +1202,16 @@
           if(actionable && root.GW_EDITION?.publicAttachment?.(u.href))direct.set(u.href,u.hostname);
         }catch{}
       }
-      if(declared && +declared[1]>listed.size)allDirect=false;
     }
-    // 僅當每一段外站下載指示都對應到公開直連 PDF，才可自動沿用這批原檔。
-    const mailLinks=outside && allDirect && direct.size>0 && direct.size<=10 &&
-      routes.size===direct.size && publicNames.size===direct.size?[...direct.keys()]:[];
+    // 可辨識的公開直連逐一帶入，另有網站指示不阻擋本案。
+    const mailLinks=[...direct.keys()].filter(url=>/\.pdf$/i.test(root.GW_EDITION.publicAttachment(url)?.name));
     return {expected,outside,routes,direct,mailLinks};
   }
   // 網站需驗證或另選附件時，可把剛取得的原檔拖回公文頁。本機另存，不上傳到 SPEED。
   function mountLocalDrop(doc,card,valid,no,subject){
     const info=doc.createElement('label');
     info.style.cssText='display:block;border:1px dashed #548974;padding:8px;margin:10px 0;border-radius:6px';
-    info.textContent='將另行下載的原檔拖到這裡，或選檔存入本案。每檔最多 24 MiB。';
+    info.textContent='將另行下載的原檔拖到這裡，或選檔存入本案。';
     const input=doc.createElement('input');
     input.type='file';input.multiple=true;
     input.accept='.pdf,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.odt,.ods,.odp,.png,.jpg,.jpeg,.zip';
@@ -1391,7 +1226,7 @@
       if(!current())return say('本案已切換或逾時。請回原函核對。');
       const names=files.map(f=>'外站_'+f.name.normalize('NFC'));
       if(files.length>20 || new Set(names.map(n=>n.toLowerCase())).size!==files.length ||
-         files.some((f,i)=>!f.size || f.size>24*1024*1024 || names[i].length>120 ||
+         files.some((f,i)=>!f.size || names[i].length>120 ||
            /[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(names[i]) ||
            !/\.(pdf|docx?|xlsx?|pptx?|od[tsp]|png|jpe?g|zip)$/i.test(names[i])))
         return say('請檢查檔案格式、大小或重名，一次至多 20 件。');
@@ -1466,11 +1301,6 @@
     for(let i=0;i<35 && stillHere() && !dialog() && shown(doc,'.k-loading-mask,.k-overlay').length;i++)
       await new Promise(resolve=>doc.defaultView.setTimeout(resolve,120));
   }
-  async function waitForComments(doc,tools,valid){
-    for(let i=0;i<25 && valid() && !tools.historyReady() &&
-        shown(doc,'.aside-mod.comment-list.active').length===1;i++)
-      await new Promise(resolve=>doc.defaultView.setTimeout(resolve,120));
-  }
   // 下載與擬辦分開。原函即使有複雜的說明結構，也不必先轉成公告段落。
   async function fromList(doc,docNo,current,nonce,startedAt=Date.now(),decided=false) {
     const source=only(shown(doc,'.ContentEditor'));
@@ -1479,17 +1309,17 @@
     if(restricted(source))return {ok:false,code:'restricted'};
     if(!source.querySelector('ul > li') || !value(source))return {ok:false,code:'loading'};
     // 下載區失效仍匯出原函與能取得的同案附件，清單保留缺件提示。
-    const portalAvailable=await preparePortal(source,docNo,current);
-    if(!current() || !source.isConnected || heading(doc,docNo)!==title || restricted(source))return {ok:false,code:'changed'};
+    await preparePortal(source,docNo,current);
+    if(!current() || !source.isConnected || !heading(doc,docNo) || restricted(source))return {ok:false,code:'changed'};
     let rows,plan,stable=0;
     // SPEED 先顯示原函，來文附件稍後才掛上。等候同一組按鈕穩定，空列多等一輪。
     for(let i=0;i<35;i++){
-      if(!current() || !source.isConnected || heading(doc,docNo)!==title)return {ok:false,code:'changed'};
+      if(!current() || !source.isConnected || !heading(doc,docNo))return {ok:false,code:'changed'};
       const now=readRows(doc);
       plan=requirements(source);
       stable=now && same(rows,now) ? stable+1 : 0;
       rows=now;
-      if(stable>=3 && !busy(doc) && (!portalAvailable || rows.length>=plan.expected && rows.length || (!plan.expected && i>=22))) break;
+      if(stable>=3 && !busy(doc) && (rows.length || i>=10)) break;
       await new Promise(r=>doc.defaultView.setTimeout(r,180));
     }
     if(!rows || stable<3 || busy(doc))return {ok:false,code:'unsettled'};
@@ -1500,7 +1330,7 @@
     let dispose,capture;
     const extras=[];
     try{
-      const check=()=>current() && heading(doc,docNo)===title &&
+      const check=()=>current() && !!heading(doc,docNo) &&
         source.isConnected && source===only(shown(doc,'.ContentEditor'));
       dispose=mount(doc,holder,{docNo,source,current:check});
       const before=dispose.report();
@@ -1525,13 +1355,12 @@
         const prefs=await naming(source,docNo,subject,[...listed,...outsideNames],rows);
         if(!stillHere())return {ok:false,code:'changed'};
         // 已連結目錄且能確定檔案清單時，先找同案。首次存檔及未連結目錄沿用原下載流程。
-        if(subject && entries.size===rows.length && plan.expected<=rows.length+plan.mailLinks.length &&
-            (!plan.outside || plan.mailLinks.length && plan.mailLinks.length===plan.direct.size)){
+        if(subject && entries.size===rows.length){
           const extra=plan.mailLinks.map(url=>root.GW_EDITION.publicAttachment(url).name);
           const local=await root.chrome.runtime.sendMessage({type:'CH_CASE_FILES',no:docNo,subject,names:[...targets,...extra],...prefs,...legacyOriginal(source,docNo,subject)}).catch(()=>null);
-          const valid=()=>stillHere() && same(rows,readRows(doc)) && caseSubject(doc,source)===subject &&
-            rows.every(item=>attachmentLink(item,docNo)?.href===entries.get(item.button)?.href) &&
-            JSON.stringify(requirements(source).mailLinks)===JSON.stringify(plan.mailLinks);
+          const valid=()=>stillHere() && same(rows,readRows(doc)) &&
+            rows.every(item=>attachmentLink(item,docNo)?.name===entries.get(item.button)?.name) &&
+            JSON.stringify(requirements(source).mailLinks.sort())===JSON.stringify([...plan.mailLinks].sort());
           if(!valid())return {ok:false,code:'changed'};
           if(local?.reason==='ambiguous' || local?.reason==='size')
             return {ok:false,note:local.reason==='size'?'同案檔案超過核對上限，未重複下載。':'同案有不同內容的同名檔，未重複下載。'};
@@ -1539,7 +1368,6 @@
             const authorize=async()=>valid() && (await root.chrome.runtime.sendMessage({type:'GWL_FILE_CACHED',nonce}))?.ok===true && valid();
             const tools=dispose.mail(subject);
             if(!tools || !await authorize())return {ok:false,note:'清單或原函已變動，未重複下載。'};
-            await waitForComments(doc,tools,valid);
             const result=await tools.resumeArchive(local,valid,authorize,startedAt,decided);
             return result.ok?result:{ok:false,note:result.message};
           }
@@ -1582,25 +1410,23 @@
       if(planned && report.pdf && report.count===rows.length){
         report.history='unavailable';
         try{
-          const valid=()=>stillHere() && same(rows,readRows(doc)) && caseSubject(doc,source)===subject &&
-            rows.every(item=>attachmentLink(item,docNo)?.href===transfer?.entries.get(item.button)?.href);
+          const valid=()=>stillHere() && same(rows,readRows(doc)) &&
+            rows.every(item=>attachmentLink(item,docNo)?.name===transfer?.entries.get(item.button)?.name);
           const approval=async type=>(await root.chrome.runtime.sendMessage({type,nonce}))?.ok===true;
           await waitForExport(doc,()=>check() && same(rows,readRows(doc)));
           const tools=subject && valid() && dispose.mail(subject);
-          if(tools)await waitForComments(doc,tools,valid);
           if(tools && valid() && (tools.historyReady() || capture)){
-            const before=tools.historySignature();
             report.history='receipt';
             const receipt=await root.chrome.runtime.sendMessage({type:'GWL_FILE_RECEIPT',nonce});
             if(receipt?.ok){
               report.history='changed';
               await waitForExport(doc,check);
-              if(!valid() || !tools.sameHistory(before,startedAt))throw Error('changed');
+              if(!valid())throw Error('changed');
               if(capture && receipt.originals && extras.length===rows.length){
                 try{await tools.collect(receipt.originals,capture,extras,valid,true);}catch{ /* 原函不可讀時，歷程照常匯出。 */ }
               }
               capture?.close();
-              if(!valid() || !tools.sameHistory(before,startedAt))throw Error('changed');
+              if(!valid())throw Error('changed');
               report.history='unavailable';
               if(tools.historyReady()){
                 report.history='report';
@@ -1612,10 +1438,13 @@
                 },false,false,decided||undefined);
                 if(!result?.ok && ['menu','settings','post','response','changed'].includes(result?.stage))
                   report.history=result.stage;
-                if(result?.ok && report.history==='verify')report.history='saved';
+                if(result?.ok && report.history==='verify'){
+                  report.history='saved';
+                  if(result.opinionWarning)report.opinionWarning=true;
+                }
               }
               // 一般轉寄不需要歷程。核准通知仍須另有同案且核對完成的歷程原檔。
-              if(report.history!=='changed' && valid() && tools.sameHistory(before,startedAt))
+              if(report.history!=='changed' && valid())
                 tools.keepForDraft(startedAt);
             }
           }
@@ -1638,14 +1467,14 @@
       const rows=readRows(doc);
       if(!busy(doc) && letter.ok && letter.editor?.isConnected && rows){
         const plan=requirements(letter.editor);
-        const links=rows.map(r=>attachmentLink(r,no)?.href);
+        const links=rows.map(r=>attachmentLink(r,no)?.name);
         // 只等同案的附件連結就緒。交付當下最新的公告內文，不比較歷次說明。
         const stamp=JSON.stringify(links);
-        stable=previous && previous.editor===letter.editor && previous.stamp===stamp &&
+        stable=previous && previous.stamp===stamp &&
           same(previous.rows,rows)?stable+1:0;
         previous={editor:letter.editor,stamp,rows};
         // 若原函另列外站檔案或有缺件，仍讓後續核對區如實回報。
-        if(stable>=5 && ((rows.length>=plan.expected && links.every(Boolean)) || i>=22))return letter;
+        if(stable>=1 && ((rows.length>=plan.expected && links.every(Boolean)) || i>=22))return letter;
       }else {previous=null;stable=0;}
       await new Promise(resolve=>doc.defaultView.setTimeout(resolve,180));
     }
@@ -1671,10 +1500,10 @@
       if(stable>=2 && rows.length>=plan.expected && (rows.length||i>=9))break;
       await new Promise(resolve=>doc.defaultView.setTimeout(resolve,160));
     }
-    if(!rows || stable<2 || !check() || rows.length>80)return failed;
+    if(!rows || !check())return failed;
     const entries=rows.map(item=>attachmentLink(item,no));
     const valid=()=>check() && same(rows,readRows(doc)) &&
-      entries.every((entry,i)=>entry?.href===attachmentLink(rows[i],no)?.href);
+      entries.every((entry,i)=>entry?.name===attachmentLink(rows[i],no)?.name);
     const files=[], seen=new Set(),prepared=new Map();
     const declared=root.GW_SPEED_RECEIPT?.declaration?.(source);
     const labels=declared?root.GongwenParser?.parseAttachmentMap?.(declared)||[]:[];
@@ -1682,18 +1511,16 @@
     const names=entries.map((entry,i)=>entry?.name||rows[i].code);
     const prefs=await naming(source,no,subject,[...names,...plan.mailLinks.map(url=>root.GW_EDITION.publicAttachment(url).name)],rows);
     const copies=root.GW_EDITION.archiveNames(no,subject,prefs.renames);
-    let skipped=Math.max(0,plan.expected-rows.length),remaining=24*1024*1024;
+    let skipped=Math.max(0,plan.expected-rows.length),remaining=root.GW_NOTICE_FILES.LIMIT-1;
     const controller=new AbortController();
-    const timeout=doc.defaultView.setTimeout(()=>controller.abort(),25000);
     try {
       for(const [filesIndex,entry] of entries.entries()){
         if(!valid())return failed;
         if(!entry || !remaining || controller.signal.aborted){skipped++;continue;}
         const item=only(labels.filter(row=>row.file===entry.name));
         const name=copies.attachment(entry.name);
-        // 保留原有的公開範圍檢查，改名不能把原函或歷程當成公告附件。
-        if(seen.has(name.toLowerCase()) || ![entry.name,name].every(n=>
-            root.GW_NOTICE_FILES.review([new root.File(['x'],n)]).ok)){skipped++;continue;}
+        // 只處理同案的來文附件副本，原函與歷程不進公告。
+        if(seen.has(name.toLowerCase()) || !root.GW_NOTICE_FILES.review([new root.File(['x'],name)]).ok){skipped++;continue;}
         try {
           const bytes=await readAttachment(entry,valid,remaining,controller.signal);
           if(!valid())return failed;
@@ -1706,17 +1533,18 @@
           seen.add(name.toLowerCase());
         } catch {skipped++;}
       }
+      await nameOutgoingCopies(files,true);
       if(!valid())return failed;
       if(offerCopy){
         offerCopy(()=>saveNoticeCopy(doc,no,source,subject,rows,prepared,skipped>0||plan.outside,valid,startedAt));
       }
       return {ok:true,files,skipped,outside:plan.outside};
-    } finally {doc.defaultView.clearTimeout(timeout);}
+    } finally {controller.abort();}
   }
   // 直送成功後只重用 SPEED 這次取回的位元組。校網只接收候選附件，不接收原函、歷程或存檔路徑。
   async function saveNoticeCopy(doc,docNo,source,subject,rows,prepared,partial,valid,startedAt){
     const failed={ok:false};
-    const current=()=>valid() && !restricted(source) && subject && caseSubject(doc,source)===subject;
+    const current=()=>valid() && !restricted(source) && !!subject;
     if(!current() || !menu(doc))return failed;
     const marker=doc.createElement('div');
     marker.hidden=true;
@@ -1741,7 +1569,6 @@
             const existing=local.files[i+1];
             if(existing && existing.b64!==encode(prepared.get(row.button)))return {ok:false,conflict:true};
           }
-          await waitForComments(doc,tools,current);
           const result=await tools.resumeArchive(local,current,current,startedAt,false,prepared);
           if(!result?.ok || !current())return failed;
           return {ok:true,count:result.count,history:result.history!=='memory',historyMode:result.history,
@@ -1750,21 +1577,17 @@
       }
       const indexes=[0];
       rows.forEach((r,i)=>{if(prepared.has(r.button))indexes.push(i+1);});
-      const before=tools.historySignature();
       const status=await tools.save(indexes,current,!partial,prepared);
       if(!status?.ok || status.received!==indexes.length)return failed;
       const result={ok:true,count:indexes.length-1,partial,history:false};
       try{
         await waitForExport(doc,()=>source.isConnected && !!heading(doc,docNo));
-        await waitForComments(doc,tools,current);
-        const after=tools.historySignature();
-        if(current() && tools.historyReady() && (before==='null'||tools.sameHistory(before,startedAt))){
-          const sameCase=()=>current() && tools.sameHistory(after,startedAt);
-          const report=await tools.history(sameCase,sameCase);
+        if(current() && tools.historyReady()){
+          const report=await tools.history(current,current);
           result.history=report?.ok===true;
         }
       }catch{ /* 原函及已核對的附件不重存。 */ }
-      if(!partial && current() && tools.sameHistory(before,startedAt))tools.keepForDraft(startedAt);
+      if(!partial && current())tools.keepForDraft(startedAt);
       return result;
     }finally{prepared.clear();dispose?.();marker.remove();}
   }
@@ -1789,20 +1612,17 @@
         return {ok:false,code:'attachments'};
       const rows=readRows(doc);
       let state=null;
-      if(doc.hidden || busy(doc))reason='busy';
-      else if(!letter.ok || !letter.editor?.isConnected || !letter.body?.trim())reason='letter';
+      if(busy(doc))reason='busy';
+      else if(!letter.ok || !letter.editor?.isConnected || !(letter.body?.trim() || letter.subject?.trim()))reason='letter';
       else if(!rows || rows.some(r=>!attachmentLink(r,no)))reason='attachments';
       else {
         const plan=requirements(letter.editor);
-        const flow=shown(doc,'.aside-mod.flow-list.active .flow-list-group > li').length;
-        if(!flow)reason='noHistory';
-        else if(plan.expected>rows.length+plan.mailLinks.length)reason='attachments';
-        else{
-          state={stamp:JSON.stringify([letter.subject,rows.map(r=>attachmentLink(r,no).name).sort(),flow])};
+        {
+          state={stamp:JSON.stringify(rows.map(r=>attachmentLink(r,no).name).sort())};
           stable=previous?.stamp===state.stamp?stable+1:0;
           if(rows.length || plan.mailLinks.length)empty=0;else empty++;
-          if(stable>=3 && (rows.length || plan.mailLinks.length || empty>=20)){
-            return {ok:true,current:()=>valid() && !doc.hidden && !busy(doc) && !!heading(doc,no)};
+          if(stable>=1 && (rows.length || plan.mailLinks.length || empty>=10)){
+            return {ok:true,current:()=>valid() && !busy(doc) && !!heading(doc,no)};
           }
           reason='loading';
         }
@@ -1841,7 +1661,7 @@
     for(const item of saved.rows){
       const candidate=local?.ok && local.files?.[files.length+1];
       let bytes;
-      if(candidate?.b64 && candidate.b64.length<=33554432){
+      if(candidate?.b64){
         const proof=await root.chrome.runtime.sendMessage({type:'GW_PORTAL_REUSE',no,name:item.name,
           id:saved.id,b64:candidate.b64}).catch(()=>null);
         if(proof?.ok)bytes=Uint8Array.from(root.atob(candidate.b64),c=>c.charCodeAt(0));

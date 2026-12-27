@@ -149,23 +149,9 @@ test('核判前與註記頁都要核對原始字串，案次和年限保留前�
     assert.deepEqual(f.actions,['prepare']);
   }
 });
-test('有通知或寄送要求時必須核實本案已完成、寄件備份、收件人、原函、完整歷程和相關附件',async()=>{
-  const notice={required:true,docNo:row().docNo,completed:true,verified:true};
-  const mail={required:true,docNo:row().docNo,sentVerified:true,recipientsVerified:true,
-    originalsVerified:true,fullHistoryVerified:true,attachmentsVerified:true};
-  for (const patch of [
-    {notice:undefined},{mail:undefined},{notice:{}},{mail:{}},
-    {notice:{...notice,docNo:'1159900008'}},{mail:{...mail,docNo:'1159900008'}},
-    ...['completed','verified'].map(k=>({notice:{...notice,[k]:false}})),
-    ...Object.keys(mail).filter(k=>k.endsWith('Verified')).map(k=>({mail:{...mail,[k]:false}}))
-  ]) {
-    const f=setup();
-    f.hook=e=>{if(e.phase==='editor')Object.assign(e,{notice,mail},patch);};
-    await f.run();
-    assert.deepEqual(f.actions,[]);
-  }
+test('判存不依賴通知及郵件紀錄',async()=>{
   const f=setup();
-  f.hook=e=>{if(['editor','form'].includes(e.phase))Object.assign(e,{notice,mail});};
+  f.hook=e=>{delete e.notice;delete e.mail;};
   assert.equal((await f.run()).status,'done');
 });
 test('提示類型與文字要吻合本次動作。不能把存檔成功、處理中或舊訊息當作歸檔成功',async()=>{

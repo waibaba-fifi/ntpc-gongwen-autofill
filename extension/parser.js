@@ -13,13 +13,26 @@
 
   // ---------- 1. 讀 PDF ----------
   async function readPdf(pdfjsLib, data, opts = {}) {
-    const maxPages = opts.maxPages || 30;
-    const doc = await pdfjsLib.getDocument({
+    const task = pdfjsLib.getDocument({
       data,
       disableFontFace: true,
       isEvalSupported: false,
       useSystemFonts: false,
-    }).promise;
+    });
+    const stop = () => { try { task.destroy?.().catch(() => {}); } catch {} };
+    opts.signal?.addEventListener('abort', stop, {once:true});
+    try {
+      return await readPages(await task.promise, opts);
+    } finally {
+      opts.signal?.removeEventListener('abort', stop);
+      if (!opts.signal?.aborted) {
+        try { await task.destroy?.(); } catch { /* ignore */ }
+      }
+    }
+  }
+
+  async function readPages(doc, opts) {
+    const maxPages = opts.maxPages || 30;
     const pages = [];
     const n = Math.min(doc.numPages, maxPages);
     for (let p = 1; p <= n; p++) {
@@ -37,14 +50,13 @@
         }));
       let links = [];
       try {
-        const annots = await page.getAnnotations();
+        const annots = opts.textOnly ? [] : await page.getAnnotations();
         links = annots
           .filter((a) => a.subtype === 'Link' && a.url)
           .map((a) => ({ url: a.url, rect: a.rect }));
       } catch (e) { /* 沒有連結就算了 */ }
       pages.push({ page: p, width: vp.width, height: vp.height, items, links });
     }
-    try { await doc.destroy(); } catch (e) { /* ignore */ }
     return { numPages: doc.numPages, pages };
   }
 
@@ -1093,6 +1105,43 @@
     return sanitizeFileName(best.text).slice(0, 42);
   }
 
+  // 只替 Gmail 與校網副本補上標題。本機存檔與同案查找永遠沿用 attachmentNames。
+  async function outgoingAttachmentNames(files, {lib, decode, acceptable, timeout=2000}={}) {
+    const names = files.map(file => file.name);
+    if (!lib) return names;
+    const used = new Set(['原函.pdf','原函(PDF).pdf','簽辦歷程表.pdf','簽辦歷程表_決行.pdf',...names].map(nameKey));
+    const until = Date.now() + timeout;
+    for (const [i, name] of names.entries()) {
+      if (!/^附件\d+(?:（\d+）)?\.pdf$/i.test(name)) continue;
+      const left = until - Date.now();
+      if (left <= 0) break;
+      let timer;
+      try {
+        const controller = new AbortController();
+        const timedOut = new Promise(done => {
+          timer = setTimeout(() => { done(null); controller.abort(); }, left);
+        });
+        const pdf = await Promise.race([timedOut, readPdf(lib, decode(files[i]),
+          {maxPages:2, textOnly:true, signal:controller.signal})]);
+        if (!pdf) break;
+        // 第一頁列數多時原引擎會提早停止。只有沒抓到標題才接著看第二頁。
+        let title = extractAttachmentTitle(pdf);
+        if (!title && pdf.pages.length > 1) title = extractAttachmentTitle({pages:pdf.pages.slice(1)});
+        if (!title) continue;
+        const stem = title.replace(/\.pdf$/i,'').replace(/^[. ]+|[. ]+$/g,'')
+          .replace(/\.{2,}|[\x00-\x1f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,'_');
+        const ext = name.slice(-4);
+        let candidate = stem + ext, suffix = 2;
+        while (used.has(nameKey(candidate))) candidate = stem + '（' + suffix++ + '）' + ext;
+        if (acceptable && !acceptable(candidate)) continue;
+        used.add(nameKey(candidate));
+        names[i] = candidate;
+      } catch { /* 掃描檔、加密或解析失敗，保留附件序號並繼續。 */ }
+      finally { clearTimeout(timer); }
+    }
+    return names;
+  }
+
   // ---------- 11. 純本機「一鍵轉寄 Email」內容整理（零 AI、零外部上傳） ----------
   const RE_NOISE_ATTACH = /(?:文書編輯處理操作手冊|公文(?:整合資訊)?系統.*操作手冊|電子公文.*操作手冊)/i;
   const isNoiseAttachment = (name) => RE_NOISE_ATTACH.test(String(name || ''));
@@ -1283,7 +1332,7 @@
     guessTag, guessDisableTime, renameAttachment, attachmentNames, sanitizeFileName, isMainDocName, looksLikeGongwen,
     markerLevel, cleanText, parseAttachmentMap, parseBodyAttachmentNames, isMeaninglessAttachName,
     applyFormatTag, checkAttachmentA11y, attachIndex, mainDocFileName, joinParagraphs, shortTopicName,
-    extractAttachmentTitle, isNoiseAttachment, speedPrefix, buildEmailDraft, buildCalendarUrl,
+    extractAttachmentTitle, outgoingAttachmentNames, isNoiseAttachment, speedPrefix, buildEmailDraft, buildCalendarUrl,
   };
   root.GongwenParser = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

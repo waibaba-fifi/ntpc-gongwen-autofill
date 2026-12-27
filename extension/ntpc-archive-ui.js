@@ -8,14 +8,9 @@
     classification:['分類號','分類'],caseNo:['案次','案次號'],retention:['保存年限','保管年限'],
     fileNo:['檔號'],method:['結案方式'],agency:['來文機關'],date:['決行日期']
   };
-  // 桃園版 1.9.84 的整句快選。其他批示仍可自行勾選。
-  function good(note) {
-    const t = String(note || '')
-      .replace(/\d{2,3}\/\d{1,2}\/\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?/g, '')
-      .replace(/[\s。．.，,、；;：:！!「」『』"']/g, '');
-    return /^(?:擬|擬辦|准)?如擬(?:辦理)?(?:文存|存查|文存查)?$/.test(t);
-  }
+  // 沿用桃園版 1.9.63 的「只勾如擬」。預勾仍依使用者指定只勾純如擬。
   const preset = note=>/^(?:如擬[。！!．.]?\s*)+$/u.test((note||'').trim());
+  const good=preset;
   // 每個類別只套用該類上次成功判存的選擇。其他類別保留本來的建議。
   const ed=root.GW_EDITION;
   const core=root.GW_NTPC_ARCHIVE;
@@ -189,7 +184,7 @@
       all[id]={...(prev?.subject===entry.subject?prev:{}),subject:entry.subject,...data};
       for(const [key,v] of Object.entries(all)){
         if(!fresh(v.classUntil)){delete v.cls;delete v.profile;delete v.suggested;delete v.classUntil;}
-        if(!freshNote(v.expires)){delete v.note;delete v.expires;}
+        if(!freshNote(v.expires)){delete v.note;delete v.decision;delete v.expires;}
         if(!v.expires && !v.classUntil)delete all[key];
       }
       frame[slot]=JSON.stringify(all);
@@ -314,10 +309,19 @@
         const tag=add(shadow,'span');
         tag.style.cssText='display:inline-block;border-radius:5px;padding:2px 7px;font:600 14px/1.5 "Microsoft JhengHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere';
         const n={entry,host,list:item.note,done:!!item.note};
-        n.paint=(note,info)=>{
+        n.paint=(note,info,decision=n.decision)=>{
           n.note=note;
+          n.decision=decision;
           tag.textContent=supervisor?(note||'承辦擬辦與會辦意見　'+info):
             (consult?'會辦意見'+(note?'\n':'　'):'主管批示　')+(note||info);
+          if(!consult && note && decision?.label){
+            tag.replaceChildren();
+            for(const {title,content} of decision.prior){
+              const line=add(tag,'span','',title+'　'+content+'\n');
+              line.style.cssText='color:#174675;background:#e3effc;box-decoration-break:clone';
+            }
+            add(tag,'span','',decision.label+'　'+note);
+          }
           if(supervisor && note){
             tag.replaceChildren();
             for(const line of note.split('\n')){
@@ -335,7 +339,7 @@
         notes.set(entry,n);
         const saved=savedView(entry);
         if(!item.note && freshNote(saved.expires) && saved.note){
-          n.paint(saved.note,'');
+          n.paint(saved.note,'',saved.decision);
         }else n.paint(item.note,'等候讀取');
         if(!n.done)pending.push(n);
       }
@@ -356,8 +360,8 @@
       n.done=true;
       n.deferred=r?.deferred===true;
       n.resumeDoc=r?.ok?r.resumeDoc:undefined;
-      if(r?.ok && r.note && freshNote(r.expires))saveView(n.entry,{note:r.note,expires:r.expires});
-      n.paint(r?.ok?r.note:n.note,r?.message||'請從原函核對');
+      if(r?.ok && r.note && freshNote(r.expires))saveView(n.entry,{note:r.note,decision:r.decision,expires:r.expires});
+      n.paint(r?.ok?r.note:n.note,r?.message||'請從原函核對',r?.ok?r.decision||null:n.decision);
       if(r?.reopen && !session)reopen=r.reopen;
     }
     async function restoreNotes(pending){
@@ -557,7 +561,7 @@
       const all = button(tools,'全選',()=>select('all'),'gw-bm-all');
       all.title = '勾選畫面中可歸檔的案件';
       const only = button(tools,'只勾「如擬」',()=>select('good'),'gw-bm-only-ok');
-      only.title='包含「准如擬」等單純同意的批示，略過否定句和另有指示的案件';
+      only.title='僅勾選純「如擬」，與自動預勾相同';
       const none = button(tools,'取消全選',()=>select('none'),'gw-bm-none');
       tools.hidden = !!single;
       const list = add(body,'div','','','gw-bm-list');
@@ -762,7 +766,9 @@
           const n=notes.get(v.record.entry);
           if(!n)continue;
           if(!selectionEdited && !single)v.box.checked=!v.record.reason && preset(n.note);
-          v.tag.textContent=n.note || n.info;
+          v.tag.textContent=n.decision && n.note?
+            [...n.decision.prior.map(r=>r.title+'　'+r.content),n.decision.label+'　'+n.note].join('\n'):n.note || n.info;
+          if(n.decision)v.tag.style.whiteSpace='pre-line';
           v.tag.className='gw-note-pill '+(n.note?good(n.note)?'good':'warn':'none');
           v.hay=v.base+' '+(n.note||'').toLowerCase();
           v.original.disabled=!!reading;
@@ -817,7 +823,7 @@
         if (!verify()) return;
         selectionEdited=true;
         for (const {record,row,box,tag} of rows) {
-          box.checked = !record.reason && !row.hidden && (kind === 'all' || (kind === 'good' && good(tag.textContent)));
+          box.checked = !record.reason && !row.hidden && (kind === 'all' || (kind === 'good' && good(notes.get(record.entry)?.note || tag.textContent)));
         }
         update();
       }
@@ -840,7 +846,7 @@
           if(waiting)continue;
           if (row.hidden || record.reason || box.disabled) { box.checked = false; continue; }
           eligible++;
-          if (good(tag.textContent)) yes++;
+          if (good(notes.get(record.entry)?.note || tag.textContent)) yes++;
           if (box.checked) {
             const {note,...item}=record.item;
             selected.push(native?{...item,classification:code.hidden?category.value:code.value.trim(),method:record.method,

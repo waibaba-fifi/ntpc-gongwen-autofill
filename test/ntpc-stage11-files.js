@@ -141,10 +141,16 @@ test('已開的檔案選單不重點。不明、隱藏或重複的匯出動作�
   }
 });
 
-test('換案、替換抬頭、逾時、面板拆除與動作途中彈窗一律停止',async t=>{
+test('同文號重繪抬頭不打斷匯出且只按一次',async t=>{
+  const f=setup(t);
+  f.onClick=()=>f.at('.desktop-title').replaceWith(f.at('.desktop-title').cloneNode(true));
+  await f.press('匯出 PDF');
+  assert.deepEqual(f.clicked,['files','files-pdf']);
+});
+
+test('換案、逾時、面板拆除與動作途中彈窗一律停止',async t=>{
   for (const change of [
     f=>f.at('.desktop-title').textContent='公文文號：'+other,
-    f=>f.at('.desktop-title').replaceWith(f.at('.desktop-title').cloneNode(true)),
     f=>f.at('.ContentEditor').replaceWith(f.at('.ContentEditor').cloneNode(true)),
     f=>f.at('.ContentEditor').after(f.at('.ContentEditor').cloneNode(true)),
     f=>f.valid=false,f=>f.dispose(), f=>f.show('<div class="k-overlay"></div>'),
@@ -171,14 +177,14 @@ test('單件後按全部只要求其餘附件，重新掛載仍鎖住本案已�
   assert.ok([...f.container.querySelectorAll('li button')].every(b=>b.disabled));
 });
 
-test('逐件讀回來源、同案、代碼和圖示，中途換案或重繪不補按',async t=>{
+test('逐件讀回來源與代碼，中途換案不補按',async t=>{
   const f=setup(t);
   await f.press('下載全部來文附件');
   assert.deepEqual(f.clicked,[key1,key2]);
   assert.match(f.status(),/本次已要求下載 2 件/);
   for (const change of [
     f=>f.valid=false,
-    f=>f.native(key2).replaceWith(f.native(key2).cloneNode(true)),
+
     f=>f.native(key2).closest('li').querySelector('a').textContent='替換檔',
     f=>f.native(key2).disabled=true,
     f=>f.show('<dialog open></dialog>')
@@ -416,6 +422,7 @@ test('原函分辨外部網站下載、報名頁面和有驗證參數的連結',
 for(const mode of ['同案','跨案','跨站','錯誤頁','空檔','讀取期間變更文號']){
   test('清單電子附件逐件核對，不重按原生下載，情境 '+mode,async t=>{
     const f=setup(t,{side:row(key1)});
+    if(mode==='同案')f.native('print').dataset.action='開列印';
     const a=f.native(key1).closest('li').querySelector('a[download]');
     const url=new URL('/SPEED30/EditorFileIO/Download/demo/',mode==='跨站'?'https://example.invalid/':editorURL);
     url.searchParams.set('docNumber',mode==='跨案'?other:docNo);
@@ -435,9 +442,9 @@ for(const mode of ['同案','跨案','跨站','錯誤頁','空檔','讀取期間
     if(mode==='同案'){
       // 沒有簽核流程也需查一次下載結果，才能沿用本次原檔供一般轉寄。
       assert.deepEqual(calls,['CH_CASE_FILES','GWL_FILE_PLAN','GWL_FILE_BYTES','GWL_FILE_RECEIPT']);
-      assert.equal(result.history,'unavailable');
+      assert.equal(result.history,'report');
       assert.equal(result.ok,true);
-      assert.deepEqual(f.clicked,['files','files-pdf']);
+      assert.deepEqual(f.clicked,['files','files-pdf','開列印']);
     }else{
       assert.equal(result.ok,false);assert.ok(!calls.includes('GWL_FILE_BYTES'));
       assert.deepEqual(f.clicked,[]);
@@ -567,18 +574,13 @@ for(const mode of ['長主旨上限','長主旨超限','長主旨完整','長主
       assert.equal(f.clicked.includes('開報表'),false);
       return;
     }
-    if(mode==='長主旨超限'){
-      assert.equal(sequence.includes('NTPC_HISTORY_EXPORT'),false);
-      assert.equal(writes.length,0);
-      return;
-    }
-    const success=['長主旨上限','長主旨完整','齊全','匯出時轉圈','歷程稍晚出現'].includes(mode);
-    const expected=success?'saved':mode==='尚無意見'?'unavailable':
-      mode==='原函下載失敗'?'receipt':['清單取消','換案'].includes(mode)?'changed':mode.startsWith('長主旨')||mode==='歷程不符'||mode==='歷程存檔失敗'?'verify':'report';
+    const success=mode.startsWith('長主旨') || ['尚無意見','齊全','匯出時轉圈','歷程稍晚出現'].includes(mode);
+    const expected=success?'saved':mode==='原函下載失敗'?'receipt':
+      ['清單取消','換案'].includes(mode)?'changed':['歷程不符','歷程存檔失敗'].includes(mode)?'verify':'report';
     assert.equal(r.history,expected,sequence.join('/'));
     if(mode==='換案')assert.deepEqual(sequence,['CH_CASE_FILES','GWL_FILE_PLAN','GWL_FILE_RECEIPT','NTPC_HISTORY_WATCH','NTPC_HISTORY_EXPORT']);
     assert.equal(sequence.filter(x=>x==='NTPC_HISTORY_COMPLETE').length,success?1:0);
-    assert.equal(sequence.filter(x=>x==='NTPC_HISTORY_EXPORT').length,['尚無意見','原函下載失敗'].includes(mode)?0:1);
+    assert.equal(sequence.filter(x=>x==='NTPC_HISTORY_EXPORT').length,mode==='原函下載失敗'?0:1);
     assert.equal(writes.length,success||mode==='歷程存檔失敗'?1:0);
     if(writes.length){
       assert.equal(writes[0].name,docNo+'_簽辦歷程表.pdf');
@@ -588,3 +590,45 @@ for(const mode of ['長主旨上限','長主旨超限','長主旨完整','長主
     assert.doesNotMatch(JSON.stringify(r),/測試甲|測試意見/);
   });
 }
+
+test('已決行案件沿用原函後共用歷程：清單補存，再讓 Gmail 附同一份',async t=>{
+  const f=setup(t,{side:''});
+  const no=docNo,subject='示範原函',bytes=Buffer.from('%PDF-1.7\n%%EOF'),b64=bytes.toString('base64');
+  const calls=[],written=[];
+  let localHistory;
+  const nativePrint=f.native('print');
+  nativePrint.dataset.action='開列印';
+  f.native('print-pdf').textContent='簽辦歷程表';
+  f.native('print-pdf').dataset.action='開報表';
+  f.onClick=name=>{if(name==='開列印')nativePrint.nextElementSibling.style.opacity='1';};
+  Object.defineProperty(f.w.crypto,'subtle',{value:require('node:crypto').webcrypto.subtle});
+  f.w.GongwenParser={readPdf:async()=>({numPages:1,pages:[{items:[{str:'簽辦歷程表',x:30,y:730},{str:'公文文號：'+no,x:30,y:690}]}]})};
+  f.w.GW_NTPC_EML={limit:16*1024*1024,verifyOriginal:async()=>true};
+  f.w.chrome={runtime:{id:'local',onMessage:{addListener(){},removeListener(){}},sendMessage:async m=>{
+    calls.push(m.type);
+    if(m.type==='CH_CASE_FILES')return {ok:true,files:[{name:'原函.pdf',b64}],history:localHistory};
+    if(m.type==='NTPC_HISTORY_EXPORT')return {ok:true,b64,canRelease:true};
+    if(m.type==='NTPC_MAIL_BYTES')written.push(m.name);
+    if(m.type==='NTPC_MAIL_DONE'){
+      localHistory={name:'簽辦歷程表_決行.pdf',decided:true,b64};return {ok:true,received:1};
+    }
+    if(m.type==='CH_GMAIL_DRAFT'){
+      assert.deepEqual(Array.from(m.files,x=>x.name),['原函.pdf','簽辦歷程表_決行.pdf']);
+      assert.equal(m.files[1].b64,localHistory.b64);
+      return {ok:true,count:m.files.length};
+    }
+    return {ok:true};
+  }}};
+  const fromList=await f.w.GW_NTPC_FILES.fromList(f.doc,no,()=>true,randomUUID(),Date.now(),true);
+  assert.equal(fromList.history,'saved',fromList.note||calls.join('/'));
+  assert.equal(fromList.added,0);
+  assert.deepEqual(written,[no+'_簽辦歷程表_決行.pdf']);
+  const mount=f.w.GW_NTPC_FILES.mount(f.doc,f.container,{docNo:no,source:f.at('.ContentEditor'),current:()=>true});
+  const mail=mount.mail(subject);
+  const draft=await mail.gmail({title:'示範',text:'示範',to:[]},()=>true,()=>true,()=>{},true);
+  assert.equal(draft.ok,true,draft.message||calls.join('/'));
+  assert.equal(draft.historyMode,'reused');
+  assert.equal(calls.filter(x=>x==='NTPC_HISTORY_EXPORT').length,1);
+  assert.equal(calls.filter(x=>x==='NTPC_HISTORY_COMPLETE').length,1);
+  mount();
+});

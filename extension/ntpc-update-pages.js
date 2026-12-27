@@ -24,11 +24,11 @@
     const kind=Object.keys(paths).find(k=>paths[k]===path);
     const stop=reason=>({reason});
     const speed=/\/SPEED30\/SUPERDESK\/SUPERDESK\/Editor$/i.test(path);
-    if(manual && speed){
+    if(speed){
       const reason=globalThis.GW_NTPC_EDITOR_UPDATE_REASON?.();
       return reason?stop(reason):'other';
     }
-    if(manual){
+    {
       const flow=path.match(/\/ODCM(PRESETFLOW|SETDECISPEED|SETFILLDATA_1)\.aspx$/i);
       if(flow){
         const label={PRESETFLOW:'會辦設定',SETDECISPEED:'陳核速別',SETFILLDATA_1:'歸檔註記'}[flow[1].toUpperCase()];
@@ -46,31 +46,30 @@
     }else if(kind==='shell')return 'other';
     if(!kind || kind==='shell' || (expected && kind!==expected) || document.readyState!=='complete')return 'busy';
     const school=kind==='school';
-    if(!manual && school && location.hash && location.hash!=='#mobilercgptmt')return 'busy';
     const mounted=()=>!!(school?window.__gongwenPanel:window.__gongwenOdis);
     const wired=()=>typeof globalThis.GW_NTPC_UPDATE_BUSY==='function' && typeof globalThis.GW_NTPC_UPDATE_CLEANUP==='function';
     if(action==='verify'){
       if(!school)await globalThis.GW_CONFIG_READY;
       return mounted() && wired()?kind:'busy';
     }
-    if(manual && school){
+    if(school){
       if(document.getElementById('gw-ntpc-notice-review'))
         return stop('校網有公告試填稿，請先保留內容並結束試填。');
       // 只檢查公告欄是否有內容，不讀取登入表單。不因版型預建空欄位而暫緩。
       if([...document.querySelectorAll('input[type=file]')].some(el=>el.files?.length))
         return stop('校網公告已選擇附件，請先完成這份稿件。');
       if([...document.querySelectorAll('input#TB_pt_name:not([type=password]),textarea[name=TB_pt_detail],textarea#TB_pt_detail')].some(el=>el.value.length) ||
-        [...document.querySelectorAll('#C11_RightList_FullForm [contenteditable=true]')].some(el=>el.textContent.trim() || el.querySelector('img,video')))
+        [...document.querySelectorAll('[id$="_RightList_FullForm"] [contenteditable=true]')].some(el=>el.textContent.trim() || el.querySelector('img,video')))
         return stop('校網公告已有標題或內文，請先保留這份稿件。');
     }
     const idleHome=school && window.__gongwenPanel===undefined &&
       globalThis.GW_NTPC_UPDATE_BUSY===undefined && globalThis.GW_NTPC_UPDATE_CLEANUP===undefined;
-    if(manual && idleHome && document.querySelector('input[type=password]'))return 'other';
+    if(idleHome && document.querySelector('input[type=password]'))return 'other';
     if(action==='restore' || action==='cleared' || idleHome){
       if(mounted())return action==='restore' && wired()?'present':'busy';
-      if(!manual && document.querySelector('input[type=checkbox]:checked,textarea,[contenteditable=true],dialog[open],'+
+      if(!manual && !school && document.querySelector('input[type=checkbox]:checked,textarea,[contenteditable=true],dialog[open],'+
           '[role=dialog]:not([hidden],[aria-hidden=true]),[aria-busy=true],#gw-ntpc-dialog,.gw-ntpc-archive-dialog,'+
-          '#gw-ntpc-notice-review,#C11_RightList_FullForm,#TB_pt_name,[name=TB_pt_detail]'+
+          '#gw-ntpc-notice-review,[id$="_RightList_FullForm"],#TB_pt_name,[name=TB_pt_detail]'+
           (school?',input[type=file],input[type=password],[contenteditable=""],[contenteditable=plaintext-only]':'')))return 'busy';
       if(manual && action==='cleared' && !wired() && !idleHome)return 'other';
       return action==='restore'?(wired()?'resume':'inject'):kind;
@@ -91,7 +90,7 @@
     const results=await inspectTarget(target(page),action,page.kind,manual);
     return results.length===1 && results[0].documentId===page.documentId?results[0].result:'busy';
   }
-  let reason='';
+  let reason='',reopen=false;
   function blocked(message){reason=message;return null;}
   async function scan(action,requester){
     const manual=!!requester;
@@ -100,9 +99,10 @@
     const open=contexts.filter(c=>c.contextType!=='BACKGROUND');
     const options=c=>c.contextType==='TAB' && c.frameId===0 &&
       c.documentUrl?.split('#')[0]===chrome.runtime.getURL('options.html');
-    if(manual){
-      const current=open.find(c=>options(c) && c.tabId===requester.tabId && c.documentId===requester.documentId);
-      if(!current)return blocked('提出更新的設定頁已切換，請在目前設定頁再試。');
+    reopen=open.some(options);
+    if(open.length || manual){
+      const current=manual && open.find(c=>options(c) && c.tabId===requester.tabId && c.documentId===requester.documentId);
+      if(manual && !current)return blocked('提出更新的設定頁已切換，請在目前設定頁再試。');
       for(const c of open){
         if(c===current)continue;
         if(options(c)){
@@ -116,13 +116,13 @@
           return blocked('另一個小幫手工具仍在使用，請先完成該工具的工作。');
         }
       }
-    }else if(open.length)return blocked('小幫手設定或預覽頁仍開著，背景更新會等候閒置。');
+    }
     await schoolPath();
     const tabs=await chrome.tabs.query({url:[doc+'/*',...(paths.school?[paths.school.replace('home.php','*')]:[]),
       'https://mail.google.com/mail/u/0/*fs=1*tf=cm*','https://mail.google.com/mail/u/0/*fs=1*tf=1*']});
     const pages=[];
     for(const tab of tabs){
-      if(manual && (tab.discarded || tab.frozen || !tab.url))continue;
+      if(tab.discarded || tab.frozen || (manual && !tab.url))continue;
       if(!tab.url)return blocked('Chrome 尚未提供工作分頁的狀態。');
       const url=new URL(tab.url);
       const kind=Object.keys(paths).find(k=>paths[k]===url.origin+url.pathname);
@@ -130,11 +130,10 @@
       const route=/\/ODCM(?:PRESETFLOW|SETDECISPEED|SETFILLDATA_1)\.aspx$/i.test(url.pathname);
       const label=kind==='school'?'校網公告':speed?'SPEED 原函':kind==='manager'?'主管清單':'公務雲清單';
       // 其他頁面由原站持有，不拆卸、不關閉，不把開著報表或 Gmail 視為傳送中。
-      if(manual && !kind && !speed && !route)continue;
+      if(!kind && !speed && !route)continue;
       if(!Number.isSafeInteger(tab.id) || tab.id<0 || tab.incognito || tab.discarded || tab.frozen ||
          tab.pendingUrl || tab.status!=='complete' || url.username || url.password)
         return blocked(label+'尚在切換或載入，請等頁面就緒再試。');
-      if(!manual && !kind)return blocked('背景更新正在等候'+(speed?' SPEED 原函':url.hostname==='mail.google.com'?' Gmail 寫信頁':url.origin===doc?'公務雲工作頁':'校網後台')+'關閉。');
       let results;
       try{
         results=await inspectTarget(kind==='shell'?{tabId:tab.id,allFrames:true}:{tabId:tab.id},action,'',manual);
@@ -142,7 +141,7 @@
       const rows=results.filter(r=>r.result!=='other');
       const pending=rows.find(r=>r.result?.reason);
       if(pending)return blocked(pending.result.reason);
-      if(manual && !rows.length)continue;
+      if(!rows.length)continue;
       if(rows.length!==1)return blocked(label+'正在切換頁面，請稍後再試。');
       const row=rows[0],page={tabId:tab.id,documentId:row.documentId,kind:row.result};
       if(!valid(page) || (kind==='shell' ? row.frameId===0 || page.kind==='school' : row.frameId!==0 || page.kind!==kind))
@@ -210,5 +209,5 @@
       return true;
     }
   }
-  root.GW_NTPC_UPDATE_PAGES=Object.freeze({busy,reconnect,reason:()=>reason});
+  root.GW_NTPC_UPDATE_PAGES=Object.freeze({busy,reconnect,reason:()=>reason,reopen:()=>reopen});
 })(globalThis);

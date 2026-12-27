@@ -96,12 +96,12 @@ test('名單、名冊與學號只提醒核對目前附件序號，不阻擋',t=>
   assert.equal(reviewReminder(files.slice(1,2)),'');
 });
 
-test('以十進位 50 MB 作為合計上限，不配置大檔', (t) => {
+test('本機選檔不硬設合計 50 MB，由校網決定', (t) => {
   const { review, file } = fixture(t);
   const sized = (size) => Object.defineProperty(file('議程.pdf'), 'size', { value: size });
   const extra = file('報名表.pdf');
   assert.ok(review([sized(49_999_999 - extra.size), extra]).ok);
-  assert.ok(!review([sized(50_000_000 - extra.size), extra]).ok);
+  assert.ok(review([sized(50_000_000 - extra.size), extra]).ok);
 });
 
 test('未開附件頁籤可驗證無附件的新稿，選檔時應請本人先開頁籤，不能自動切換', async (t) => {

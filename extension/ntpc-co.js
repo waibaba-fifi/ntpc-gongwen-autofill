@@ -79,7 +79,13 @@
 
     // 抽回後原站可能把上次的整份名單放回右欄。首次接手時先比對，
     // 只有本次指定的完整名單才可沿用，不補人、不移除或重排原站既有人員。
-    const labels = [...right.options].map(o => clean(o.text));
+    // 並會只比人員，不依賴 SPEED 回填或排序的先後。只排序本機副本，原站不動。
+    const recipients=[...right.options];
+    if(plan.method==='並會'){
+      const rank=o=>targets.findIndex(t=>matches(clean(o.text),t.unit));
+      recipients.sort((a,b)=>rank(a)-rank(b));
+    }
+    const labels=recipients.map(o=>clean(o.text));
     const reuse = !prev && prior?.length === 0 && index > 0;
     if (reuse && index !== targets.length) return blocked('右側既有人數與本次會辦名單不符。');
     const history = reuse ? undefined : prior === undefined ? prev?.expected : prior;
@@ -91,9 +97,9 @@
     const codes = new Set();
     for (let i = 0; i < index; i++) {
       const label = labels[i], unit = targets[i].unit;
-      if (!matches(label,unit) || !available(right.options[i]) ||
+      if (!matches(label,unit) || !available(recipients[i]) ||
           history && label !== history[i] || prev?.expected[i] && prev.expected[i] !== label)
-        return blocked('右側人員與本次會辦名單或順序不符。');
+        return blocked('右側人員與本次會辦名單不符。');
       // 沒有跨頁紀錄時，單靠姓名不能替既有右欄推定處室。
       if (!history && label !== unit) {
         const proof = [...left.options].filter(o => matches(clean(o.text),unit));
@@ -106,14 +112,12 @@
     }
     if (history?.length > index || prev?.expected.length > index) return wait('等待右側會辦名單更新。');
     if (!usable(dept) || !usable(left) || !usable(right)) return wait('等待會辦名單可用。');
-    const refs = [form, ...widgets, middle, forward, image, ...departments, ...right.options];
     const snapshot = [key, ...labels, ...[...right.options].map(o => o.value),
       dept.selectedIndex, dept.value, serial.checked, parallel.checked];
     function step(phase, node, option, choice) {
       if (!usable(node)) return wait('等待會辦控制項可用。');
-      refs.push(node, option);
       const signature = JSON.stringify([...snapshot, option?.value, choice]);
-      return { phase, index, message:'', refs, signature, node, option, choice, key, left, labels };
+      return { phase, index, message:'', signature, node, option, choice, key, left, labels };
     }
     if (reuse) return step('reuse',right);
     if (index === targets.length) {
@@ -160,8 +164,7 @@
     if (!ticket || ticket.doc !== doc) return false;
     issued.delete(observed);
     const old = ticket.data, now = read(doc,plan,ticket.prior);
-    if (now.phase !== old.phase || now.index !== old.index || now.signature !== old.signature ||
-        now.refs.length !== old.refs.length || now.refs.some((el,i) => el !== old.refs[i])) return false;
+    if (now.phase !== old.phase || now.index !== old.index || now.signature !== old.signature) return false;
     const {phase,node,option,key,index,choice,left,labels} = now;
     const expected = phase === 'move' ? [...labels,choice] : labels;
     const state = {phase,key,index,choice,expected};

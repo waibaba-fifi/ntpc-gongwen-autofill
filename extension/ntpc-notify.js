@@ -134,7 +134,7 @@
         });
         const send=button(main,'primary mail-gmail','寄信',()=>runGmail());
         send.title='核對同案檔案和最新歷程，只補缺件，開啟學校 Gmail 草稿';
-        const gmailCurrent=()=>source.gmailCurrent ? !doc.hidden && source.gmailCurrent() : source.current();
+        const gmailCurrent=()=>source.gmailCurrent ? source.gmailCurrent() : source.current();
         runGmail=async(decided=false)=>{
           if(saving || receiving || !visible() || !gmailCurrent())return {ok:false,code:'busy'};
           const stamp=()=>JSON.stringify([to.value,subject.value,body.value]);
@@ -275,8 +275,7 @@
           locked=pick.disabled=true;
           showFolder=result.reveal;
           folder.hidden=false;
-          details.textContent='已存入本案資料夾。'+result.pages+' 頁、'+result.rows+' 筆歷程，原頁可見意見已比對 '+result.matched+
-            ' 筆。'+(result.flowMatched?'簽核流程已核對 '+result.flowMatched+' 筆，包含無意見關卡。':'')+
+          details.textContent='已存入本案資料夾。'+result.pages+' 頁。'+
             result.bytes+' 位元組。SHA-256 '+result.sha;
           say('尚未附入信箱或寄出。請核對完整歷程、原函和必要的來文附件。');
           instruction.textContent='正在顯示所有頁面…';

@@ -59,8 +59,8 @@ const onlyFields = (value, keys) => value && typeof value === 'object' && !Array
 function validNotice(n) {
   // HTML 模式傳入的仍是純文字。由目標頁在確認模式後跳脫並產生無障礙標記。
   return onlyFields(n, ['title', 'body', 'code', 'mode']) &&
-    typeof n.title === 'string' && n.title.length <= 200 && n.title.trim() && !/[\x00-\x1f\x7f]/.test(n.title) &&
-    typeof n.body === 'string' && n.body.length <= 30000 && n.body.trim() && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(n.body) &&
+    typeof n.title === 'string' && n.title.trim() && !/[\x00-\x1f\x7f]/.test(n.title) &&
+    typeof n.body === 'string' && n.body.trim() && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(n.body) &&
     ['text', 'html'].includes(n.mode) && typeof n.code === 'string' &&
     /^\d+$/.test(n.code);
 }
@@ -312,12 +312,12 @@ async function saveNoticeCopy(job){
   const failed='本機副本未確認，請查看下載紀錄。';
   try{
     if(!src || !live(job) || !await copyPreference() || !await stillCurrent(job) ||
-       !(await editorTabs({incognito:job.incognito}))?.has(src.editor) ||
+       !(await editorTabs({incognito:job.incognito},null,true))?.has(src.editor) ||
        !live(job) || Date.now()<src.start || Date.now()-src.start>=PREVIEW_TTL)return failed;
     const receipt=await chrome.tabs.sendMessage(src.editor,
       {type:'NTPC_NOTICE_COPY',nonce:src.nonce,targetId:src.targetId},{frameId:0});
     if(receipt?.ok===false && receipt.conflict===true)return '本機同名附件和原函附件內容不同，已保留原檔，請核對。';
-    if(receipt?.ok!==true || !Number.isSafeInteger(receipt.count) || receipt.count<0 || receipt.count>80)return failed;
+    if(receipt?.ok!==true || !Number.isSafeInteger(receipt.count) || receipt.count<0)return failed;
     if(['reused','memory','saved'].includes(receipt.historyMode) &&
        [receipt.reused,receipt.added].every(n=>Number.isSafeInteger(n) && n>=0) && receipt.reused+receipt.added===receipt.count+1){
       const history=receipt.historyMode==='saved'?'已存最新歷程':receipt.historyMode==='memory'?'未決行，保留原歷程':'沿用歷程';
@@ -328,7 +328,21 @@ async function saveNoticeCopy(job){
     return '已存入下載／公文，原函 1 件、附件 '+receipt.count+' 件。'+history+extra;
   }catch{return failed;}
 }
+// 趁同案原函就緒先取檔，避免 RPage 換分類期間 SPEED 重繪。只留在本次試填記憶體。
+async function prepareNoticeFiles(job) {
+  const src=job.files;
+  if(!src)return;
+  const copy=await copyPreference();
+  if(!live(job))return;
+  try{
+    job.packet=await chrome.tabs.sendMessage(src.editor,
+      {type:'NTPC_NOTICE_FILES',nonce:src.nonce,targetId:src.targetId,...(copy?{copy:true}:{})},{frameId:0});
+    if(copy && job.packet?.ok)job.copy=src;
+  }catch{ /* 保留無效新稿及手動選檔 */ }
+}
 async function dispatchPreview(job, notice) {
+  if(job.files)await prepareNoticeFiles(job);
+  if(!live(job))return refused();
   if(job.direct && !await openNoticeTab(job))return refused(job.resumed ?
     '登入後未能核對原分頁或已超過三分鐘。請保留一個校網後台分頁，再按「校網」。' :
     '請確認校網後台已登入，只保留一個公告模組分頁，再按試填公告。');
@@ -493,15 +507,8 @@ async function confirmPreview(msg, sender) {
     if(msg.consume && job.files) {
       const src=job.files;
       job.files=null;
-      let packet;
-      try {
-        const copy=await copyPreference();
-        if((await editorTabs(sender.tab))?.has(src.editor) && live(job)){
-          if(copy)job.copy=src;
-          packet=await chrome.tabs.sendMessage(src.editor,
-            {type:'NTPC_NOTICE_FILES',nonce:src.nonce,targetId:src.targetId,...(copy?{copy:true}:{})},{frameId:0});
-        }
-      }catch{/* 原函若已關閉，保留試填稿與手動選檔。 */}
+      const packet=job.packet;
+      job.packet=null;
       if(!live(job) || !await stillCurrent(job) || !await uniqueRPage(job) || !live(job))return refused();
       job.phase='consumed';
       const elapsed=Date.now()-src.start;
@@ -617,11 +624,12 @@ function validDue(value) {
   return year >= 1912 && +date[4] >= 1 && +date[4] <= days[+date[3] - 1];
 }
 
-async function editorTabs(source,progress) {
+async function editorTabs(source,progress,notice=false) {
   const tabs = await chrome.tabs.query({ url: [EDITOR_PAGE, EDITOR_PAGE + '?*'] });
   const ids = new Set();
   for (const tab of tabs) {
     if (!atPage(tab.url, EDITOR_PAGE) || !!tab.incognito !== !!source.incognito) continue;
+    if(notice && (tab.discarded || tab.frozen || tab.pendingUrl || tab.status==='loading'))continue;
     if(progress && (tab.pendingUrl || tab.status==='loading'))progress.loading=true;
     if (!Number.isSafeInteger(tab.id) || tab.id < 0 || tab.id === source.id || ids.has(tab.id) ||
         tab.discarded || tab.frozen || tab.pendingUrl || tab.status === 'loading') return null;
@@ -641,7 +649,7 @@ function editorLive(job) {
 
 async function matchEditor(job, { type, nonce, docNo, due }, source) {
   const progress={};
-  const candidates = await editorTabs(source.tab,progress);
+  const candidates = await editorTabs(source.tab,progress,type==='NTPC_READ_NOTICE');
   const continuing=type==='NTPC_CONTINUE_MAIL',gmail=type==='NTPC_OPEN_GMAIL';
   const mail=continuing || type==='NTPC_OPEN_MAIL' || type==='NTPC_OPEN_GMAIL',decision=type==='NTPC_READ_DECISION';
   const notice=type==='NTPC_READ_NOTICE';
@@ -654,12 +662,18 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
   const matches = await Promise.all([...candidates].map(async (tabId) => {
     job.tabs.add(tabId);
     let result;
-    try{result=await chrome.tabs.sendMessage(tabId, { type: 'NTPC_IDENTIFY', nonce }, { frameId: 0 });}
-    catch(error){
-      if(notice && /Receiving end does not exist/i.test(error?.message||'')){
-        progress.noReceiver=true;
-        return false;
-      }
+    try{
+      const reply=chrome.tabs.sendMessage(tabId, { type: 'NTPC_IDENTIFY', nonce }, { frameId: 0 });
+      if(notice){
+        // 更新前的舊頁可能沒有接收器，或一直未回覆。只交給有回覆且文號相符的頁面。
+        let timer;
+        try{
+          result=await Promise.race([reply,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1500);})]);
+        }finally{clearTimeout(timer);}
+        if(result==null)return false;
+      }else result=await reply;
+    }catch(error){
+      if(notice && (missingReceiver(error) || /message (?:port|channel) closed|No tab with id/i.test(error?.message||'')))return false;
       if(!gmail)throw error;
       progress.noReceiver=true;
       return null;
@@ -676,26 +690,24 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
   // SPEED 分頁可能先顯示 complete。校網只接受明確的「載入中」，拒絕讀取或重複文號立即停止。
   if(matches.includes(null))return gmail?{ok:false,loading:true,code:progress.noReceiver?'noReceiver':'heading'}:editorStopped();
   const selected = matches.filter(Boolean);
-  if(notice && selected.length<2){
-    if(progress.noReceiver)return {ok:false,loading:true,code:'noReceiver'};
-    if(progress.loading)return {ok:false,loading:true};
-  }
+  if(notice && !selected.length && progress.loading)return {ok:false,loading:true};
   if (!selected.length && (mail || notice)) return {ok:false,needEditor:true};
   if((gmail || notice) && selected.length>1)return {ok:false,code:'duplicate'};
   if (selected.length !== 1) return refused('找不到唯一相符的公文視窗，請核對文號並排除重複視窗。');
   const current = await chrome.tabs.sendMessage(source.tab.id,
     { type: 'NTPC_SOURCE_CURRENT', nonce }, { documentId: source.documentId });
   if (!editorLive(job) || !onlyFields(current, ['ok']) || current.ok !== true) return editorStopped();
-  const latest = await editorTabs(source.tab);
-  if (!editorLive(job) || latest?.size !== candidates.size ||
-      [...candidates].some((id) => !latest.has(id))) return editorStopped();
+  const latest = await editorTabs(source.tab,null,notice);
+  if (!editorLive(job) || !latest?.has(selected[0].tabId))return editorStopped();
+  if (!notice && (latest.size !== candidates.size ||
+      [...candidates].some((id) => !latest.has(id)))) return editorStopped();
   const { tabId, targetId } = selected[0];
   if(decision){
     // 一次性唯讀回覆。批示只給啟動此工作的清單，不建立公告、郵件或簽辦作業。
     const data=await chrome.tabs.sendMessage(tabId,
       {type:'NTPC_DECISION_TEXT',nonce,docNo,due,targetId,startedAt:job.startedAt},{frameId:0});
     if(!editorLive(job) || !onlyFields(data,['ok','subject','note']) || data.ok!==true ||
-       typeof data.subject!=='string' || !data.subject.trim() || data.subject.length>500 ||
+       typeof data.subject!=='string' || !data.subject.trim() ||
        typeof data.note!=='string' || !data.note.trim() || data.note.length>2000)return editorStopped();
     const check=await chrome.tabs.sendMessage(source.tab.id,{type:'NTPC_SOURCE_CURRENT',nonce},{documentId:source.documentId});
     if(!editorLive(job) || !onlyFields(check,['ok']) || check.ok!==true)return editorStopped();
@@ -712,8 +724,8 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
     // 發文日只供側欄推算下架時間，不寫進公告標題、本文或附件。
     const issue=typeof text?.issued==='string' && /^(?:中華民國|民國)?\d{2,3}[年./-]\d{1,2}[月./-]\d{1,2}日?$/.test(text.issued)?{issued:text.issued}:{};
     if (!editorLive(job) || !onlyFields(text,['ok','subject','body',...Object.keys(warning),...Object.keys(issue)]) || text.ok!==true ||
-        typeof text.subject!=='string' || !text.subject.trim() || text.subject.length>500 ||
-        typeof text.body!=='string' || !text.body.trim() || text.body.length>30000) return editorStopped();
+        typeof text.subject!=='string' || !text.subject.trim() ||
+        typeof text.body!=='string' || !text.body.trim()) return editorStopped();
     const check=await chrome.tabs.sendMessage(source.tab.id,{type:'NTPC_SOURCE_CURRENT',nonce},{documentId:source.documentId});
     if (!editorLive(job) || !onlyFields(check,['ok']) || check.ok!==true) return editorStopped();
     noticeSources.set(nonce,{tab:source.tab.id,frame:source.frameId,doc:source.documentId,
@@ -978,9 +990,9 @@ async function historyExport(msg,sender){
   if(!historySource(sender)||!onlyFields(msg,msg.returnToMail===true?['type','time','docNo','returnToMail']:['type','time','docNo'])||
      !Number.isSafeInteger(msg.time)||!validDocNo(msg.docNo))return fail('無法辨識歷程來源。');
   const watcher=historyWindows.get(sender.documentId);
-  const live=()=>Date.now()>=msg.time&&Date.now()-msg.time<30000;
+  const live=()=>Date.now()>=msg.time && Date.now()-msg.time<30000;
   let reason='none';
-  for(let i=0;i<110&&live();i++){
+  while(live()){
     const pages=(await chrome.tabs.query({url:reportPage+'*'})).filter(t=>atPage(t.url,reportPage) &&
       t.id!==sender.tab.id && !!t.incognito===!!sender.tab.incognito);
     const tabs=pages.filter(t=>t.openerTabId===sender.tab.id);
@@ -1521,7 +1533,7 @@ async function handleTake() {
 }
 
 // 決行公文「🗄 歸檔」最後的「確定」：公文系統按下後要開 localhost:61161 的簽章小視窗讀憑證卡，
-// 程式用 .click() 代按沒有「真人點擊」身分，簽章會失敗（P11 錯誤）。改用 chrome.debugger
+// 桃園版的簽章操作需使用 chrome.debugger，以避免 P11 錯誤。
 // 在公文製作視窗送一次真的滑鼠點擊，點完立刻解除。只接受公文製作頁（edms）發來的請求。
 async function trustedClick(msg, sender) {
   const tabId = sender && sender.tab && sender.tab.id;

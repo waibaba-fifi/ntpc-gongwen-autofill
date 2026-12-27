@@ -70,11 +70,21 @@
     }
     return {home,categories,routes,rules};
   }
+  // RPage 依開啟順序分配頁籤號碼。首頁與公告清單切換時重新取得，不快取。
+  function announcementNumber(doc) {
+    const tabs=[...doc.querySelectorAll('#maintbul > li[id^="T"]')].filter(tab=>
+      /^T\d+$/.test(tab.id) && [...tab.querySelectorAll('a:not(.close)')].some(a=>
+        /^公告(?:管理|模組)?$/.test(a.textContent.replace(/\s/g,''))));
+    const tab=tabs.find(t=>t.classList.contains('active')) || tabs[0];
+    if(tab)return tab.id.slice(1);
+    const node=doc.querySelector('[id$="_LeftList_ListDiv"] [id$="-+-rcg_name-+-td"],form[id$="_RightList_FullForm"] #TB_pt_name');
+    return node?.closest('[id$="_LeftList_ListDiv"],form[id$="_RightList_FullForm"]')?.id.match(/^C(\d+)_/)?.[1] || '11';
+  }
   // 在指定學校的公告模組執行，只回傳分類代碼和標籤，不取公文、公告、權杖或表單值。
   function readSchoolCategories(home) {
     if(window!==window.top || location.origin+location.pathname!==home)return [];
     const pairs=[];
-    for(const node of document.querySelectorAll('#C11_LeftList_ListDiv [id$="-+-rcg_name-+-td"]')){
+    for(const node of document.querySelectorAll('[id$="_LeftList_ListDiv"] [id$="-+-rcg_name-+-td"]')){
       const id=/^(\d+)-\+-rcg_name-\+-td$/.exec(node.id)?.[1];
       const name=node.querySelector('a')?.textContent.trim().replace(/\s+/g,' ');
       if(id && name)pairs.push([id,name]);
@@ -488,16 +498,38 @@
   const reportStages={notice:'試填',files:'下載',archive:'歸檔註記',mail:'建立草稿',speed:'原函處理',list:'簽辦交接'};
   const reportCodes=new Set(['noReceiver','duplicate','heading','loading','busy','existing','letter','attachments','noHistory',
     'history','folder','original','download','ambiguous','size','identity','unavailable','gmail','partial','restricted','unstable','unreadable']);
+  // 問題回報只複製固定詞彙，絕不帶出校網回覆、檔名或自訂分類。
+  const noticeIssues=[
+    ['panel','檢查校網新稿','未辨識到可填入的新稿',/請先登入校網公告模組|請核對右側|新稿或核對狀態/],
+    ['category','選取公告分類','未取得指定分類',/公告分類尚未|讀取分類|分類代碼|指定的公告分類/],
+    ['entry','開啟新增公告','未取得新增按鈕',/找不到新增入口/],
+    ['draft','載入新增資訊','空白表單或編輯器尚未就緒',/新增資訊尚未|新稿未就緒|無法核對新稿|新稿操作區|新稿欄位|詳細說明」/],
+    ['occupied','保留現有新稿','已有內容或附件，未覆寫',/新稿已有|已經有標題|不會覆寫/],
+    ['session','登入與分頁','校網登入或分頁尚未接續',/登入|一個校網後台|一個公告模組/],
+    ['module','進入公告模組','未能連接公告模組',/公告模組|校網後台未連線/],
+    ['attachment','帶入附件','附件連線或選檔未完成',/附件/],
+    ['fields','試填公告欄位','校網欄位未完成試填',/欄位長度|已處理|日期、時分/],
+    ['pending','試填交接','已有試填進行中',/已有試填/],
+    ['reply','接收試填結果','未收到完整結果，請先查看新稿',/未回應|試填結果|連線中斷/],
+    ['unknown','校網試填交接','未取得具體原因，請補充畫面提示',/^$/],
+    ['changed','試填交接','頁面或工作已變更',/變更|改變|失效|取消/]
+  ];
+  function noticeReason(result){
+    if(reportCodes.has(result?.code))return result.code;
+    if(!result)return 'reply';
+    return noticeIssues.find(item=>item[3].test(result.message||''))?.[0] || 'unknown';
+  }
   function problemText(area,reason){
     const name=Object.hasOwn(reportPages,area)?reportPages[area]:'使用回饋';
     let version='';
     try{version=root.chrome?.runtime?.getManifest?.().version;}catch{}
     const sign=(area==='speed' || area==='list') && typeof reason==='string' && Object.hasOwn(signStops,reason);
-    const code=sign || reportCodes.has(reason)?reason:'';
-    const step=sign?signStops[reason]:Object.hasOwn(reportStages,area)?reportStages[area]:'';
+    const issue=area==='notice' && noticeIssues.find(item=>item[0]===reason);
+    const code=issue||sign||reportCodes.has(reason)?reason:'';
+    const step=issue?issue[1]:sign?signStops[reason]:Object.hasOwn(reportStages,area)?reportStages[area]:'';
     return ['【新北版公文小幫手】'+(/^\d+(?:\.\d+){1,3}$/.test(version)?' v'+version:''),
       '功能　'+name,...(step?['停止位置　'+step+(code?'（'+code+'）':'')]:[]),
-      '操作步驟　','遇到的情況　','請勿附上公文內容、文號、姓名或登入資訊。'].join('\n');
+      '操作步驟　','遇到的情況　'+(issue?issue[2]:''),'請勿附上公文內容、文號、姓名或登入資訊。'].join('\n');
   }
   function problemButton(parent,area,reason){
     const doc=parent.ownerDocument;
@@ -522,7 +554,7 @@
     return b;
   }
   root.GW_EDITION = {
-    problemText,problemButton,
+    problemText,problemButton,noticeReason,
     archiveKey, archiveCatalog, archiveMenu, baseRules, keywordClass, splitKeywords, catalogKey:'ntpcArchiveCatalogV1',
     signStop:code=>typeof code==='string' && Object.hasOwn(signStops,code) ? signStops[code] : '',
     archiveNames,
@@ -533,7 +565,7 @@
     defaultCreateUrl: RPAGE,
     // RPage 選擇「公告模組」後會在同一頁加上這個片段。設定仍只儲存固定入口。
     announcementHash: '#mobilercgptmt',
-    normalizeCreateUrl,schoolPattern,schoolScripts,schoolTopics,schoolTopic,schoolConfig,readSchoolCategories,
+    normalizeCreateUrl,schoolPattern,schoolScripts,schoolTopics,schoolTopic,schoolConfig,announcementNumber,readSchoolCategories,
     // 外站直連僅接受無參數、無登入資訊的公立機關或學校靜態檔案。
     publicAttachment(input) {
       if(typeof input!=='string'||input.length>1200||!/^[a-z]+:\/\/[a-z0-9.-]+\//i.test(input)||

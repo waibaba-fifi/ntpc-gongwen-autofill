@@ -7,7 +7,6 @@
    const url=new URL(location.href);
    return url.origin==='https://mail.google.com' && url.pathname==='/mail/u/0/' &&
      url.searchParams.get('fs')==='1' && ['cm','1'].includes(url.searchParams.get('tf')) &&
-     [...url.searchParams.keys()].every(k=>['view','fs','tf','to'].includes(k)) &&
      (!url.searchParams.has('view') || url.searchParams.get('view')==='cm');
  };
  if(!compose())return;
@@ -55,11 +54,11 @@
    used=true;
    const school=()=>accountMatches(packet.account);
    let title,body,input;
-   for(let i=0;i<120;i++){
+   for(let i=0;i<1440 && compose();i++){
      title=one('input[name=subjectbox]');
      body=one('div.Am[contenteditable=true][role=textbox]')||one('div[contenteditable=true][role=textbox]');
      input=one('input[type=file][name=Filedata][multiple]');
-     if(title && body && input && school())break;
+     if(title && body && input && (school() || /@/.test(doc.title)))break;
      await wait(125);
    }
    if(!school())return fail('account');
@@ -93,7 +92,7 @@
    if(!valid() || title.value!==message.title || !body.textContent.includes(message.text))return fail('fields');
    input.files=data.files;
    input.dispatchEvent(new Event('change',{bubbles:true}));
-   for(let i=0;i<180;i++){
+   for(let i=0;i<720;i++){
      await wait(250);
      if(!compose() || !school() || !body.isConnected || title.value!==message.title)return fail('changed');
      const shown=doc.body.innerText;

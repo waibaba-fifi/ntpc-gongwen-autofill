@@ -99,7 +99,7 @@
           route.targets.some(t => !clean(t?.unit)) ||
           (next.targets.length ? (route.targets.length !== next.targets.length ||
             next.targets.some((t,i)=>t.unit !== route.targets[i].unit || t.parent !== route.targets[i].parent))
-            : route.targets.length !== 1 || /退回|退件|決行|未指定|請選/.test(route.targets[0].unit)) ||
+            : route.targets.length !== 1 || /退回|退件|未指定|請選/.test(route.targets[0].unit)) ||
           !io.sameRoute(route) || !active()) return stop(state,'無法核對傳送方式、下一關或對象，未傳送。');
       if(trial){
         if(!io.tested(route))return stop(state,'本次測試無法核對，未送出。');

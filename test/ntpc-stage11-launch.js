@@ -293,7 +293,7 @@ test('首次文號不符、識別未回應及舊頁沒有 opener 均不得交付
     }else{
       f.identify=()=>mode==='wrong'?{ok:true,docNo:'1159900002',targetId:f.targetId}:new Promise(()=>{});
       await f.open();
-      f.expire(25000);
+      f.expire(60000);
       assert.equal(f.callsOf('GWL_PROBE'),0);
     }
     await deny(f.claim({supportsTrial:true}));
@@ -582,6 +582,8 @@ for(const scenario of ['未交接','原站無結果','關窗無結果','停止�
           f.pages.clear();
           assert.equal((await f.batch('state')).batch.phase,'sending');
           f.now+=2000;
+          assert.equal((await f.batch('state')).batch.phase,'sending');
+          f.now+=13000;
         }else if(scenario==='停止後續'){
           assert.equal((await f.batch('stop')).batch.stopAfter,true);
           await f.result();
@@ -1122,7 +1124,7 @@ for(const mode of ['wrong','noClaim','closed','probe']){
     if(mode==='probe')f.respond=type=>({ok:type!=='GWL_PROBE'});
     await f.open();
     if(mode==='wrong')await deny(f.claim({docNo:'1159900002'}));
-    if(mode==='noClaim')f.expire(25000);
+    if(mode==='noClaim')f.expire(60000);
     if(mode==='closed')f.emit('remove',8);
     await settle();
     assert.equal(f.callsOf('GWL_STOP'),1);
@@ -1145,7 +1147,7 @@ for(const mode of ['blocked','old','loading']){
       f.create();
       await f.update({...f.child.tab,status:'loading'},{status:'loading'});
     }
-    f.expire(25000);
+    f.expire(60000);
     await settle();
     assert.ok(f.quiet());
     assert.equal(f.callsOf('GWL_STOP'),1);
@@ -1161,7 +1163,7 @@ test('原函已接手，開窗與領案計時不會中斷本次正式工作的�
   await f.open();
   assert.ok((await f.claim()).ok);
   f.now+=58000;
-  f.expire(25000);
+  f.expire(60000);
   assert.ok((await f.result()).ok);
   assert.equal(f.callsOf('GWL_STOP'),0);
   assert.equal(f.callsOf('GWL_STATUS'),1);

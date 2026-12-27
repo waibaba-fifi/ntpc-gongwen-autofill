@@ -161,7 +161,7 @@ test('即使查到唯一公告分頁，驗證來源文件或分頁為其他片�
   }
 });
 
-test('支援直接開啟承辦頁、查詢參數、九類公告與文字上限，HTML 模式仍傳純文字', async (t) => {
+test('支援直接開啟承辦頁、查詢參數與九類公告，HTML 模式仍傳純文字', async (t) => {
   const w = worker(t);
   w.source = sender(7, list + '?demo=1', 0, list + '?demo=1');
   w.pages[0].url = w.target.url = w.target.tab.url = school + '?demo=2';
@@ -173,6 +173,13 @@ test('支援直接開啟承辦頁、查詢參數、九類公告與文字上限�
   assert.equal(w.sent('NTPC_FILL').length, 9);
 });
 
+test('交接層不自行限制各校標題及內文長度，交由目標欄位處理',async t=>{
+  const w=worker(t),m=preview();
+  m.notice.title='題'.repeat(201);
+  m.notice.body='文'.repeat(30001);
+  assert.ok((await w.send(m)).ok);
+  assert.equal(w.sent('NTPC_FILL').length,1);
+});
 test('拒絕錯誤來源、主管清單、其他框架及不合規欄位，不探查校網', async (t) => {
   const w = worker(t);
   for (const edit of [
@@ -183,8 +190,8 @@ test('拒絕錯誤來源、主管清單、其他框架及不合規欄位，不�
     { tab: { id: 7, url: frame, pendingUrl: school } },
   ]) assert.equal((await w.send(preview(), { ...w.source, ...edit })).ok, false);
   for (const edit of [
-    { title: '' }, { title: '空\n行' }, { title: '題'.repeat(201) }, { body: ' ' },
-    { body: '文'.repeat(30001) }, { body: 1 }, { body: '字\0元' }, { code: 155 }, { code: '999' },
+    { title: '' }, { title: '空\n行' }, { body: ' ' },
+    { body: 1 }, { body: '字\0元' }, { code: 155 }, { code: '999' },
     { code: 'toString' }, { mode: 'publish' }, { files: [] }, { submit: true }, { docNo: '示範' },
   ]) {
     const m = preview();

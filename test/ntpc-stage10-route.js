@@ -214,11 +214,19 @@ test('陳核缺少接收對象、動作不同或確定鍵無法辨識時不傳�
   }
 });
 
-test('等待陳核授權時切換人員、速別、文號、控制項或有遮罩就停止',async t => {
+test('授權期間同值重建確定按鈕，僅點新按鈕一次',async t=>{
+  const f=setup(t);
+  f.beforeReply=()=>f.get('bbtnSure').replaceWith(f.get('bbtnSure').cloneNode());
+  await f.run();
+  assert.deepEqual(f.clicks,['bbtnSure']);
+  assert.deepEqual(f.state.aborts,[]);
+});
+
+test('等待陳核授權時切換人員、速別、文號或有遮罩就停止',async t => {
   for (const mutate of [
     f=>f.label.textContent=f.list.options[1].text='示範主管（虛構乙）',
     f=>f.list.options[0].selected=true, f=>f.get('rdoSpeed').checked=true,
-    f=>f.get('rdoGeneral').value='changed', f=>f.get('bbtnSure').replaceWith(f.get('bbtnSure').cloneNode()),
+    f=>f.get('rdoGeneral').value='changed',
     f=>f.w.history.replaceState(null,'',reviewUrl.replace(no,other)),
     f=>f.doc.body.insertAdjacentHTML('beforeend','<div class="k-overlay"></div>'),
     f=>f.doc.body.insertAdjacentHTML('beforeend','<dialog open></dialog>'),f=>f.api.id=''
@@ -266,7 +274,7 @@ test('剛好滿三分鐘、時間倒退、等待中逾期與已離頁不得動�
 });
 
 test('初次開窗暫時未就緒只重查 CLAIM，有上限且不重送 STEP',async t=>{
-  for(const transient of [2,99]) {
+  for(const transient of [2,15,100]) {
     const f=setup(t), send=f.api.sendMessage;
     let claims=0,steps=0;
     f.api.sendMessage=async m=>{
@@ -275,14 +283,14 @@ test('初次開窗暫時未就緒只重查 CLAIM，有上限且不重送 STEP',a
       return send(m);
     };
     await f.run();
-    assert.equal(claims,transient===2?3:9);
-    assert.equal(steps,transient===2?1:0);
+    assert.equal(claims,Math.min(transient+1,100));
+    assert.equal(steps,transient<100?1:0);
     assert.deepEqual(f.clicks,[]);
   }
 });
 
 test('同案新視窗遇到 pendingUrl 的拒絕回覆，只在重新核對成功後才可接續',async t=>{
-  for(const loading of [2,3]) {
+  for(const loading of [2,12,31]) {
     const f=setup(t), send=f.api.sendMessage;
     let claims=0;
     f.claim={trialOnly:true};
@@ -291,13 +299,13 @@ test('同案新視窗遇到 pendingUrl 的拒絕回覆，只在重新核對成�
       return send(m);
     };
     await f.run();
-    assert.equal(claims,3);
-    assert.deepEqual(f.state.steps.map(s=>s.phase),loading===2?['ready']:[]);
+    assert.equal(claims,Math.min(loading+1,31));
+    assert.deepEqual(f.state.steps.map(s=>s.phase),loading<31?['ready']:[]);
     assert.deepEqual(f.clicks,[]);
   }
 });
 
-test('送出授權前兩次核對，陳核按鈕、會辦方式或右欄代碼變動就停止',async t=>{
+test('送出授權前兩次核對，同值按鈕重建可繼續，會辦方式或右欄代碼變動就停止',async t=>{
   for(const key of ['submit','mode','right']) {
     const f=setup(t,broker(key==='submit'?[]:[first]));
     f.tick=()=>{
@@ -308,6 +316,12 @@ test('送出授權前兩次核對，陳核按鈕、會辦方式或右欄代碼�
       }
     };
     await f.run();
+    if(key==='submit'){
+      assert.equal(f.state.steps.filter(s=>s.phase==='ready').length,1);
+      assert.deepEqual(f.state.aborts,[]);
+      assert.equal(f.clicks.filter(x=>x==='bbtnSure').length,1);
+      continue;
+    }
     assert.ok(!f.state.steps.some(s=>s.phase==='ready'));
     assert.deepEqual(f.state.aborts,['changed']);
     assert.deepEqual(f.submits,[]);

@@ -1,7 +1,6 @@
 // 僅保存使用者選取的公文目錄控制代碼。檔案內容不寫入資料庫。
 (function(root){
  'use strict';
- const max=24*1024*1024; // 與原函、附件及歷程單檔取檔規格相同。
  async function handle(value){
    const db=await new Promise((ok,bad)=>{
      const req=indexedDB.open('chshs-mail-folder',1);
@@ -26,8 +25,8 @@
    return out;
  }
  async function read(dir,{no,subject,names,mainName,renames}){
-   if(!dir || dir.name!=='公文' || await dir.queryPermission({mode:'read'})!=='granted')return {reason:'folder'};
-   if(!/^\d{10}$/.test(no)||!subject || subject.length>500 || !Array.isArray(names)||names.length>100 ||
+   if(!dir || await dir.queryPermission({mode:'read'})!=='granted')return {reason:'folder'};
+   if(!/^\d{10}$/.test(no)||!subject || !Array.isArray(names) ||
       !names.every(good)||new Set(names.map(normal)).size!==names.length ||
       mainName && (!good(mainName)||!/\.pdf$/i.test(mainName)))return {reason:'identity'};
    const relative=root.GW_NTPC_DOWNLOADS.folderFor(no,subject);
@@ -76,7 +75,7 @@
    }
    let reusePath;
    const reports=new Map();
-   const latest=(a,b)=>b.file.lastModified-a.file.lastModified || Number(b.decided)-Number(a.decided);
+   const latest=(a,b)=>(b.file.lastModified||0)-(a.file.lastModified||0) || Number(b.decided)-Number(a.decided);
    folders.sort((a,b)=>Number(b.path===relative)-Number(a.path===relative)||b.path.localeCompare(a.path));
    for(const folder of folders)for await(const [name,node] of folder.node.entries()){
      if(node.kind!=='file'||!good(name))continue;
@@ -85,18 +84,14 @@
      const file=await node.getFile();
      if(slot===historySlot){
        const prior=reports.get(folder.path),candidate={file,decided:decidedKeys.has(key)};
-       if(file.size>0 && Number.isSafeInteger(file.lastModified) &&
-          file.lastModified>0 && file.lastModified<=Date.now()+1000 && (!prior || latest(candidate,prior)<0))
+       if(file.size>0 && (!prior || latest(candidate,prior)<0))
          reports.set(folder.path,candidate);
        continue;
      }
-     if(file.size>max)return {reason:'size'};
      if(file.size>0){reusePath??=folder.path;pool[slot].push(file);}
    }
    reusePath??=[...reports].sort((a,b)=>latest(a[1],b[1]))[0]?.[0];
    const report=reports.get(reusePath);
-   // 歷程超限也要明確回報，避免寄信流程把既有檔案判為缺件而重抓。
-   if(report?.file.size>max)return {reason:'size'};
    const files=[];
    for(const group of pool){
      if(!group.length){files.push(null);continue;}
@@ -110,7 +105,7 @@
      }
      files.push({name:best.name,b64:encode(bytes)});
    }
-   // 時間只用來選候選檔。是否能沿用須再由 SPEED 逐頁核對所有簽核意見和流程。
+   // 同案沿用對應決行狀態的歷程，不比對簽核時間。
    let history;
    if(report){
      const {file,decided}=report;

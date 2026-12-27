@@ -210,9 +210,8 @@
     if(!home && !a.fresh && !otherActive)return waiting('無法辨識目前顯示的簽核意見類別。');
     watch.forEach(name=>doc.addEventListener(name,changed,true));
     // 讀右欄意見時，左側同文號的原函仍可能補載或重新排版。
-    const good=()=>sameNumber() && !read.changed && cleanPage() && tags.every(show);
+    const good=()=>sameNumber() && !read.changed && cleanPage();
     const stampOf=rows=>JSON.stringify(rows.map(row=>[kind(row),clean(row.textContent)]));
-    const initial=stampOf(rowList());
     async function choose(tag){
       if(!good())return false;
       const original=stampOf(rowList()),changing=selected()!==tag;
@@ -241,11 +240,22 @@
       }
       return false;
     }
-    // 依原頁順序逐筆呈現，包含同處室的補充意見。不讀作者姓名，不合併相同意見。
-    function displayNotes(tag,rows=rowList()){
+    // 職稱與姓名共用同一欄，清單和暫存僅取職稱。無法辨認時保留原本的主管批示。
+    function titleOf(row){
+      const info=row.querySelector(':scope > .commtent-list-item-head .comment-info');
+      const role=clean(text(info?.querySelector(':scope > .author'))).split(/[-－–—]/)[0];
+      if(/^(?:代理|代)?校長$/.test(role))return '校長';
+      if(role.includes('主任')){
+        const unit=clean(text(info?.querySelector(':scope > .dep')));
+        return role==='主任' && /^[\u3400-\u9fff]+[處室]$/.test(unit)?unit.slice(0,-1)+role:role;
+      }
+      return '';
+    }
+    // 依原頁順序逐筆呈現，包含同處室的補充意見，不合併相同意見。
+    function noteRows(tag,rows=rowList(),fromVisibleTab=false){
       const lines=[];
       for(const row of rows){
-        if(kind(row)!==kind(tag))continue;
+        if(!fromVisibleTab && kind(row)!==kind(tag))continue;
         const body=one(all(row,':scope > .commtent-list-item-body'));
         if(!body || body.querySelector('input,textarea,select,[contenteditable=true]'))continue;
         const unit=consult?text(row.querySelector(':scope > .commtent-list-item-head .comment-info > .dep')):'';
@@ -253,17 +263,18 @@
         let content=text(body);
         if(more?.matches('a,span[role=button]') && /^(?:\.{3}|…)?顯示全部$/.test(clean(text(more))) &&
            content.endsWith(text(more)))content=content.slice(0,-text(more).length).trim()+(manager?'…':'');
-        if(content)lines.push((unit?'【'+unit+'】':'')+content);
+        if(content)lines.push({title:consult?'':titleOf(row),content:(unit?'【'+unit+'】':'')+content});
       }
-      return lines.join('\n');
+      return lines;
     }
+    const displayNotes=(tag,rows)=>noteRows(tag,rows).map(r=>r.content).join('\n');
+    const openMore=n=>n?.matches('a,span[role=button]') && !n.matches('[target],[download]') &&
+      /^(?:#|javascript:void\(0\);?|javascript:;?)?$/i.test(n.getAttribute('href')||'') &&
+      /^(?:\.{3}|…)?顯示全部$/.test(clean(text(n)));
     // 主任唯讀預覽只看同文號的右欄。SPEED 原函排版和分頁換列都可能重建節點。
     if(manager){
       const originalTab=clean(text(home));
       const liveTag=(p,name)=>one(filterTags(p).filter(n=>safeTag(n) && clean(text(n))===name));
-      const openMore=n=>n?.matches('a,span[role=button]') && !n.matches('[target],[download]') &&
-        /^(?:#|javascript:void\(0\);?|javascript:;?)?$/i.test(n.getAttribute('href')||'') &&
-        /^(?:\.{3}|…)?顯示全部$/.test(clean(text(n)));
       async function readGroup(name){
         let clicked=false,prev='',stable=0,value='';
         const expanded=new WeakSet();
@@ -312,18 +323,66 @@
       const section=(title,r)=>title+(r.value?'\n'+r.value:r.empty?'　目前無意見':'　未讀到');
       return {subject:a.subject,note:section('承辦擬辦',handling)+'\n'+section('會辦意見',co)};
     }
-    let note='',ok=false;
+    // 已決待歸只用核判結果快選。校長決行時，順帶讀承辦分頁的主任意見。
+    // 同一頁讀不到主任也不影響已取得的決行，不切會辦、不另開原函。
+    async function directors(){
+      const expanded=new WeakSet();
+      let last=[],streak=0,clicked=false;
+      for(let i=0;i<30 && sameNumber() && !read.changed;i++){
+        if(i)await wait(85);
+        const p=findPanel();
+        const tab=p && one(filterTags(p).filter(n=>safeTag(n) && clean(text(n))==='承辦'));
+        if(!tab || !cleanPage())continue;
+        if(!active(tab)){
+          if(!clicked){tab.click();clicked=true;}
+          continue;
+        }
+        // SPEED 可在「承辦」顯示其他類型的留言，直接從當下可見的列認主任職稱。
+        const rows=all(p,':scope > .aside-mod-content > .comment-list-group > li.comment-list-item')
+          .filter(row=>titleOf(row).includes('主任'));
+        if(a.fresh)for(const row of rows){
+          const link=row.querySelector(':scope > .commtent-list-item-body > :last-child');
+          if(openMore(link) && show(link) && !expanded.has(link)){
+            expanded.add(link);
+            link.click();
+          }
+        }
+        const notes=noteRows(tab,rows,true);
+        if(notes.length){
+          streak=JSON.stringify(notes)===JSON.stringify(last)?streak+1:1;
+          last=notes;
+          if(streak>=3)return last;
+        }
+      }
+      return last;
+    }
+    let note='',decision;
     try{
-      if(await choose(target))note=displayNotes(target);
+      if(await choose(target)){
+        const rows=noteRows(target);
+        note=rows.map(r=>r.content).join('\n');
+        if(!consult && rows.length){
+          const principal=rows.filter(r=>r.title==='校長');
+          if(principal.length){
+            note=principal.map(r=>r.content).join('\n');
+            const prior=rows.filter(r=>r.title!=='校長').map(r=>r.title?r:{...r,title:'主管'});
+            decision={label:'校長決行',prior};
+            if(!prior.some(row=>row.title.includes('主任'))){
+              try{decision.prior.push(...await directors());}catch{ /* 僅補充顯示 */ }
+            }
+          }else if(rows[0].title && rows.every(r=>r.title===rows[0].title)){
+            decision={label:rows[0].title+'決行',prior:[]};
+          }
+        }
+      }
       if(!note)return stop('未讀到'+label+'意見，請查看原函。');
-      ok=true;
     }finally{
-      if(home && good() && selected()!==home)ok=await choose(home) && ok;
-      if(home && stampOf(rowList())!==initial)ok=false;
+      // 已讀到的意見與切回原分頁的版面無關。只在沿用原有視窗時還原。
+      if(!a.fresh && home && good() && selected()!==home && show(home))home.click();
       clear();
     }
-    if(!ok || !good() || !cleanFields())return stop('原函內容或操作狀態已改變。');
-    return {subject:a.subject,note};
+    if(!sameNumber() || read.changed)return stop('原函已切換，請查看原頁。');
+    return {subject:a.subject,note,...(decision?{decision}:{})};
   }
 
   // 依歸檔註記頁的直屬表格列辨識。分類可由使用者選定，案次與保存年限只沿用表單。
@@ -346,9 +405,8 @@
       data[key]=cells[1];
     }
     const no=data['公文文號'];
-    if(!no || !data['主旨'] || !data['分類號'] || !data['案次號'] || !data['保存年限'])return null;
+    if(!no || !data['分類號'] || !data['案次號'] || !data['保存年限'])return null;
     if(text(no)!==a.no)return {stop:'歸檔註記文號不符。'};
-    if(Object.values(data).some(c=>c.closest('table')!==no.closest('table')))return null;
     if(data['併同歸檔紙本類型']?.querySelector('input:checked'))return {stop:'本案含紙本，請核對歸檔註記。'};
     const select=key=>one(shown(data[key],'select'));
     const value=key=>{
@@ -362,8 +420,6 @@
     const classification=value('分類號'),caseNo=value('案次號'),retention=value('保存年限');
     if(!cls || !seq)return null;
     const nativeForm=/^\/NTPC_SOD20\/ODCM\/ODCMSETFILLDATA_1\.aspx$/i.test(location.pathname);
-    if(nativeForm && (cls.id!=='ctl00_SubPlace_cboFILE_CODE_drpCodeName' || seq.id!=='ctl00_SubPlace_cboFILE_CASE_drpCodeName' ||
-        !data['保存年限'].querySelector('#ctl00_SubPlace_txtSAVE_YEAR')))return {stop:'歸檔欄位已變更，請核對原頁。'};
     // 從已核對的歸檔註記讀分類選單。只取顯示的分類代碼與名稱，不保留 option.value、案次或表單內容。
     let catalog;
     if(nativeForm && (phase==='inspect' || phase==='choose')){
@@ -375,13 +431,13 @@
       }
     }
     if(phase==='inspect'){
-      if(!nativeForm || !one(shown(document,'#ctl00_SubPlace_bbtnSAVE:not(:disabled)')))return null;
+      if(!nativeForm)return null;
       return {same:true,classification,caseNo,retention,catalog};
     }
     if(a.resumeDoc && !nativeForm)return {stop:'原歸檔註記已不在本頁，未送出。'};
     if(phase==='choose' && !a.cls && !classification && !code(cls.selectedOptions[0]))
       return {stop:'原站沒有預設分類。請保留歸檔註記，從單筆判存選擇分類後接續。尚未按確定。',unsubmitted:true,catalog};
-    if(phase==='choose' && a.cls && (classification!==a.cls || code(cls.selectedOptions[0])!==a.cls)){
+    if(phase==='choose' && a.cls && (classification!==a.cls)){
       const target=one([...cls.options].filter(o=>code(o)===a.cls && !o.disabled));
       if(!target || cls.disabled)return {stop:'找不到指定分類，請在歸檔註記核對。',catalog};
       cls.selectedIndex=target.index;
@@ -390,9 +446,7 @@
     }
     const ok=one(shown(document,'button,input[type=submit],input[type=button]').filter(b=>
       clean(b.tagName==='INPUT'?b.value:b.textContent)==='確定' && !b.matches(':disabled,[aria-disabled=true]')));
-    if(!ok || nativeForm && ok.id!=='ctl00_SubPlace_bbtnSAVE' || !classification || (a.cls && a.cls!==classification) || code(cls.selectedOptions[0])!==classification ||
-       !/^[a-z0-9_.]+$/i.test(classification) || !/^\d+$/.test(caseNo) || code(seq.selectedOptions[0])!==caseNo ||
-       !/^(?:永久|[1-9]\d*年?)$/.test(retention))return null;
+    if(!ok || !classification || (a.cls && a.cls!==classification) || !caseNo || !retention)return null;
     const record={classification,caseNo,retention,subject:a.subject,defaultsVerified:true,enabled:true};
     if(phase!=='confirm')return catalog?{...record,catalog}:record;
     if(!expected || Object.keys(record).some(k=>record[k]!==expected[k]))return {stop:'確定前歸檔內容已改變。'};
@@ -490,7 +544,7 @@
     function remember(key,subject,result,time=Date.now()){
       const old=decisions.get(key);
       const failures=result.ok?0:1+(old?.subject===subject && time-old.time<180000?old.failures:0);
-      const record={subject,result,time,failures,expires:time+(result.ok?previewLifetime:failures===1?15000:180000)};
+      const record={subject,result,time,failures,expires:time+(result.ok?previewLifetime:failures===1?5000:15000)};
       decisions.set(key,record);
       setTimeout(()=>{if(decisions.get(key)===record)decisions.delete(key);},Math.max(180000,record.expires-Date.now()));
       return record;
@@ -502,11 +556,12 @@
         const rows=(await sessionStore.get(name))[name];
         if(!Array.isArray(rows))return;
         for(const r of rows.slice(-200)){
+          if(r?.decision?.label==='校長決行' && !r.decision.prior?.length && !r.directorsRead)continue;
           if(!/^\d{10}$/.test(r?.docNo) || typeof r.subject!=='string' || !r.subject.trim() ||
              typeof r.note!=='string' || !r.note.trim() ||
              !Number.isSafeInteger(r.time) || r.time>Date.now() || Date.now()-r.time>=previewLifetime)continue;
           const key=peekKey(s,r);
-          if(!decisions.has(key))remember(key,r.subject,{ok:true,docNo:r.docNo,subject:r.subject,note:r.note,...scope(r)},r.time);
+          if(!decisions.has(key))remember(key,r.subject,{ok:true,docNo:r.docNo,subject:r.subject,note:r.note,decision:r.decision,...scope(r)},r.time);
         }
       }catch{ /* 仍可沿用背景記憶體和原清單。 */ }
     }
@@ -515,8 +570,8 @@
       const rows=[];
       for(const [key,{time,result,expires}] of decisions){
         if(!key.startsWith(s.tab.id+'/') || !result.ok || expires<=Date.now() || time>Date.now())continue;
-        const {docNo,subject,note}=result;
-        rows.push({docNo,subject,note,time,...scope(result)});
+        const {docNo,subject,note,decision}=result;
+        rows.push({docNo,subject,note,...(decision?{decision,directorsRead:true}:{}),time,...scope(result)});
       }
       try{
         await sessionStore.set({[cacheKey(s.tab.id)]:rows.sort((a,b)=>a.time-b.time).slice(-200)});
@@ -572,7 +627,7 @@
     }
     // 清單每次因原函關窗重畫時，一次交回已讀的批示。此路徑絕不開原函或開始判存。
     async function restore(m,s){
-      if(!s.documentId || !Array.isArray(m.rows) || !m.rows.length || m.rows.length>200 ||
+      if(!s.documentId || !Array.isArray(m.rows) || !m.rows.length ||
           !m.rows.every(r=>/^\d{10}$/.test(r?.docNo) && typeof r.subject==='string' && r.subject.trim()))
         return {ok:false};
       const rows=[];
@@ -701,7 +756,7 @@
             reason=result?.waiting || (m.reviewRole?'未讀到承辦或會辦意見':consult?'未讀到會辦意見':'未讀到核判意見');
             if(result?.subject===a.subject && typeof result.note==='string' && result.note.trim()){
               if(!await confirm())return failed('清單已變更');
-              const reply={ok:true,note:result.note,docNo:m.docNo,subject:a.subject,...scope(m)};
+              const reply={ok:true,note:result.note,decision:result.decision,docNo:m.docNo,subject:a.subject,...scope(m)};
               record=remember(key,m.subject,reply);
               await saveSession(s);
               return {...reply,expires:record.expires};
@@ -721,7 +776,7 @@
             // 逾時案件的冷卻時間從本次結束起算，避免關窗觸發清單重整後立刻又開同一件。
             record.result=refused(reason);
             record.time=Date.now();
-            record.expires=record.time+(record.failures===1?15000:180000);
+            record.expires=record.time+(record.failures===1?5000:15000);
           }
           if(target?.fresh && children.has(target.tabId)){
             if(record && check?.reopen)Object.assign(record,{reopen:check.reopen,doc:s.documentId,frame:s.frameId});
@@ -925,7 +980,7 @@
               return;
             }
             return r;
-          },ctx,25000);
+          },ctx,180000);
           if(!ctx.valid())return;
           forget();
           if(!result || result.stop)return result||stop(reason);
@@ -1088,7 +1143,7 @@
           current.readProgress(s,m);
           return refused(prefix+current.state().message+' 這次未重複啟動。');
         }
-        if(!Array.isArray(m.items) || !m.items.length || m.items.length>200 ||
+        if(!Array.isArray(m.items) || !m.items.length ||
            m.items.some(r=>!r || r.role!=='DeciWaitFill' || typeof r.subject!=='string' || !r.subject.trim() ||
              !/^\d{10}$/.test(r.docNo) || !['','存查'].includes(r.method) ||
              (r.resumeDoc!==undefined && (m.items.length!==1 || typeof r.resumeDoc!=='string' || !/^[0-9a-f-]{32,36}$/i.test(r.resumeDoc)))))

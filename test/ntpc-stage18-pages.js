@@ -21,7 +21,8 @@ test('立即更新接受另一份已儲存的設定，未存、失聯或換頁�
   const settings={...request,contextType:'TAB',frameId:0,documentUrl:'chrome-extension://local/options.html#sec-me'};
   assert.equal(await api.busy(false,request),true);
   f.contexts.push(settings);
-  assert.equal(await api.busy(),true);
+  assert.equal(await api.busy(),false);
+  assert.equal(api.reopen(),true);
   assert.equal(await api.busy(true,request),false);
   assert.equal(await api.busy(true,{...request,documentId:randomUUID()}),true);
   f.contexts.push({...settings,tabId:43});
@@ -32,7 +33,7 @@ test('立即更新接受另一份已儲存的設定，未存、失聯或換頁�
   assert.match(api.reason(),/設定.*未儲存/);
   f.dirty=false;
   assert.equal(await api.busy(true,request),false);
-  assert.equal(await api.busy(true),true);
+  assert.equal(await api.busy(true),false);
   f.contexts.pop();
   settings.documentUrl='chrome-extension://local/local-preview.html';
   assert.equal(await api.busy(true,request),true);
@@ -43,7 +44,7 @@ function fixture(t){
   const f={tabs,contexts,frames,calls,local};
   const chrome={
     permissions:{contains:async()=>true},
-    runtime:{getContexts:async()=>contexts,getManifest:()=>manifest,getURL:file=>'chrome-extension://local/'+file,sendMessage:async m=>{if(m.type!=='NTPC_UPDATE_SETTINGS_STATE'||m.tabId!==43||Object.keys(m).length!==2)return forbid();return {dirty:f.dirty};}},
+    runtime:{getContexts:async()=>contexts,getManifest:()=>manifest,getURL:file=>'chrome-extension://local/'+file,sendMessage:async m=>{if(m.type!=='NTPC_UPDATE_SETTINGS_STATE'||![42,43,93].includes(m.tabId)||Object.keys(m).length!==2)return forbid();return {dirty:m.tabId===43?f.dirty:false};}},
     tabs:{query:async({url})=>{assert.ok(url.every(s=>s.startsWith('https://')));return tabs;},reload:forbid,remove:forbid,update:forbid},
     storage:{local:{
       get:async k=>({[k]:k==='gwConfig'?{createUrl:school}:structuredClone(local[k])}),
@@ -115,24 +116,28 @@ test('未開工作頁可更新，擴充功能設定、預覽或彈窗均延後',
   assert.deepEqual(f.calls,[]);
   assert.deepEqual(f.local,{});
 });
-test('SPEED、流程、報表及其他公文頁、登入和載入中頁面均不檢查內文',async t=>{
+test('更新只詢問 SPEED 與流程工作狀態，略過報表、查詢與登入',async t=>{
   const f=fixture(t),api=f.load();
   for(const url of [doc+'/SPEED30/SUPERDESK/SUPERDESK/Editor',doc+'/NTPC_SOD20/ODCM/ODCMPRESETFLOW.aspx',
     doc+'/NTPC_SOD20/OdPub/ReportViewer.aspx',doc+'/other',school.replace('home','index')]){
     f.tabs[0]={id:1,url,status:'complete'};
-    assert.equal(await api.busy(),true);
+    assert.equal(await api.busy(),false);
   }
-  for(const extra of [{status:'loading'},{frozen:true},{discarded:true},{incognito:true},{pendingUrl:school}]){
+  for(const extra of [{status:'loading'},{incognito:true},{pendingUrl:school}]){
     f.tabs[0]={id:1,url:clerk,status:'complete',...extra};
     assert.equal(await api.busy(),true);
   }
-  assert.deepEqual(f.calls,[]);
+  for(const extra of [{frozen:true},{discarded:true}]){
+    f.tabs[0]={id:1,url:clerk,status:'complete',...extra};
+    assert.equal(await api.busy(),false);
+  }
+  assert.equal(f.calls.length,2);
 });
 test('有勾選、選單、表單、附件、已收合校網草稿或無法檢查時都不先移除按鈕',async t=>{
   const f=fixture(t),api=f.load(),a=await f.add(clerk),b=await f.add(school);
   for(const [p,tag] of [[a,'<input type=checkbox checked>'],[a,'<dialog open></dialog>'],[a,'<textarea></textarea>'],
     [a,'<details open class="gw-ntpc-more"></details>'],[a,'<div class="gw-ntpc-archive-dialog"></div>'],
-    [b,'<form hidden id="C11_RightList_FullForm"></form>'],[b,'<input type=file>'],[b,'<aside id="gw-ntpc-notice-review"></aside>']]){
+    [b,'<form hidden id="C11_RightList_FullForm"><input id="TB_pt_name" value="試填"></form>'],[b,'<textarea name="TB_pt_detail">草稿</textarea>'],[b,'<aside id="gw-ntpc-notice-review"></aside>']]){
     const el=p.w.document.createElement('div');el.innerHTML=tag;p.w.document.body.append(el);
     assert.equal(await api.busy(true),true,tag);el.remove();
   }
@@ -158,15 +163,16 @@ test('管理頁曾重載，未刷新且沒有連線的空白校網首頁可在�
   assert.equal(f.calls.filter(x=>x.files).length,1);
   assert.equal(p.w.document.body.innerHTML,original);
 });
-test('斷線的校網頁有試填稿、選檔、登入或編輯標記時仍暫緩，絕不重新注入',async t=>{
+test('斷線的校網頁有試填稿或已選附件時仍暫緩，絕不重新注入',async t=>{
   const f=fixture(t),api=f.load(),p=await f.add(school);
   p.w.GW_NTPC_UPDATE_CLEANUP();
   delete p.w.__gongwenPanel;
   f.freshWorld();
-  for(const tag of ['<input id="TB_pt_name" hidden>','<input type="file">','<input type="password">',
-    '<div contenteditable="true"></div>','<form id="C11_RightList_FullForm"></form>','<textarea></textarea>']){
+  for(const tag of ['<input id="TB_pt_name" hidden value="測試">','<input type="file">','<textarea name="TB_pt_detail">內容</textarea>',
+    '<form id="C11_RightList_FullForm"><div contenteditable="true">試填</div></form>']){
     p.w.document.body.innerHTML=tag;
     const node=p.w.document.body.firstChild;
+    if(node.type==='file')Object.defineProperty(node,'files',{value:[{}]});
     assert.equal(await api.busy(true),true);
     assert.equal(p.w.document.body.firstChild,node);
   }
@@ -218,7 +224,7 @@ test('背景重啟時即使舊版全域變數仍在也要完整載入新版腳�
 test('第二頁在清理前開始操作，第一頁就地復原，不碰新稿',async t=>{
   const f=fixture(t),api=f.load(),a=await f.add(clerk),b=await f.add(school);
   f.before=(action,p)=>{
-    if(action==='clean' && p===b)b.w.document.body.innerHTML='<form id="C11_RightList_FullForm"></form>';
+    if(action==='clean' && p===b)b.w.document.body.innerHTML='<form id="C11_RightList_FullForm"><input id="TB_pt_name" value="試填"></form>';
   };
   assert.equal(await api.busy(true),true);
   assert.equal(a.w.document.querySelectorAll('.gw-ntpc-sign').length,1);
@@ -234,7 +240,7 @@ for(const mode of ['改頁','新稿','逾期','偽造類型','寫入失敗'])tes
   else{
     f.freshWorld();
     if(mode==='改頁')p.documentId=randomUUID();
-    if(mode==='新稿')p.w.document.body.innerHTML='<input id="TB_pt_name">';
+    if(mode==='新稿')p.w.document.body.innerHTML='<input id="TB_pt_name" value="草稿">';
     if(mode==='逾期')f.local[key].at-=180000;
     if(mode==='偽造類型')f.local[key].pages[0].kind='editor';
     assert.equal(await f.load().reconnect(),false);

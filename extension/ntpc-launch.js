@@ -72,7 +72,7 @@
         if(b.phase===phase && b.nonce===nonce && !tabs.some(t=>t.id===editorTab)){
           if(phase==='closing')b.phase='ready';
           else if(!b.missingAt)b.missingAt=Date.now();
-          else if(Date.now()-b.missingAt>=1500)finishBatch(b,'unknown');
+          else if(Date.now()-b.missingAt>=15000)finishBatch(b,'unknown');
         }else b.missingAt=0;
       }
     }else return deny();
@@ -385,7 +385,8 @@
               reused+added!==count+1 || !['reused','memory','saved'].includes(history))
               return finish(false,reply?.note || '同案檔案未能核對，請查看資料夾。');
             const note=history==='saved'?'已存最新歷程':history==='memory'?'未決行，保留原歷程':'沿用歷程';
-            return finish(true,'✓ 沿用 '+reused+' 件、補存 '+added+' 件，'+note+'。',history!=='memory');
+            const warning=reply.opinionWarning?'簽核意見有差異，請核對歷程 PDF。':'';
+            return finish(true,'✓ 沿用 '+reused+' 件、補存 '+added+' 件，'+note+'。'+warning,history!=='memory');
           }
           if(!j.download && ['loading','changed','unsettled'].includes(reply?.code)){await wait();continue;}
           const check=(reply?.pdf || reply?.count) ? j.receipt || await j.download?.done() : null;
@@ -404,7 +405,8 @@
                 result==='response'?'報表未回傳完整歷程 PDF。':
                 result==='report'?'報表未完成匯出，未存歷程。':
                 result==='verify'?'歷程 PDF 核對或存檔未完成，請查同案資料夾。':noHistory;
-              return finish(true,'已存入下載／公文，原函 1 件、附件 '+reply.count+' 件。'+summary+alert,
+              const warning=result==='saved' && reply.opinionWarning?'簽核意見有差異，請核對歷程 PDF。':'';
+              return finish(true,'已存入下載／公文，原函 1 件、附件 '+reply.count+' 件。'+summary+warning+alert,
                 !!j.receipt?.ok && j.proofChecked && result==='saved' && !reply.outside && !reply.missing && !check.webRequested);
             }
             if(check)return finish(false,'分案未完成。預計 '+(reply.count+1)+' 件，辨識附件檔名 '+check.listed+' 件，符合 '+check.matched+' 件，已存 '+check.received+' 件。'+check.reason+alert);
@@ -430,7 +432,7 @@
   }
   function offer(j){
     clearTimeout(j.openTimer);
-    j.claimTimer=setTimeout(()=>clear(j,j.probed?'claim':'loading'),25000);
+    j.claimTimer=setTimeout(()=>clear(j,j.probed?'claim':'loading'),60000);
     j.probe=probe(j).catch(()=>false);
     j.probe.then(ok=>{
       if(!ok)return clear(j,'probe');
@@ -567,7 +569,7 @@
       // 原站有時只把舊視窗移到前景，或被快顯視窗設定擋下，沒有新的文件可領案。
       j.openTimer=setTimeout(()=>{
         if(live(j) && !j.probe){j.noWindow=true;clear(j,'window');}
-      },25000);
+      },60000);
       j.timer=setTimeout(()=>clear(j),ttl);
       if(!review || manager(data.role) && data.reviewAction){
         const existing=await findEditor(j,true);

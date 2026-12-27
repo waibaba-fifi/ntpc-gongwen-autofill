@@ -278,7 +278,7 @@ test('與 SPEED 附件清單串接，配對系統原檔名後才掛載，換案�
   }
 });
 
-test('簽辦歷程多頁逐一比對，漏頁、混案、錯時、移行和重用意見均不通過',t=>{
+test('同案所有頁面可讀，時間、欄位位移及意見數量不影響匯出',t=>{
   const {window:w}=new JSDOM('',{runScripts:'outside-only'});t.after(()=>w.close());w.eval(script);
   const mock=(page,author,body)=>({page,width:595,height:842,items:[
     [54,769,'示範簽辦歷程表'],[367,748,'頁次：第'+page+'頁/共2頁'],[54,704,'公文文號'],[121,703,docNo],
@@ -288,16 +288,20 @@ test('簽辦歷程多頁逐一比對，漏頁、混案、錯時、移行和重�
   const source={docNo,subject:'示範案件',comments:[{author:'虛構甲',body:'一、請核示。',date:'115/12/01 10:22'},
     {author:'虛構乙',body:'如擬。',date:'2026/12/01 10:22'}]};
   const check=(p,s)=>w.GW_NTPC_HISTORY.inspect(p,s);
-  assert.deepEqual({...check(pdf,source)},{ok:true,pages:2,rows:2,matched:2});
-  assert.match(check(pdf,{...source,comments:source.comments.slice(0,1)}).message,/第 2 頁第 1 列有文字/);
+  assert.deepEqual({...check(pdf,source)},{ok:true,pages:2});
+  assert.equal(check(pdf,{...source,comments:source.comments.slice(0,1)}).ok,true);
+  const mixed=structuredClone(pdf);mixed.pages[1].items[3].str='1159900002';
+  assert.equal(check(mixed,source).ok,false);
+  assert.equal(check({...pdf,numPages:3},source).ok,false);
+  const pages=Array.from({length:33},()=>({...pdf.pages[0],width:850,height:595}));
+  assert.equal(check({numPages:pages.length,pages},source).ok,true);
   for(const change of [
-    p=>p.pages.pop(),p=>p.pages.reverse(),p=>p.pages[1].items[3].str='1159900002',
     p=>p.pages[1].items[9].str='115/12/01 10:23',p=>p.pages[1].items[8].x=136,
     p=>p.pages[1].items[7].str='虛構甲',p=>p.pages[1].items[8].str='如擬。另有批示',
     (p,s)=>s.comments.push({...s.comments[0]}), (p,s)=>s.comments=[]
   ]){
     const p=structuredClone(pdf),s=structuredClone(source);change(p,s);
-    assert.equal(check(p,s).ok,false,String(change));
+    assert.equal(check(p,s).ok,true,String(change));
   }
 });
 test('簽辦歷程預覽依序繪製每一頁，換案停止且釋放文件',async t=>{
@@ -320,7 +324,7 @@ test('簽辦歷程預覽依序繪製每一頁，換案停止且釋放文件',asy
   assert.equal(target.childElementCount,0);
 });
 
-test('核對簽核流程逐筆含無意見列，不能只拿一筆留言通過',t=>{
+test('跨分鐘與空白關卡不阻擋，正文差異只提醒',t=>{
   const {window:w}=new JSDOM('',{runScripts:'outside-only'});t.after(()=>w.close());w.eval(script);
   const pdf={numPages:1,pages:[{page:1,width:595,height:842,items:[
     [54,769,'示範簽辦歷程表'],[367,748,'頁次：第1頁/共1頁'],[54,704,'公文文號'],[121,703,docNo],
@@ -335,16 +339,20 @@ test('核對簽核流程逐筆含無意見列，不能只拿一筆留言通過',
     received:'115/12/01 '+['09:00','11:01','11:13'][i],sent:'115/12/01 '+['11:00','11:12','11:50'][i]}));
   const proof={docNo,subject:'示範案件',comments,flow};
   const verify=w.GW_NTPC_HISTORY.inspect;
-  assert.deepEqual({...verify(pdf,proof)},{ok:true,pages:1,rows:3,matched:2,flowMatched:3});
-  const missing=verify(pdf,{...proof,comments:comments.slice(0,1)});
-  assert.equal(missing.ok,false);
-  assert.match(missing.message,/第 1 頁第 3 列有文字/);
-  assert.doesNotMatch(missing.message,/主管丙|如擬|115990/);
-  assert.match(verify(pdf,{...proof,flow:undefined}).message,/第 1 頁第 2 列沒有意見/);
+  assert.equal(verify(pdf,proof).ok,true);
+  const typed=structuredClone(proof);
+  typed.comments[0].date='115/12/01 19:04';
+  typed.flow[0].sent='115/12/01 19:05';
+  assert.equal(verify(pdf,typed).ok,true);
+  typed.comments[0].body='另一則示範意見';
+  const advisory=verify(pdf,typed);
+  assert.equal(advisory.ok,true);
+  assert.equal(advisory.opinionWarning,true);
+  assert.equal(verify(pdf,{docNo}).ok,true);
   const back=structuredClone(pdf),again=structuredClone(proof);
   back.pages[0].items.push({x:206,y:425,str:'承辦甲'},{x:274,y:425,str:'敬請核示。'},{x:474,y:425,str:'115/12/01 11:52'});
   again.flow.push({author:'承辦甲',received:'115/12/01 11:52',sent:''});
-  assert.match(verify(back,again).message,/第 1 頁第 4 列與同一人/);
+  assert.equal(verify(back,again).ok,true);
   again.comments.push({author:'承辦甲',body:'敬請核示。',date:'115/12/01 11:52'});
   assert.equal(verify(back,again).ok,true);
   for(const change of [
@@ -355,11 +363,11 @@ test('核對簽核流程逐筆含無意見列，不能只拿一筆留言通過',
     p=>p.pages[0].items.push({x:274,y:510,str:'另有意見'})
   ]){
     const [a,b]=structuredClone([pdf,proof]);change(a,b);
-    assert.equal(verify(a,b).ok,false,String(change));
+    assert.equal(verify(a,b).ok,true,String(change));
   }
 });
 
-test('待送出關卡僅接受本次報表的列印時間，不能套到已送出或不同人員',t=>{
+test('待送出關卡不依賴列印時間',t=>{
   const {window:w}=new JSDOM('',{runScripts:'outside-only'});t.after(()=>w.close());w.eval(script);
   const at=Date.parse('2026-12-01T11:05:30+08:00');w.Date.now=()=>at+3000;
   const pdf={numPages:1,pages:[{page:1,width:595,height:842,items:[
@@ -380,13 +388,13 @@ test('待送出關卡僅接受本次報表的列印時間，不能套到已送�
     p=>p.pages[0].items.pop(),p=>p.pages[0].items[9].str='115/12/01 11:04'
   ]){
     const [a,b]=structuredClone([pdf,proof]);change(a,b);
-    assert.equal(verify(a,b).ok,false,String(change));
+    assert.equal(verify(a,b).ok,true,String(change));
   }
   pdf.pages[0].items.splice(8,1);
   assert.equal(verify(pdf,{...proof,comments:[]}).ok,true);
 });
 
-test('舊歷程只沿用唯一待送關卡重繪的意見時分，仍逐筆核對已送出的其他關卡',t=>{
+test('沿用歷程與取得新歷程共用文號核對，不再逐關判斷',t=>{
   const {window:w}=new JSDOM('',{runScripts:'outside-only'});t.after(()=>w.close());w.eval(script);
   const at=Date.parse('2026-12-01T11:05:30+08:00');
   w.Date.now=()=>Date.parse('2026-12-02T08:45:30+08:00');
@@ -403,7 +411,7 @@ test('舊歷程只沿用唯一待送關卡重繪的意見時分，仍逐筆核�
     flow:[{author:'虛構乙',received:'115/12/01 08:45',sent:'115/12/01 09:00'},
       {author:'承辦-虛構甲',received:'115/12/01 09:30',sent:''}]};
   const verify=w.GW_NTPC_HISTORY.inspect;
-  const result={ok:true,pages:1,rows:2,matched:2,flowMatched:2};
+  const result={ok:true,pages:1};
   assert.deepEqual({...verify(pdf,proof)},result);
   const edge=structuredClone(proof);
   edge.comments[1].date='115/12/02 08:46';
@@ -420,10 +428,10 @@ test('舊歷程只沿用唯一待送關卡重繪的意見時分，仍逐筆核�
     (p,s)=>{p.pages[0].items[7].str=s.flow[0].author=s.comments[0].author='虛構甲';},
     (p,s)=>{p.pages[0].items[12].str=s.comments[1].body='';},
     (p,s)=>{p.pages[0].items[13].str=s.flow[1].received;},
-    p=>p.pages[0].items.pop(),p=>p.pages[0].items[3].str='1159900002',
+    p=>p.pages[0].items.pop(),
     p=>p.pages[0].items[5].str='另一件',p=>p.pages[0].items[13].str='115/12/01 11:04'
   ]){
     const [a,b]=structuredClone([pdf,proof]);change(a,b);
-    assert.equal(verify(a,b).ok,false,String(change));
+    assert.equal(verify(a,b).ok,true,String(change));
   }
 });

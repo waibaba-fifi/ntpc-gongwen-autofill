@@ -20,8 +20,8 @@ function settings() {
 
 test('只允許 storage、downloads、alarms、scripting 、公文主機及按校申請的選用主機，送件腳本限指定流程頁及最上層視窗', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '1.9.63.117');
-  assert.equal(manifest.version_name, '1.9.63.117 新北版');
+  assert.equal(manifest.version, '1.9.63.128');
+  assert.equal(manifest.version_name, '1.9.63.128 新北版');
   assert.match(manifest.name, /新北版/);
   assert.deepEqual(manifest.permissions, ['storage','downloads','alarms','scripting']);
   assert.deepEqual(manifest.host_permissions.sort(), [docHost + '/*'].sort());
@@ -477,6 +477,11 @@ test('問題回報只複製固定文字、版本及已知代碼，無法把錯�
   const msg=ed.problemText(unsafe,unsafe);
   assert.ok(msg.includes(f.w.chrome.runtime.getManifest().version));
   assert.doesNotMatch(msg,/1159900001|內部意見|檔案|example/);
+  for(const [why,step] of [['公告分類尚未載入','選取公告分類'],['找不到新增入口','開啟新增公告'],['新增資訊尚未就緒','載入新增資訊'],['新稿已有資訊','保留現有新稿']]){
+    const report=ed.problemText('notice',ed.noticeReason({message:why+unsafe}));
+    assert.ok(report.includes(step));
+    assert.doesNotMatch(report,/1159900001|內部意見|檔案.pdf|example/);
+  }
   assert.match(ed.problemText('list','route'),/清單簽辦[\s\S]*route/);
   assert.doesNotMatch(ed.problemText('speed','toString'),/toString/);
   assert.deepEqual(f.writes,[]);
@@ -993,7 +998,7 @@ test('舊版分類僅留給原校，未授權或找不到公告模組仍保留�
   assert.equal(ed.schoolTopic('示範研習'),'training');
   assert.equal(ed.schoolTopic('示範比賽'),'contest');
   for(const url of ['https://ntpc.edu.tw','https://*.ntpc.edu.tw','https://fake.ntpc.edu.tw.example.org',
-    'http://demo.ntpc.edu.tw','https://demo.ntpc.edu.tw/platform/home.php?token=test']){
+    'http://demo.ntpc.edu.tw','https://demo.ntpc.edu.tw/platform/home.php?category=demo']){
     assert.equal(ed.normalizeCreateUrl(url),'');
   }
   const f=await options(t,{...ed.defaults,createUrl:rpage});

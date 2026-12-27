@@ -864,7 +864,7 @@
         <div style="font-size:13px;color:#0f766e;margin-bottom:6px;">${spdBadge}附件已於記憶體整理完成，不會自動塞滿下載資料夾（要夾檔時點下方「⬇ 存所選附件」）。</div>
         ${draft.skipped && draft.skipped.length ? `<div style="font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:5px 8px;margin-bottom:8px;">已自動略過干擾檔：${esc(draft.skipped.join('、'))}</div>` : ''}
         <label style="font-weight:700;font-size:13px;">收件人（選填，可點群組一鍵帶入）</label>
-        <input type="text" class="gw-email-field" id="gw-em-to" placeholder="例：a@school.tyc.edu.tw, b@school.tyc.edu.tw">
+        <input type="text" class="gw-email-field" id="gw-em-to" placeholder="例：a@example.org, b@example.org">
         ${groups.length ? `<div class="gw-grp-chips">${groups.map((g, gi) => `<button type="button" class="gw-grp-chip" data-gi="${gi}">＋ ${esc(g.name)}</button>`).join('')}</div>` : ''}
         <label style="font-weight:700;font-size:13px;">信件主旨</label>
         <input type="text" class="gw-email-field" id="gw-em-subj" value="${esc(draft.subject)}">
@@ -1660,7 +1660,7 @@
     const tools=globalThis.GW_NTPC_LIST_TOOLS?.mount(doc,bar,()=>[...entries.values()],openPreview,clerk ? openMail : null);
     const archive=globalThis.GW_NTPC_ARCHIVE_UI?.mount(doc,bar,()=>[...entries.values()],
       globalThis.GW_NTPC_ARCHIVE?.connect?.(doc,bar,clerk?inbox:rightFrame) || globalThis.GW_NTPC_ARCHIVE?.create());
-    const reviewRole=key=>clerk?key==='InArea':key==='SubPreFlowArea'||key==='WaitAuditArea';
+    const reviewRole=tabName=>clerk?tabName==='InArea':tabName==='SubPreFlowArea'||tabName==='WaitAuditArea';
     const reviewBatch=!clerk && globalThis.GW_NTPC_REVIEW_BATCH?.mount(doc,bar,{
       entries:()=>[...entries.values()],active,refresh,archive,flash,
       signing:()=>!!stopWatching,valid:rightFrame
@@ -1882,7 +1882,7 @@
           attachments:'附件件數、格式或外站檔案待核對。',noHistory:'簽核意見或流程尚未顯示完整。',
           history:'完整歷程尚未核對完成，請看 SPEED 提示。',folder:'請在寄信設定連結「公文」資料夾。',
           original:'現有原函無法與本案主旨核對。',download:'補存檔案未完成，請檢查下載紀錄。',
-          ambiguous:'同案有多份內容不同的同名檔。',size:'有檔案超過單檔讀取上限 24 MiB。',identity:'本案檔名或格式無法辨識。',
+          ambiguous:'同案有多份內容不同的同名檔。',size:'檔案超過可讀取的大小。',identity:'本案檔名或格式無法辨識。',
           unavailable:'所選公文資料夾目前無法讀取。',gmail:'Gmail 尚未確認附檔，請查看草稿。'};
         return detail[r?.code] || (r?.needEditor?'未開啟 SPEED，請檢查彈出視窗。':r?.loading?detail.loading:fallback);
       };
@@ -2585,7 +2585,7 @@
       // 同稿完成或連線中斷時不重做。若明確退回，核對後可再次手動試填。
       trial.disabled = result?.ok !== false || rendered !== JSON.stringify(read()) || !isCurrent();
       status.textContent = result?.message || '連線中斷，請先檢查校網新稿，不要重複試填。';
-      if(!result?.ok)globalThis.GW_EDITION?.problemButton?.(status,'notice',result?.code);
+      if(!result?.ok)globalThis.GW_EDITION?.problemButton?.(status,'notice',globalThis.GW_EDITION.noticeReason(result));
       return result;
     }
     let pendingSource;

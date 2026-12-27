@@ -20,8 +20,8 @@
     return root.caseFolder?.({docNo:no,subject:title},title) || '公文/'+month+'/'+no+(title?'_'+title:'');
   }
   function begin({no,subject,names,count,incognito,includePdf=true,mailOnly=false,mainName,renames,priorFolder},live){
-    if(current || !/^\d{10}$/.test(no)||typeof subject!=='string'||subject.length>500||
-       !Number.isSafeInteger(count)||count<0||count>100||!Array.isArray(names)||names.length>100||
+    if(current || !/^\d{10}$/.test(no)||typeof subject!=='string'||
+       !Number.isSafeInteger(count)||count<0||!Array.isArray(names)||
        names.some(x=>!good(x)))return;
     // 下載的邏輯名稱固定供同案比對。只為已核對的匯出 PDF 指定本機顯示名稱。
     const keyName=no+'_原函.pdf';
@@ -65,7 +65,7 @@
       catch{return;} // 網站不接受跨站讀取，交給原生下載。
       if(!active() || header.type==='opaqueredirect' || header.redirected)throw Error();
       const size=Number(header.headers.get('content-length'));
-      if(!staticPdf(header) || !Number.isSafeInteger(size) || size<10 || size+reserved>16*1024*1024)return;
+      if(!staticPdf(header) || !Number.isSafeInteger(size) || size<10)return;
       reserved+=size;
       const response=await root.fetch(file.url,{...options,method:'GET',signal:root.AbortSignal.timeout(12000)});
       const reader=response.body?.getReader();
@@ -124,7 +124,7 @@
       if(draft && (!mailOnly || count!==1 || includePdf || ![no+'_核准通知.eml',no+'_一般轉寄.eml'].includes(name) ||
           typeof b64!=='string' || !b64.startsWith('WC1VbnNlbnQ6IDE')))return false;
       if(current!==j || !live() || !good(name) || typeof b64!=='string' || !b64.length ||
-         b64.length>32*1024*1024 || !/^[a-z\d+/]+=*$/i.test(b64) || b64.length%4 ||
+         !/^[a-z\d+/]+=*$/i.test(b64) || b64.length%4 ||
          (!draft && !/\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|zip|rar|7z|csv|rtf|png|jpe?g|gif|webp|bmp)$/i.test(name)))return false;
       // RPage 也接受這些附件。只檢查本次已取得的檔頭，不為同步存檔另抓一次。
       if(/\.(?:gif|webp|bmp|od[fg])$/i.test(name)){

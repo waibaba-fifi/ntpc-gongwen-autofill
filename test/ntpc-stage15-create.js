@@ -42,7 +42,7 @@ function fixture(t, code='159', url=home+hash, observeDefault=false) {
     if (e.target===left) {
       f.clicks.push('分類');
       f.select();
-    } else if (e.target===add) {
+    } else if (e.target===f.add) {
       f.clicks.push('清單新增');
       f.show();
     } else block();
@@ -165,7 +165,13 @@ test('右側不是唯一可見的非表單新增或指向其他頁時，不點�
   }
 });
 
-test('每次點擊前及開啟後再次核對，工作過期、無回覆或 DOM 被換即停止',async t=>{
+test('同分類的新增連結重繪仍只開一次',async t=>{
+  const f=fixture(t);
+  f.valid=async()=>{ if(f.checks===2){const copy=f.add.cloneNode(true);f.add.replaceWith(copy);f.add=copy;}return true; };
+  assert.equal((await f.run()).ok,true);
+  assert.deepEqual(f.clicks,['分類','清單新增']);
+});
+test('每次點擊前及開啟後再次核對，工作過期、無回覆或分類改變即停止',async t=>{
   for (const failedAt of [1,2,3]) {
     const f=fixture(t);
     f.valid=async()=>f.checks!==failedAt;
@@ -173,8 +179,7 @@ test('每次點擊前及開啟後再次核對，工作過期、無回覆或 DOM 
     assert.deepEqual(f.clicks,['分類','清單新增'].slice(0,failedAt-1));
   }
   for(const mutate of [
-    f=>f.add.replaceWith(f.add.cloneNode(true)),
-    f=>f.show(),
+    f=>{f.show();f.q("#TB_pt_name").value="手動草稿";},
     f=>f.w.dispatchEvent(new f.w.Event('pagehide')),
     f=>f.w.history.replaceState({},'',home),
     f=>f.doc.body.insertAdjacentHTML('beforeend','<div id="ckCode"></div>'),
@@ -215,9 +220,9 @@ test('分類沒有切換、表單未載入或缺少公告歸屬時，退回手�
   assert.deepEqual(h.clicks,['分類','清單新增']);
 });
 
-test('新稿出現後若更換表單、發現舊文、附件、錯分類或多重分類，都不再交接',async t=>{
+test('新稿出現後若換成已有內容的表單、發現舊文、附件、錯分類或多重分類，都不再交接',async t=>{
   for(const mutate of [
-    f=>{ f.form.replaceWith(f.form.cloneNode(true)); },
+    f=>{ const next=f.form.cloneNode(true);next.querySelector("#TB_pt_name").value="既有內容";f.form.replaceWith(next); },
     f=>{ f.q('#TB_pt_name').value='草稿'; },
     f=>{ f.q('#TB_pt_url').value='https://example.org/'; },
     f=>{ f.q('textarea[name=TB_pt_desc]').value='摘要'; },
@@ -242,5 +247,48 @@ test('校網分類和新增依原生監聽器換頁，取消 href 的多餘導�
   }
   assert.equal((await f.run()).ok,true);
   assert.deepEqual(events,[true,true]);
+  assert.deepEqual(f.clicks,['分類','清單新增']);
+});
+
+test('公告模組編號在頁面載入後改為 10 或 23，依目前頁籤選分類並開無效新稿',async t=>{
+  for(const n of ['10','23']){
+    const f=fixture(t);
+    for(const base of [f.doc,f.form])for(const el of [base,...base.querySelectorAll('[id]')])
+      if(el.id?.startsWith('C11'))el.id='C'+n+el.id.slice(3);
+    const box=f.doc.createElement('section');
+    box.className='showThis';box.id='C'+n;
+    box.append(f.q('#C'+n+'_LeftList_ListDiv'),f.q('#C'+n+'_RightList'));
+    f.doc.body.append(box);
+    f.doc.body.insertAdjacentHTML('afterbegin','<ul id="maintbul"><li id="T11"><a>其他</a></li><li id="T'+n+'" class="active"><a>公告模組</a></li></ul>');
+    assert.equal((await f.run()).ok,true);
+    assert.deepEqual(f.clicks,['分類','清單新增']);
+  }
+});
+
+test('分類和新增按鈕晚到，接續讀取不重點',async t=>{
+  const f=fixture(t);
+  const cell=f.left.parentNode;
+  f.left.remove();
+  f.w.setTimeout(()=>cell.append(f.left),12);
+  f.valid=async()=>{
+    if(f.checks===2){
+      f.add.remove();
+      f.w.setTimeout(()=>f.list.append(f.add),15);
+    }
+    return true;
+  };
+  assert.equal((await f.run()).ok,true);
+  assert.deepEqual(f.clicks,['分類','清單新增']);
+});
+test('分類後已打開空白稿，直接接續，不再新增',async t=>{
+  const f=fixture(t);
+  f.valid=async()=>{if(f.checks===2)f.show();return true;};
+  assert.equal((await f.run()).ok,true);
+  assert.deepEqual(f.clicks,['分類']);
+});
+test('同分類空白稿重繪仍只點一次新增',async t=>{
+  const f=fixture(t);
+  f.valid=async()=>{if(f.checks===3)f.form.replaceWith(f.form.cloneNode(true));return true;};
+  assert.equal((await f.run()).ok,true);
   assert.deepEqual(f.clicks,['分類','清單新增']);
 });

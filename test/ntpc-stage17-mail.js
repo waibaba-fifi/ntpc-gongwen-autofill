@@ -72,7 +72,7 @@ for(const legacy of [true,false])test('跨月限定同案，沿用原函及附�
   const folder=directory({'115年01月':directory({[key]:directory(items),[no+'_別案']:directory({'另件.pdf':file('另件.pdf','other')})})});
   const read=()=>c.CH_FOLDER.read(folder,{no,subject,names:[name,'另件.pdf']});
   const r=await read();
-  assert.equal(r.history,undefined);
+  assert.equal(r.history.name,labels.history);
   const prior=no+'_簽辦歷程表.pdf',next=labels.history.replace('.pdf',' (2).pdf');
   const timed=(name,text,when)=>({kind:'file',getFile:async()=>({...await file(name,text).getFile(),lastModified:when})});
   items[prior]=timed(prior,'old',Date.now()-120000);
@@ -140,10 +140,10 @@ test('同名、去編號或改名後指向不同的附件、原函及歷程就�
     assert.equal((await load(names)).reason,'ambiguous');
   }
 });
-test('單檔沿用下載上限，多份檔案合計超過 16 MiB 也可讀取',async()=>{
+test('歷程超過 24 MiB 及多檔合計超過 16 MiB 都可讀取',async()=>{
   const {load,put,labels}=savedCase(),max=24*1024*1024,at=Date.now();
-  put(labels.history,'',at,max+1);
-  assert.equal((await load()).reason,'size');
+  put(labels.history,'h'.repeat(max+1),at);
+  assert.equal((await load()).ok,true);
   put(labels.original,'pdf',at);
   put(name,'png',at);
   put(labels.history,'h'.repeat(9*1024*1024),at);
@@ -210,7 +210,7 @@ for(const [account,login,warn] of [
   ['','demo@mail2.chshs.ntpc.edu.tw',false],
   ['','demo@mail2.chshs.ntpc.edu.tw',true],
   ['demo+work@another.example.invalid','Demo+Work@Another.Example.Invalid',false],
-  ['test@gmail.com','test@gmail.com',true]
+  ['test@example.org','test@example.org',true]
 ])test('模擬 Gmail 寫信頁 · '+(account?'指定信箱':'沿用舊版')+'，三份附檔及乾淨正文，'+(warn?'另顯示差異提醒':'沒有差異提醒'),async t=>{
  const {JSDOM}=require('jsdom');
  const w=new JSDOM('<title>撰寫 - '+login+' - Gmail</title><input name="subjectbox">'+

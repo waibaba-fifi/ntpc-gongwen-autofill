@@ -3,7 +3,7 @@
   "name": "gongwen-autofill",
   "description": "公文自動填入小幫手（新北版）離線測試",
   "scripts": {
-    "test": "node --test --test-concurrency=2 \"test/ntpc-stage*.js\" test/ntpc-files.js"
+    "test": "node --test --test-concurrency=2 \"test/ntpc-stage*.js\" test/ntpc-files.js test/ntpc-pdf-names.js"
   },
   "devDependencies": {
     "axe-core": "^4.10.2",

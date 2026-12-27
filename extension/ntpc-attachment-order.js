@@ -69,7 +69,7 @@
       item.suggestion=suggest(item.file,i,item);
       item.initial=item.file;
     }
-    // PDF 內的連結仍可掃描。標題僅供手動選用，不覆蓋整案命名。
+    // SPEED 已命名的副本只掃描連結，手選檔仍可取得改名建議。
     const scanLinks=typeof context.onScan==='function' && !!root.GW_NOTICE?.attachmentLink;
     let scanning=scanLinks && entries.some(({file})=>/\.pdf$/i.test(file.name) && typeof file.arrayBuffer==='function');
     const links=()=>items.flatMap(item=>(item.links||[]).map(link=>({...link,from:item.file.name})));
@@ -79,7 +79,8 @@
         if(closed || locked || !list.isConnected)return;
         const file=item.original;
         if(!/\.pdf$/i.test(file.name) || !review([file]).ok || !file.arrayBuffer)continue;
-        const needsTitle=parser.isMeaninglessAttachName(file.name) || /^[a-z\d_-]*\d{5,}[a-z\d_-]*\.pdf$/i.test(file.name);
+        const needsTitle=!(context.namedBySpeed && context.automatic?.has(item.file)) &&
+          (parser.isMeaninglessAttachName(file.name) || /^[a-z\d_-]*\d{5,}[a-z\d_-]*\.pdf$/i.test(file.name));
         if(!needsTitle && !scanLinks)continue;
         try{
           const bytes=new Uint8Array(await file.arrayBuffer());

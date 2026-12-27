@@ -228,16 +228,6 @@
 (function(root){
   'use strict';
   const norm=s=>String(s??'').normalize('NFKC').replace(/[\s\u200b\ufeff]/g,'');
-  // 報表與 SPEED 都採臺灣本地時間，精度到分。不可依賴裝置時區或字串拼接。
-  const clock=s=>{
-    const m=String(s).normalize('NFKC').trim().match(/^(\d{3,4})\/(\d\d?)\/(\d\d?)\s+(\d\d?):(\d\d)(?::[0-5]\d)?$/);
-    if(!m)return NaN;
-    const year=Number(m[1])+(m[1].length===3?1911:0);
-    const dt=new Date(Date.UTC(year,+m[2]-1,+m[3],+m[4],+m[5]));
-    if(dt.getUTCFullYear()!==year || dt.getUTCMonth()+1!==+m[2] || dt.getUTCDate()!==+m[3] ||
-       dt.getUTCHours()!==+m[4] || dt.getUTCMinutes()!==+m[5])return NaN;
-    return dt.getTime()/60000-480;
-  };
   function lines(items){
     const result=[];
     for(const word of [...items].sort((a,b)=>b.y-a.y||a.x-b.x)){
@@ -247,127 +237,31 @@
     }
     return result.map(r=>r.words.sort((a,b)=>a.x-b.x).map(w=>norm(w.str)).join('')).join('');
   }
-  // 報表先輸出資料再輸出欄名，不能用原始文字串搜尋「文號：數字」。
+  // 原站匯出「所有頁面」。讀取文號，不依賴表格座標、主旨、關卡或時間。
   function inspect(pdf,proof){
-    const fail=message=>({ok:false,message});
-    if(!pdf || !pdf.numPages || pdf.numPages!==pdf.pages?.length || pdf.numPages>30)
-      return fail('歷程頁數不完整或超過 30 頁。');
-    if(!/^\d{10}$/.test(proof.docNo) || !norm(proof.subject) || !Array.isArray(proof.comments) ||
-        (!proof.comments.length && !proof.flow?.length))
-      return fail('請先展開原頁完整簽核意見，再核對歷程表。');
-    const rows=[];
-    let printed;
-    for(const [i,p] of pdf.pages.entries()){
-      if(p.page!==i+1 || p.width<590 || p.width>600 || p.height<835 || p.height>850)
-        return fail('報表頁序或版面不符。');
-      const header=lines(p.items.filter(w=>w.y>716));
-      const count=header.match(/第(\d+)頁\/共(\d+)頁/g);
-      if(count?.length!==1 || count[0]!=='第'+(i+1)+'頁/共'+pdf.numPages+'頁' ||
-          (!i && !header.includes('簽辦歷程表')))return fail('簽辦歷程表頁碼不連續，請匯出 PDF 所有頁面。');
-      const label=name=>p.items.find(w=>norm(w.str)===name);
-      const no=label('公文文號'),title=label('主旨'),column=label('意見');
-      if(!i){
-        const labels=p.items.filter(w=>w.y>716 && norm(w.str)==='列印日期:');
-        if(labels.length===1){
-          const line=p.items.filter(w=>Math.abs(w.y-labels[0].y)<3 && w.x>labels[0].x)
-            .sort((a,b)=>a.x-b.x).map(w=>w.str).join(' ');
-          printed=clock(line);
-        }
-      }
-      if(!i && (!no || !title || !column))return fail('無法辨識文號、主旨或意見欄。');
-      if(no && lines(p.items.filter(w=>Math.abs(w.y-no.y)<4 && w.x>=114 && w.x<305))!==proof.docNo)
-        return fail('公文文號不符，請重新開啟本案報表。');
-      if(title && (!column || lines(p.items.filter(w=>w.x>=114 && w.y<=title.y+4 && w.y>column.y+15))!==norm(proof.subject)))
-        return fail('報表主旨與目前原函不符，請核對受文頁。');
-      if(!column)return fail('找不到意見欄，請核對報表版面。');
-      const body=p.items.filter(w=>w.y<column.y-13 && w.y>28);
-      const authors=body.filter(w=>w.x>=201 && w.x<264).sort((a,b)=>b.y-a.y);
-      if(!authors.length)return fail('歷程表有空頁或無法識別人員欄。');
-      for(const [j,a] of authors.entries()){
-        const range=body.filter(w=>w.y<=a.y+5 && w.y>(authors[j+1]?.y??0)+5);
-        const stamps=range.filter(w=>w.x>=468).sort((a,b)=>Math.abs(a.y-b.y)<=3?a.x-b.x:b.y-a.y);
-        // 日期及時分在部分 PDF 是同列兩段文字。
-        const starts=stamps.filter((w,k)=>w.x<500 && !stamps.slice(0,k).some(v=>Math.abs(w.y-v.y)<=3));
-        const times=starts.map(w=>clock(stamps.filter(v=>Math.abs(w.y-v.y)<=3).map(v=>v.str).join(' ')));
-        if(!norm(a.str) || !times.length || times.length>2 || !times.every(Number.isFinite) ||
-           times[0]>times.at(-1))return fail('歷程人員或時間不完整。');
-        // SPEED 以「職稱-姓名」顯示。Crystal 把職稱拆在姓名左欄，還可能跨行。
-        const role=lines(range.filter(w=>w.x>=155 && w.x<201));
-        rows.push({page:i+1,line:j+1,author:norm(a.str),role,times,body:lines(range.filter(w=>w.x>=270 && w.x<468))});
-      }
-    }
-    const isAuthor=(r,who)=>r.author===norm(who) || (!!r.role && r.role+'-'+r.author===norm(who));
-    const byFlow=new Map();
-    const start=Math.floor(proof.reportAt/60000),now=Math.floor(Date.now()/60000);
-    const freshPrint=Number.isFinite(printed) && Number.isSafeInteger(proof.reportAt) &&
-      printed>=start-1 && printed<=start+1 && printed<=now+1;
-    if(proof.flow!==undefined){
-      if(!Array.isArray(proof.flow) || proof.flow.length!==rows.length)
-        return fail('簽核流程與報表筆數不同，請核對受文頁及歷程是否完整。');
-      for(const f of proof.flow){
-        const received=clock(f.received),sent=f.sent===''?null:clock(f.sent);
-        if(!Number.isFinite(received) || (sent!==null && (!Number.isFinite(sent) || sent<received)))
-          return fail('簽核流程的簽收或送出時間不完整。');
-        const matches=rows.filter(r=>{
-          if(byFlow.has(r) || !isAuthor(r,f.author))return false;
-          if(sent!==null)return r.times.at(-1)===sent && r.times[0]>=received;
-          // 未送出的目前關卡，Crystal 會將唯一一格時間填上列印日期。
-          return r.times.length===1 && (r.times[0]===received ||
-            (freshPrint && r.times[0]===printed && received<=printed));
-        });
-        if(matches.length!==1)return fail('簽核流程人員或送出時間未逐筆對上，請核對原函。');
-        byFlow.set(matches[0],{received,sent});
-      }
-    }
-    // 只有全部流程關卡已核對的報表，才能把「意見」差異交由 Gmail 草稿提醒。
-    // 此處仍回報失敗，舊檔沿用、單獨存檔與本機核准通知維持逐筆核對。
-    const difference=message=>byFlow.size===rows.length && rows.length>0 ?
-      {...fail(message),opinionMismatch:true}:fail(message);
-    const used=new Set();
-    for(const c of proof.comments){
-      const date=clock(c.date);
-      const matching=rows.filter(r=>{
-        if(used.has(r) || !Number.isFinite(date) || !isAuthor(r,c.author) || r.body!==norm(c.body))return false;
-        const f=byFlow.get(r);
-        if(r.times.includes(date))return true;
-        if(f?.sent!==null || !freshPrint || r.times[0]!==printed || f.received>date)return false;
-        if(date<=printed)return true;
-        // 舊報表的待送列只有列印時間。原頁重繪可能更新該筆意見時間，
-        // 僅在該人與待送關卡都唯一、簽收不晚於列印且文字相符時接受。
-        return proof.reuse===true && !!r.body && f.received<=printed && date<=now+1 &&
-          proof.flow.filter(x=>x.sent==='').length===1 &&
-          proof.flow.filter(x=>isAuthor(r,x.author)).length===1 &&
-          proof.comments.filter(x=>isAuthor(r,x.author)).length===1 &&
-          rows.filter(x=>x.author===r.author).length===1;
-      });
-      if(matching.length!==1)return difference('原頁人員、時間或意見未逐筆對上，請確認受文頁及歷程是否完整。');
-      used.add(matching[0]);
-    }
-    // 僅指出第一筆未核對的位置，不把姓名、意見或案號帶到提示。
-    const extra=rows.find(r=>!used.has(r) && (r.body || !byFlow.has(r)));
-    if(extra){
-      const where='簽辦歷程表第 '+extra.page+' 頁第 '+extra.line+' 列';
-      if(!extra.body)return fail(where+'沒有意見，缺少對應的簽核流程。請展開完整流程再核對。');
-      const repeated=[...used].some(r=>r.author===extra.author && r.role===extra.role && r.body===extra.body);
-      const reason=repeated?'與同一人的另一列文字相同，原頁未逐筆列出。':'有文字無法對上原頁簽核意見。';
-      const counts='原頁 '+proof.comments.length+' 筆意見，報表 '+rows.filter(r=>r.body).length+' 列有文字。';
-      const flow=byFlow.size===rows.length?'已對上 '+rows.length+' 關流程。':'';
-      return difference(where+reason+'該列共 '+Array.from(extra.body).length+' 字。'+counts+flow+'請核對受文頁與完整歷程。');
-    }
-    return {ok:true,pages:pdf.numPages,rows:rows.length,matched:used.size,
-      ...(byFlow.size?{flowMatched:byFlow.size}:{})};
+    if(!pdf?.numPages || pdf.numPages!==pdf.pages?.length)
+      return {ok:false,message:'未能讀完整份歷程 PDF。'};
+    const text=pdf.pages.map(p=>lines(p.items)).join('\n');
+    const no=norm(proof.docNo);
+    const labels=[...text.matchAll(/公文文號:?(\d{10})(?!\d)/g)];
+    if(!no || labels.some(m=>m[1]!==no) || !text.includes(no) || !text.includes('簽辦歷程表'))
+      return {ok:false,message:'無法確認為同案簽辦歷程表。'};
+    // 只提醒畫面上已有、可讀的意見。不切換標籤，也不影響下載、沿用或附檔。
+    const differs=proof.comments?.some(c=>c.body && !text.includes(norm(c.body)));
+    return {ok:true,pages:pdf.numPages,...(differs?{opinionWarning:true}:{})};
   }
   // 顯示原始 PDF 全頁供逐頁檢視。儲存的是原檔，不從 Canvas 重建 PDF。
   async function render(bytes,container,current){
     const task=root.pdfjsLib.getDocument({data:bytes,disableFontFace:true,useSystemFonts:false,isEvalSupported:false});
     try{
       const pdf=await task.promise;
-      if(!pdf.numPages || pdf.numPages>30)return false;
+      if(!pdf.numPages)return false;
       for(let i=1;i<=pdf.numPages;i++){
         if(!current())return false;
         const page=await pdf.getPage(i);
-        const viewport=page.getViewport({scale:1.3});
-        if(viewport.width>850 || viewport.height>1150 || !current())return false;
+        const size=page.getViewport({scale:1});
+        const viewport=page.getViewport({scale:Math.min(1.3,850/size.width,1150/size.height)});
+        if(!current())return false;
         const canvas=container.ownerDocument.createElement('canvas');
         canvas.width=Math.ceil(viewport.width);
         canvas.height=Math.ceil(viewport.height);
@@ -381,7 +275,7 @@
       return true;
     }finally{await task.destroy();}
   }
-  root.GW_NTPC_HISTORY=Object.freeze({inspect,render,clock});
+  root.GW_NTPC_HISTORY=Object.freeze({inspect,render});
 })(globalThis);
 
 // 草稿只在本機合併原始位元組。輸出可編輯的未寄送 MIME，沒有寄信或開啟信箱的能力。
@@ -409,15 +303,8 @@
   const clean=s=>typeof s==='string' && s.trim() && !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(s);
   const pdfOk=bytes=>String.fromCharCode(...bytes.slice(0,5))==='%PDF-' &&
     /%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024)));
-  async function verifyOriginal(data,subject){
-    if(!data?.length || !pdfOk(data))return false;
-    const pdf=await root.GongwenParser.readPdf(root.pdfjsLib,data.slice(),{maxPages:30});
-    if(!pdf.numPages || pdf.numPages!==pdf.pages.length)return false;
-    const raw=norm(root.GongwenParser.pdfPlainText(pdf));
-    const key=norm(subject).replace(/[。.]$/,'');
-    return !!key && !raw.includes('簽辦歷程表') &&
-      ['主旨:','開會事由:'].some(label=>raw.includes(label+key));
-  }
+  // 原函由本案目錄或這次 SPEED 匯出取得，掃描件也能沿用。
+  async function verifyOriginal(data){return !!data?.length && pdfOk(data);}
   function build({to,title,text},files){
     if(!clean(title)||title.length>500 || typeof text!=='string'||!text.trim()||text.length>60000 ||
         typeof to!=='string'||to.length>4096 || (to && !to.split(', ').every(a=>

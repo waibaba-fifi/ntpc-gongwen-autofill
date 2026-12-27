@@ -133,7 +133,9 @@
       const blank=masked=>root.GW_SPEED_OPINION.unchangedBlank(doc,snapshot,masked);
       if(!returnedCase || !identity(doc,docNo) || !blank(false))return null;
       const rows=all(doc,'.aside-mod.comment-list.active .comment-list-group > li.comment-type-2 > .commtent-list-item-body');
-      for(const body of rows){
+      // 有多筆時取日期較新的承辦意見，缺日期時保留原站順序。
+      const stamp=body=>minute(body.parentElement.querySelector('.comment-info .date')?.textContent?.trim()||'')||0;
+      for(const body of [...rows].sort((a,b)=>stamp(b)-stamp(a))){
         if(!visible(body) || body.closest(blocked+',.ContentEditor') || body.querySelector(blocked))continue;
         const text=sentContent(body) || raw(body).replace(/(?:\.{3}|…)?顯示全部$/,'').trim();
         if(text)return Object.freeze({text,returned:true,matches:masked=>blank(!!masked)});

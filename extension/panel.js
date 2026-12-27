@@ -15,6 +15,7 @@
   // 新北各校 RPage。保留原面板的本機轉換和無障礙檢查，使用新稿自身的詳細說明欄。
   function installRPage() {
     const shared = globalThis.GW_NOTICE;
+    const moduleNo = () => globalThis.GW_EDITION.announcementNumber(document);
     const runtime = globalThis.chrome?.runtime;
     const home=globalThis.GW_EDITION.normalizeCreateUrl(location.origin);
     let labels=shared?.categories;
@@ -46,11 +47,11 @@
       return Number.isFinite(d.valueOf()) && d.toISOString().slice(0,16) === raw ? raw : '';
     }
     function inspect(code, allowFiles = false) {
-      const form = one(document, 'form#C11_RightList_FullForm');
+      const form = one(document, `form#C${moduleNo()}_RightList_FullForm`);
       const headings = all(document, 'h1,h2,h3,h4,h5,h6,[role=heading]').filter(el =>
         visible(el) && compact(el.innerText || el.textContent) === '新增資訊');
       if (!here() || !Object.hasOwn(labels, code) || !visible(form) || headings.length !== 1 ||
-          !one(document, '#C11_RightList') || loginVisible())
+          !one(document, `#C${moduleNo()}_RightList`) || loginVisible())
         stop('請先登入校網公告模組，從同分類開啟一份空白「新增資訊」。');
       const q = sel => one(form, sel);
       const byName = n => q('[name="' + n + '"]');
@@ -63,10 +64,10 @@
           compact(submit.value) !== '新增並返回' ||
           compact(another.value) !== '新增' || compact(cancel.value) !== '取消') stop('未辨識到完整的新稿操作區。');
       // sm_* 是頁籤連結。真正編輯區與分類清單是分開的節點，未選取的頁籤會被隱藏。
-      const basic = q('#C11_RightList_sm_basic.active');
-      const detail = q('#C11_RightList_s_sm_detail.active');
+      const basic = q(`#C${moduleNo()}_RightList_sm_basic.active`);
+      const detail = q(`#C${moduleNo()}_RightList_s_sm_detail.active`);
       const title = q('input#TB_pt_name');
-      const body = q('#C11_RightList_s_sm_div_detail textarea#pt_FCKeditor2_fckid_text[name=TB_pt_detail]');
+      const body = q(`#C${moduleNo()}_RightList_s_sm_div_detail textarea#pt_FCKeditor2_fckid_text[name=TB_pt_detail]`);
       const active = q('#pt_acti1[type=radio]'), inactive = q('#pt_acti2[type=radio]');
       const plain = q('#pt_FCKeditor2_fcktext[type=radio]'), rich = q('#pt_FCKeditor2_fckHTML[type=radio]');
       const writable = el => visible(el) && !el.matches(':disabled') && !el.readOnly;
@@ -79,10 +80,10 @@
           !active.name || active.name !== inactive.name || !plain.name || plain.name !== rich.name ||
           active.checked === inactive.checked || plain.checked === rich.checked || visible(q('#cke_TB_pt_detail_tmp')))
         stop('請回到「基本資料 → 詳細說明」，確認使用可編輯的文字區，並關閉 HTML 編輯預覽。');
-      const selected = q('[id^="C11_RightList_parlist_rcg_"]');
-      const list = q('#C11_RightList_parlist_rcg');
-      if (!q('#C11_RightList_scg_sm_rcg') || !selected || !list?.contains(selected) ||
-          selected.id !== 'C11_RightList_parlist_rcg_' + code) stop('請核對右側「公告」，只保留指定的公告分類。');
+      const selected = q(`[id^="C${moduleNo()}_RightList_parlist_rcg_"]`);
+      const list = q(`#C${moduleNo()}_RightList_parlist_rcg`);
+      if (!q(`#C${moduleNo()}_RightList_scg_sm_rcg`) || !selected || !list?.contains(selected) ||
+          selected.id !== `C${moduleNo()}_RightList_parlist_rcg_` + code) stop('請核對右側「公告」，只保留指定的公告分類。');
       const label = selected.cloneNode(true);
       label.querySelectorAll('a.small_button.small_button-close').forEach(el => el.remove());
       if (compact(label.textContent) !== compact(labels[code])) stop('分類代碼與名稱不符，請查看右側「公告」。');
@@ -93,7 +94,7 @@
           part.value || url.value || byName('TB_pt_mod_date')?.value ||
           all(form,'textarea').some(el => el !== body && el.value) ||
           (!allowFiles && all(form,'input[type=file]').some(el => el.files?.length || el.value)) ||
-          form.querySelector('#C11_RightList_sm_div_ptattach a[download]'))
+          form.querySelector(`#C${moduleNo()}_RightList_sm_div_ptattach a[download]`))
         stop('新稿已有資訊、網址、摘要或附件，或無法核對建立者。請保留原稿，另開空白新稿。');
       const dates = ['TB_pt_rel_date','RelDateHour','RelDateMin','TB_pt_expire','ExpireHour','ExpireMin'].map(byName);
       const start = stamp(...dates), end = stamp(...dates.slice(3));
@@ -155,6 +156,17 @@
       setTimeout(() => { if (pending?.targetId === targetId) pending = null; }, 180000);
       return { ok: true, targetId };
     }
+    // 只重讀欄位。已經開啟的新稿不再經過新增入口，待原站裝好編輯器才交接。
+    async function readyProbe(msg) {
+      let result=probe(msg);
+      for(let i=0;i<40 && !result.ok && here() && pageActive;i++){
+        if(!/^(請先登入校網公告模組|未辨識到完整的新稿操作區|新稿欄位|請回到「基本資料|請核對右側|請在校網檢查發佈)/.test(result.message)) break;
+        await new Promise(resolve=>setTimeout(resolve,150));
+        if(!pageActive || !here())return fail(outdated);
+        result=probe(msg);
+      }
+      return result;
+    }
     async function fill(msg) {
       const job = pending;
       if (filling || !job || job.nonce !== msg.nonce || job.targetId !== msg.targetId ||
@@ -215,7 +227,7 @@
           const draft=()=>pageActive && here() && shared.fresh(msg.startedAt) && shared.fresh(job.opened) &&
             s.refs.every(el=>!el || el.isConnected) && s.title.value===state[0] && s.body.value===state[1] &&
             !s.active.checked && s.inactive.checked && s.rich.checked===state[3];
-          const result=await files.prepareSlots(s.form,incoming.files.length,draft);
+          const result=await files.prepareSlots(s.form,incoming.files.length,draft,true);
           if(!valid())return partial();
           incoming.prepared=result.ok;
           if(!result.ok)incoming.problem=result.message;
@@ -231,13 +243,13 @@
     function onMessage(msg, sender, reply) {
       if(msg?.type==='NTPC_RPAGE_STATUS' && pageActive && here() && shared.background(sender)){
         // 只回答是否需保留舊稿。不得點擊、改寫表單或交回任何欄位內容。
-        const state={occupied:!!document.querySelector('#C11_RightList_FullForm,#TB_pt_name,#gw-ntpc-notice-review')};
+        const state={occupied:!!document.querySelector(`#C${moduleNo()}_RightList_FullForm,#TB_pt_name,#gw-ntpc-notice-review`)};
         if(loginVisible())state.loginRequired=true;
-        const form=one(document,'form#C11_RightList_FullForm');
+        const form=one(document,`form#C${moduleNo()}_RightList_FullForm`);
         if(form && !document.querySelector('#gw-ntpc-notice-review') &&
            one(form,'input[type=text]#TB_pt_name')?.value==='' && one(form,'textarea[name=TB_pt_detail]') &&
            !all(form,'textarea,input[type=text]#TB_pt_part,input[type=text]#TB_pt_url,input[type=text][name=TB_pt_mod_date]').some(el=>el.value) &&
-           !all(form,'input[type=file]').some(el=>el.files?.length) && !form.querySelector('#C11_RightList_sm_div_ptattach a[download]'))
+           !all(form,'input[type=file]').some(el=>el.files?.length) && !form.querySelector(`#C${moduleNo()}_RightList_sm_div_ptattach a[download]`))
           state.blank=true;
         reply(state);
         return false;
@@ -256,10 +268,10 @@
             Object.keys(msg).length!==(msg.waitForModule===true?4:3)+Number(custom) || filling) { reply(fail(outdated)); return false; }
         labels=next;
         const create=globalThis.GW_RPAGE_CREATE;
-        const hasDraft=()=>document.querySelector('#C11_RightList_FullForm,#TB_pt_name,#gw-ntpc-notice-review');
+        const hasDraft=()=>document.querySelector(`#C${moduleNo()}_RightList_FullForm,#TB_pt_name,#gw-ntpc-notice-review`);
         const homeOnly=document.querySelector('#maintbul > #T0.active') ||
-          (!document.querySelector('#C11_RightList_ListDiv') &&
-           document.querySelector('#mainmenu_2_mobilercgptmt,#mainmenu_1_mo,#maintbul,#T0,#T11,#homePage_ListDiv'));
+          (!document.querySelector(`#C${moduleNo()}_RightList_ListDiv`) &&
+           document.querySelector(`#mainmenu_2_mobilercgptmt,#mainmenu_1_mo,#maintbul,#T0,#T${moduleNo()},#homePage_ListDiv`));
         if (!hasDraft() && (msg.waitForModule===true || homeOnly) && create) {
           opening=true;
           pending=null;
@@ -270,18 +282,18 @@
               ...(kind==='menu'?{enterModule:true}:kind==='tab'?{enterTab:true}:{})
             }))?.ok===true && pageActive && here();
             for(let n=0;n<120 && pageActive && here();n++) {
-              if(hasDraft())return fail(outdated);
+              if(hasDraft())return readyProbe(msg);
               if(loginVisible())return {...fail(outdated),loginRequired:true};
-              if(document.querySelector('#C11_LeftList_ListDiv a') && document.querySelector('#C11_RightList_ListDiv a') && create.tabReady(document)) {
+              if(document.querySelector(`#C${moduleNo()}_LeftList_ListDiv a`) && document.querySelector(`#C${moduleNo()}_RightList_ListDiv a`) && create.tabReady(document)) {
                 const r=await create.open(document,msg.code,current,labels);
-                return r?.ok && pageActive && here()?probe(msg):fail(r?.message||outdated);
+                return r?.ok && pageActive && here()?readyProbe(msg):fail(r?.message||outdated);
               }
-              // 先讓網站自行載入。左欄只點一次，若它只建立頁籤而未切換，再核對一次 T11。
-              const restoring=!entered && n<12 && document.querySelector('#maintbul') && !document.querySelector('#T11');
+              // 先讓網站自行載入。左欄只點一次，若它只建立頁籤而未切換，再核對一次 公告頁籤。
+              const restoring=!entered && n<12 && document.querySelector('#maintbul') && !document.querySelector(`#T${moduleNo()}`);
               const onHome=document.querySelector('#maintbul > #T0.active');
-              if(n>=nextCheck && !restoring && entered!=='tab' && (onHome || !document.querySelector('#C11_RightList_ListDiv')) && create.enterModule){
+              if(n>=nextCheck && !restoring && entered!=='tab' && (onHome || !document.querySelector(`#C${moduleNo()}_RightList_ListDiv`)) && create.enterModule){
                 const step=await create.enterModule(document,current,entered==='menu');
-                if(!step && (!document.querySelector('#C11_RightList_ListDiv') || !create.tabReady(document)))
+                if(!step && (!document.querySelector(`#C${moduleNo()}_RightList_ListDiv`) || !create.tabReady(document)))
                   return fail('登入後未找到唯一公告模組入口，請先開啟公告模組。');
                 if(step==='menu' || step==='tab'){entered=step;nextCheck=n+3;}
               }
@@ -291,8 +303,13 @@
           })().then(r=>{opening=false;reply(r);},()=>{opening=false;reply(fail(outdated));});
           return true;
         }
-        if (!create || document.querySelector('#C11_RightList_FullForm') ||
-            !document.querySelector('#C11_LeftList_ListDiv') || !document.querySelector('#C11_RightList_ListDiv')) {
+        if (msg.waitForModule && hasDraft()) {
+          opening=true;
+          readyProbe(msg).then(reply,()=>reply(fail(outdated))).finally(()=>{opening=false;});
+          return true;
+        }
+        if (!create || document.querySelector(`#C${moduleNo()}_RightList_FullForm`) ||
+            !document.querySelector(`#C${moduleNo()}_LeftList_ListDiv`) || !document.querySelector(`#C${moduleNo()}_RightList_ListDiv`)) {
           reply(probe(msg)); return false;
         }
         pending=null;
@@ -300,9 +317,9 @@
         const current=async()=>pageActive && here() && (await runtime.sendMessage({
           type:'NTPC_NEW_DRAFT', nonce:msg.nonce, code:msg.code
         }))?.ok===true && pageActive && here();
-        create.open(document,msg.code,current,labels).then(result=>{
-          opening=false;
-          reply(result?.ok && pageActive && here() ? probe(msg) : fail(result?.message || outdated));
+        create.open(document,msg.code,current,labels).then(async result=>{
+          const answer=result?.ok && pageActive && here() ? await readyProbe(msg) : fail(result?.message || outdated);
+          opening=false;reply(answer);
         },()=>{opening=false;reply(fail(outdated));});
         return true;
       }
@@ -314,10 +331,12 @@
     runtime.onMessage.addListener(onMessage);
     window.addEventListener('pagehide',leave);
     window.addEventListener('pageshow',enter);
-    // 收合或隱藏的公告仍是草稿。只檢查欄位是否存在，不讀值或檔案。
+    // 閒置後台的空白欄位不阻擋更新，保留正在試填和有內容的公告。
     const busy=()=>!!(!pageActive || opening || filling || pending || dismiss ||
-      document.querySelector('#C11_RightList_FullForm,#TB_pt_name,[name=TB_pt_detail],#gw-ntpc-notice-review,'+
-        'input[type=file],input[type=checkbox]:checked,textarea,[contenteditable=true],dialog[open],[role=dialog]:not([hidden],[aria-hidden=true]),[aria-busy=true]'));
+      document.getElementById('gw-ntpc-notice-review') ||
+      [...document.querySelectorAll('input[type=file]')].some(el=>el.files?.length) ||
+      [...document.querySelectorAll('input#TB_pt_name:not([type=password]),textarea[name=TB_pt_detail],textarea#TB_pt_detail')].some(el=>el.value.length) ||
+      [...document.querySelectorAll(`#C${moduleNo()}_RightList_FullForm [contenteditable=true]`)].some(el=>el.textContent.trim() || el.querySelector('img,video')));
     const updateReason=()=>{
       if(opening || filling || pending)return '校網正在開啟公告模組或帶入公文，請等試填完成。';
       if(dismiss || document.getElementById('gw-ntpc-notice-review'))return '校網有尚未結束的試填稿，請先保留內容並結束試填。';
