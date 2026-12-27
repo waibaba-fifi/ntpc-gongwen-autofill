@@ -190,10 +190,8 @@
     const title=only(all(doc,'div.noselect.desktop-title').filter(visible));
     const current=title && raw(title).match(/公\s*文\s*文\s*號\s*[:：]?\s*(\d{10})(?!\d)/)?.[1];
     const rows=[], seen=new Set(), links=new Set();
-    const before=compact(field).split(portalMarker)[0];
-    const qty=Number(before.match(/(\d{1,2})(?:件|份|個檔)/)?.[1]);
-    const points=before.match(/如說明第?([一二三四五六七八九十\d]+(?:[、,及和與][一二三四五六七八九十\d]+)+)/);
-    const expected=qty || points?.[1].split(/[、,及和與]/).length || 1;
+    // 說明項次不是附件件數，查過下載區才知道是否齊全。
+    const expected=0;
     const invalid={rows:[],expected,ready:false,invalid:true};
     if(!current || docNo && current!==docNo || !source.isConnected ||
        only(all(doc,'.ContentEditor').filter(visible))!==source)return invalid;
@@ -222,7 +220,7 @@
     const checked=checkedPortal.get(source);
     const verified=checked?.field===field && checked.no===current && checked.names.length &&
       checked.names.every(n=>seen.has(n.toLowerCase()));
-    return {rows,expected:verified?checked.names.length:expected,explicit:qty||0,ready:!!verified || rows.length>=expected};
+    return {rows,expected:verified?checked.names.length:expected,ready:!!verified};
   }
   function portalRequest(source,no){
     const field=declaration(source),state=portalInfo(source,no,field);

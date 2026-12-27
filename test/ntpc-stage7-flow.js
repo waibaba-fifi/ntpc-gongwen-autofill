@@ -49,6 +49,8 @@ async function fixture(t, withList = false,decidedPost=false) {
     if(i===97)return new Promise(()=>{});
     if(i===99){assert.equal(msg.type,'NTPC_IDENTIFY');throw Error('Receiving end does not exist.');}
     messages.push(structuredClone(msg));
+    if(route.portalNames && msg.type==='GW_PORTAL_OPEN')return resolve({ok:true,id:'demo',names:route.portalNames});
+    if(route.portalNames && msg.type==='GW_PORTAL_CLOSE')return resolve({ok:true});
     if(msg.type==='GWL_START')route.afterPick?.(msg);
     let async = false;
     try {
@@ -1290,6 +1292,8 @@ async function noticeTransfer(t,mode='ok',sourceName,declaredName){
   }
   if(mode==='two'||mode==='copyTwo')add('1159900001','附件日程.pdf',2);
   if(mode==='portalTwo'){
+    route.portalNames=[sourceName,'課程與議程.pdf'];
+    at('.ContentEditor').insertAdjacentHTML('afterbegin','<div data-before="發文字號：">示例字第1159900002號</div>');
     add('1159900001','課程與議程.pdf',2);
     add('1159900001','其他單位附表.pdf',3);
     at('.doc-item-info').insertAdjacentHTML('afterbegin','<div class="doc-title">來文1</div>');
@@ -1534,7 +1538,8 @@ test('校網下載區兩份承辦參考附件從清單進入校網欄位，保�
   assert.match(f.review.textContent,/校網附件欄已帶入 2 件/);
   assert.match(f.school.querySelector('[name=TB_pt_detail]').value,/demo@example.invalid/);
   assert.doesNotMatch(f.school.querySelector('[name=TB_pt_detail]').value,/驗證碼|000SAMPLE/);
-  assert.equal(f.messages.some(m=>m.type==='GW_PORTAL_OPEN'),false);
+  assert.equal(f.messages.filter(m=>m.type==='GW_PORTAL_OPEN').length,1);
+  assert.equal(f.messages.some(m=>m.type==='GW_PORTAL_READ'),false);
 });
 test('校網文號檔名與議程兩份都進原生附件欄，秘字第並非密件',async t=>{
   const name='示範校秘字第1159900003號.pdf';
@@ -3263,6 +3268,8 @@ for(const kind of ['已開原函','新開原函','批次先篩選','批次稍後
 for(const count of [0,1,2])test('新北下載區既有承辦參考附件不重抓，保留會辦附件 · '+['陳核','順會','並會'][count],async t=>{
   const f=await signFromRow(t,{send:true,count,setup:f=>{
     const no=f.at('.desktop-title').textContent.match(/\d{10}/)[0];
+    f.route.portalNames=['甲.pdf','乙.pdf'];
+    f.at('.ContentEditor').insertAdjacentHTML('afterbegin','<div data-before="發文字號：">示例字第1159900002號</div>');
     f.at('.ContentEditor > div[data-before="附件"]').textContent='如說明四、六（請至附件下載區 https://doc2-attach.ntpc.gov.tw/ntpc_sodatt/ 下載檔案，驗證碼：000SAMPLE）';
     const row=(role,name)=>'<li class="doc-sub-list-item style-7"><span class="doc-sub-list-content">'+
       '<span data-before="'+role+'" class="doc-sub-list-label">參考附件</span>'+
@@ -3273,7 +3280,8 @@ for(const count of [0,1,2])test('新北下載區既有承辦參考附件不重�
   }});
   for(let i=0;i<115&&!f.messages.some(m=>m.type==='GWL_RESULT');i++)await delay(65);
   assertDirectSend(f,count);
-  assert.equal(f.messages.some(m=>m.type==='GW_PORTAL_OPEN'),false);
+  assert.equal(f.messages.filter(m=>m.type==='GW_PORTAL_OPEN').length,1);
+  assert.equal(f.messages.some(m=>m.type==='GW_PORTAL_READ'),false);
   assert.equal(f.at('.doc-sub-list').children.length,3);
 });
 function speedGrid(f,change=''){

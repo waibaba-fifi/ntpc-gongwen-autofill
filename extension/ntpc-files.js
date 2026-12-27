@@ -41,8 +41,17 @@
     if(!active() || !now || now.invalid || refs!==JSON.stringify(now.rows.map(markOf))){
       await close();return !!now?.ready && active();
     }
-    const pending=reply.names.filter(n=>!info.rows.some(r=>looseName(n)===looseName(r.name)));
-    if(info.explicit>info.rows.length+pending.length){await close();return false;}
+    // 每份已夾回檔案只抵一件，先配完整檔名，再容許分隔符差異。
+    const unused=info.rows.map(r=>r.name);
+    let pending=[...reply.names];
+    for(const key of [n=>n.toLowerCase(),looseName]){
+      pending=pending.filter(name=>{
+        const i=unused.findIndex(n=>key(n)===key(name));
+        if(i<0)return true;
+        unused.splice(i,1);
+        return false;
+      });
+    }
     if(!pending.length){
       await close();
       return checks.verifyPortal(source,no,info.rows.map(r=>r.name));
@@ -1718,7 +1727,7 @@
     if(!input || !kind || !/^(電子)?參考附件$/.test(compact(kind)) || input.disabled ||
        input.files.length || files.length>1 && !input.multiple ||
        all(box,'#attachment-grid .k-grid-content tr.k-master-row').some(r=>
-         files.some(f=>looseName(value(r.cells[5]||r))===looseName(f.name))))return 'portalUpload';
+         files.some(f=>value(r.cells[5]||r).toLowerCase()===f.name.toLowerCase())))return 'portalUpload';
     const transfer=new root.DataTransfer();
     for(const f of files)transfer.items.add(f);
     if(!intact() || modal()!==box)return 'portalUpload';
@@ -1738,7 +1747,7 @@
       const close=button(notice,'關閉','a,button');
       if(close)close.click();
     }
-    const names=files.map(f=>f.name);
+    const names=[...info.rows,...files].map(f=>f.name);
     if(!await wait(()=>samePage() && checks.verifyPortal(source,no,names)))return 'portalSave';
     const reopen=flow.button(doc,'附件');
     if(!reopen || !samePage())return 'portalSave';

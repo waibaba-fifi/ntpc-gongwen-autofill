@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.128　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.129　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 安裝與設定
@@ -175,6 +175,7 @@
 
 若資料夾未連結、授權到期或檔案移動，可能需要重新下載。校網是否同步存檔可在「我的設定 → 校網公告」調整。
 
+- 遇到新北附件下載區，依下載頁列出的檔案逐件比對，已夾回的沿用，只補缺件。「如說明三」代表說明項次，不能用來推算附件數量。此流程已通過模擬測試，待實案驗證。
 - 預設放在 `下載／公文／年月／文號_精簡主旨`。原函名為 `原函.pdf`，附件優先採原函附件欄的名稱，再找說明中的名稱、原有中文檔名，最後才用「附件1」「附件2」等。
 - 寄信及校網若遇到仍以「附件1」等序號命名的 PDF，會在本機嘗試從前兩頁辨識標題。讀不到就保留序號，本機存檔名稱不變。
 - 校網不會自動附上原函或內部簽辦歷程。若需登入，保留原公文頁，完成登入後讓小幫手接續。看到「未自動帶入」時，請先核對待附清單，可移除不公開的檔案或補選本機檔案。
@@ -239,7 +240,7 @@
 
 程式放在 `extension/`。使用 Node.js 24，在儲存庫根目錄依序執行 `npm ci`、`npm test`，以虛構資料測試。選用的瀏覽器介面測試需另備 Playwright 和 Chrome。
 
-從 1.9.63.117 升級至 1.9.63.128，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.128 升級至 1.9.63.129，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

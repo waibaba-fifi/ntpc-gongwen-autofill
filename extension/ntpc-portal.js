@@ -67,7 +67,7 @@
         return {ok:true,id:j.id,query};
       }
       if(m.type!=='GW_PORTAL_LIST' || m.id!==j.id || sender.documentId!==j.page)return fail;
-      if(!Array.isArray(m.names) || !m.names.length || m.names.length>40 || !m.names.every(allowed) ||
+      if(!Array.isArray(m.names) || !m.names.length || !m.names.every(allowed) ||
          new Set(m.names.map(n=>n.toLowerCase())).size!==m.names.length){finish(j);return fail;}
       j.names=m.names;
       clearTimeout(j.timer);

@@ -29,7 +29,7 @@ test('下載區限定同一個新分頁與發起的原 SPEED 文件，無關頁�
   const next={...portal,documentId:'results'};
   assert.equal((await api(hello,next)).query,null);
   const id=work.id;
-  assert.ok((await api({type:'GW_PORTAL_LIST',id,names:[a]},next)).ok);
+  assert.ok((await api({type:'GW_PORTAL_LIST',id,names:[a,...Array.from({length:40},(_,i)=>i+'.pdf')]},next)).ok);
   const answer=await open;
   assert.ok(answer.ok);assert.ok(!JSON.stringify(answer).includes(token));
   const read={type:'GW_PORTAL_READ',no,id,name:a};
@@ -43,15 +43,18 @@ test('下載區限定同一個新分頁與發起的原 SPEED 文件，無關頁�
   await new Promise(r=>setImmediate(r));
   assert.deepEqual(removed,[18]);
 });
-for(const scenario of ['正常','換案','缺附件','上傳大小不符'])test('簽辦前只補缺件、存附件一次並重開核對 · '+scenario,async t=>{
-  const {w,doc,q,calls,attach}=sample(t,makeRow(a)+makeRow(extra,'會'));
+for(const scenario of ['正常','同時補兩件','換案','缺附件','上傳大小不符'])test('簽辦前只補缺件、存附件一次並重開核對 · '+scenario,async t=>{
+  const missing=scenario==='同時補兩件'?[b,'第三份.pdf']:[b];
+  const {w,doc,q,calls,attach}=sample(t,makeRow(a)+makeRow(extra,'會'),[a,...missing]);
+  const field=q('[data-before="附件："]');
+  field.textContent=field.textContent.replace('如說明四、六','如說明三');
   const steps=[];
   w.GW_SPEED_OPINION={inspect:()=>({ok:true})};
   w.DataTransfer=class{files=[];items={add:file=>this.files.push(file)}};
   doc.body.insertAdjacentHTML('afterbegin','<ul class="nav-list"><li class="sg-btn"><a id="files"><span class="sg-btn-txt">附件</span></a></li>'+
     '<li class="sg-btn"><a id="save"><span class="sg-btn-txt">存檔</span></a></li></ul>');
-  const row='<tr class="k-master-row"><td></td><td></td><td></td><td></td><td>簡稱</td><td>'+b+'</td><td>'+
-      (scenario==='上傳大小不符'?300:data.length)+' B</td><td>參考附件</td></tr>';
+  const row=missing.map(name=>'<tr class="k-master-row"><td></td><td></td><td></td><td></td><td>簡稱</td><td>'+name+'</td><td>'+
+      (scenario==='上傳大小不符'?300:data.length)+' B</td><td>參考附件</td></tr>').join('');
   let uploaded=false;
   q('#files').onclick=()=>{
     steps.push('附件');
@@ -61,7 +64,7 @@ for(const scenario of ['正常','換案','缺附件','上傳大小不符'])test(
       '<a class="btn btn-primary">確定</a><a class="btn">關閉</a></div></div>');
     const input=q('#selectfiles');Object.defineProperty(input,'files',{value:[],writable:true});
     input.onchange=()=>{
-      assert.deepEqual(Array.from(input.files,f=>f.name),[b]);
+      assert.deepEqual(Array.from(input.files,f=>f.name),missing);
       steps.push('上傳');
       if(scenario==='換案')q('.desktop-title').textContent='公文文號：'+post;
       if(scenario!=='缺附件')q('tbody').innerHTML=row;
@@ -72,17 +75,17 @@ for(const scenario of ['正常','換案','缺附件','上傳大小不符'])test(
   };
   q('#save').onclick=()=>{
     steps.push('存檔');
-    q('.doc-sub-list').insertAdjacentHTML('beforeend',makeRow(b));
+    q('.doc-sub-list').insertAdjacentHTML('beforeend',missing.map(n=>makeRow(n)).join(''));
     doc.body.insertAdjacentHTML('beforeend','<div class="k-window">存檔成功<button type="button">關閉</button></div>');
     q('.k-window button').onclick=()=>q('.k-window').remove();
   };
   const res=await attach();
-  if(scenario==='正常'){
+  if(scenario==='正常'||missing.length===2){
     assert.equal(res,true);
     assert.deepEqual(steps,['附件','上傳','確定','存檔','附件','關閉']);
     assert.equal(await attach(),true);
   }else{assert.notEqual(res,true);assert.deepEqual(steps,['附件','上傳']);}
-  assert.deepEqual(calls,['GW_PORTAL_OPEN','CH_CASE_FILES','GW_PORTAL_READ',b,'GW_PORTAL_CLOSE']);
+  assert.deepEqual(calls,['GW_PORTAL_OPEN','CH_CASE_FILES',...missing.flatMap(n=>['GW_PORTAL_READ',n]),'GW_PORTAL_CLOSE']);
 });
 const makeRow=(name,role='承',id=no)=>'<li class="doc-sub-list-item style-7"><span class="doc-sub-list-content"><span class="doc-sub-list-label" data-before="'+role+'">參考附件</span>'+
   '<a href="/SPEED30/EditorFileIO/Download/sample/?docNumber='+id+'&amp;Sequence='+encodeURIComponent(name)+'&amp;fileName='+encodeURIComponent(name)+'">手打簡稱</a></span>'+
@@ -109,9 +112,9 @@ for(const kind of ['已夾回','下載區補件','補件時同案補排','下載
   assert.deepEqual(bytes,kind==='下載區失效'?[a]:[a,b]);
   const expected=kind.includes('補件')?1:0;
   assert.equal(calls.filter(c=>c==='GW_PORTAL_READ').length,expected);
-  assert.equal(calls.filter(c=>c==='GW_PORTAL_OPEN').length,expected);
+  assert.equal(calls.filter(c=>c==='GW_PORTAL_OPEN').length,kind==='下載區失效'?0:1);
 });
-function sample(t,rows=makeRow(a)+makeRow(b)+makeRow(extra,'會')){
+function sample(t,rows=makeRow(a)+makeRow(b)+makeRow(extra,'會'),names=[a,b]){
   const w=new JSDOM('<body class="editor-normal"><div class="desktop-title noselect">公文文號：'+no+'</div>'+
     '<div class="ContentEditor"><div data-before="發文字號：">示例字第'+post+'號</div>'+
     '<div data-before="附件：">如說明四、六（請至附件下載區 '+base+' 下載檔案，驗證碼：'+token+'）</div>'+
@@ -135,7 +138,7 @@ function sample(t,rows=makeRow(a)+makeRow(b)+makeRow(extra,'會')){
     calls.push(m.type);
     if(m.type==='GW_PORTAL_OPEN'){
       assert.equal(m.post,post);assert.equal(m.token,token);assert.equal(m.no,no);
-      return {ok:true,id:'demo',names:[a,b]};
+      return {ok:true,id:'demo',names};
     }
     if(m.type==='GW_PORTAL_READ'){calls.push(m.name);return {ok:true,b64:data.toString('base64')};}
     return {ok:true};
@@ -153,6 +156,7 @@ test('已夾回兩份，另有會辦附件，陳核、寄信及公告共用同�
   assert.match(letter.body,/demo@example.edu.tw/);assert.doesNotMatch(letter.body,/驗證碼|SAMPLE|sodatt/);
   const announcement=w.GW_NOTICE.prepare({title:letter.subject,body:letter.body,mode:'html',code:Object.keys(w.GW_NOTICE.categories)[0]});
   assert.ok(announcement.ok,announcement.message);
+  assert.equal(await f.attach(),true);
   assert.equal(checks.waitingForAttachments(doc,no),false);
   const proof={docNo:no,text:'擬存查。',inline:true};
   proof.before=checks.capture(doc,proof);
@@ -162,7 +166,7 @@ test('已夾回兩份，另有會辦附件，陳核、寄信及公告共用同�
   const tools=files.mount(doc,q('#panel'),{docNo:no,source:src,current:()=>true});
   const mail=tools.mail(letter.subject);
   assert.deepEqual(Array.from(mail.choices,x=>x.name),['原函.pdf',a,b]);
-  assert.deepEqual(f.calls,[]);
+  assert.deepEqual(f.calls.splice(0),['GW_PORTAL_OPEN','GW_PORTAL_CLOSE']);
   const result=await f.notice();
   assert.deepEqual(Array.from(result.files,x=>x.name),[a,b]);
   assert.deepEqual(f.calls,[a,b]);assert.equal(result.outside,false);
@@ -171,9 +175,9 @@ test('已夾回兩份，另有會辦附件，陳核、寄信及公告共用同�
 });
 test('下載區已夾回的秘字第函與議程皆可送校網，不需重抓或加入會辦附件',async t=>{
   const letter='示範校秘字第1159900003號.pdf';
-  const f=sample(t,makeRow(letter)+makeRow(b)+makeRow(extra,'會'));
+  const f=sample(t,makeRow(letter)+makeRow(b)+makeRow(extra,'會'),[letter,b]);
   const packet=await f.notice();
-  assert.deepEqual(f.calls,[letter,b]);
+  assert.deepEqual(f.calls,['GW_PORTAL_OPEN','GW_PORTAL_CLOSE',letter,b]);
   assert.equal(packet.skipped,0);
   const picked=f.w.GW_NOTICE_FILES.unpack(packet);
   assert.equal(picked.issue,'');
@@ -223,4 +227,21 @@ test('下載區原生查詢與同源讀檔，驗證資料不在網址，不接�
   assert.equal((await get()).b64,data.toString('base64'));
   w.fetch=async()=>new Response('<html>錯誤</html>');
   assert.equal((await get()).ok,false);
+});
+
+for(const [field,existing,names,missing] of [
+  ['如說明三',[],[a,b,'第三份.pdf'],[a,b,'第三份.pdf']],
+  ['如說明三',[a],[a,b,'第三份.pdf'],[b,'第三份.pdf']],
+  ['共1件',[a],[a,b],[b]],
+  ['共5件',[a],[a,b],[b]],
+  ['如說明三',['附件-甲.pdf'],['附件_甲.pdf','附件-甲.pdf'],['附件_甲.pdf']]
+])test('下載區逐件補齊 '+field+' 已附 '+existing.length+' 件 '+names[0],async t=>{
+  const f=sample(t,existing.map(n=>makeRow(n)).join('')+makeRow(extra,'會'),names);
+  const label=f.q('[data-before="附件："]');
+  label.textContent=label.textContent.replace('如說明四、六',field);
+  const packet=await f.notice();
+  assert.ok(packet.ok);
+  assert.deepEqual(Array.from(packet.files,x=>x.name).sort(),[...names].sort());
+  assert.deepEqual(f.calls.filter((v,i)=>f.calls[i-1]==='GW_PORTAL_READ'),missing);
+  assert.equal(f.files.requirements(f.src).expected,names.length);
 });
