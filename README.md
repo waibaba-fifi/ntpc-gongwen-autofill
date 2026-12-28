@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip"><strong>下載試用版 ZIP</strong></a>　·　
+  <a href="https://github.com/waibaba-fifi/ntpc-gongwen-autofill/raw/refs/heads/main/downloads/ntpc-extension.zip"><strong>下載小幫手 ZIP（僅 extension）</strong></a>　·　
   <a href="#舊版更新"><strong>已安裝？更新看這裡</strong></a>　·　
   <a href="#安裝與設定">首次安裝</a>　·　
   <a href="#設定寄信和公文資料夾">設定 Gmail</a>　·　
@@ -24,14 +24,14 @@
 > **從 GitHub 下載安裝的同仁，請先下載新版 ZIP。** 小幫手的「檢查更新」只會查看電腦裡的檔案，不會自動從 GitHub 下載新版。
 
 1. **先儲存。** 完成手上的簽辦、下載或公告編輯，儲存設定。需要備份可到「我的設定 → 備份與分享」匯出。
-2. **[下載最新版 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)**，解壓縮到另一個位置。
+2. **[下載更新包（僅 extension）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/raw/refs/heads/main/downloads/ntpc-extension.zip)**，解壓縮到另一個位置。打開後會看到一個 `extension` 資料夾。
 3. **覆蓋原資料夾。** 打開新版 `extension`，全選裡面的檔案和子資料夾，複製到原本安裝的 `extension`，選擇取代同名檔案。請保留原路徑，不必移除小幫手，也不要多放一層 `extension`。
 4. **重新載入。** 到「我的設定 → 檢查更新 → 立即更新」。若舊版沒有這個按鈕，在 Chrome 網址列輸入 `chrome://extensions`，找到新北版小幫手，按「重新載入」⟳。
 5. **確認版本。** 「我的設定」顯示的版本與本頁上方相同就完成了。再重新進入公務雲「待辦理區」。
 
 ## 安裝與設定
 
-1. [下載新北版 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)，解壓縮到固定位置。
+1. [下載小幫手 ZIP（僅 extension）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/raw/refs/heads/main/downloads/ntpc-extension.zip)，解壓縮到固定位置。
 2. 在 Chrome 網址列輸入 `chrome://extensions`，開啟「開發人員模式」。
 3. 按「載入未封裝項目」，選取含有 `manifest.json` 的 **`extension` 資料夾**。
 4. 開啟「我的設定 → 職務與清單」，選擇處室與職務，按 **儲存設定**。
@@ -228,6 +228,8 @@
 程式放在 `extension/`。使用 Node.js 24，在儲存庫根目錄依序執行 `npm ci`、`npm test`，以虛構資料測試。選用的瀏覽器介面測試需另備 Playwright 和 Chrome。
 
 存檔、Gmail 草稿與校網試填均保留附件格式，支援 RTF、TXT、CSV、ZIP、RAR 和 7z，不轉 PDF。校網若要求 Office 文件一併提供 ODF，請另附對應的 ODF 檔。
+
+[下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
 從 1.9.63.131、.132 或 .133 升級至 1.9.63.134，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 

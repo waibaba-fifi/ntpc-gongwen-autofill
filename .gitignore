@@ -31,3 +31,4 @@ test/out/
 !package*.json
 !extension/manifest.json
 extension/.stage-local-update.lock
+!downloads/ntpc-extension.zip
