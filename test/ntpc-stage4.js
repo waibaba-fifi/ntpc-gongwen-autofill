@@ -20,8 +20,8 @@ function settings() {
 
 test('只允許 storage、downloads、alarms、scripting 、公文主機及按校申請的選用主機，送件腳本限指定流程頁及最上層視窗', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '1.9.63.134');
-  assert.equal(manifest.version_name, '1.9.63.134 新北版');
+  assert.equal(manifest.version, '1.9.63.136');
+  assert.equal(manifest.version_name, '1.9.63.136 新北版');
   assert.match(manifest.name, /新北版/);
   assert.deepEqual(manifest.permissions, ['storage','downloads','alarms','scripting']);
   assert.deepEqual(manifest.host_permissions.sort(), [docHost + '/*'].sort());
@@ -201,6 +201,38 @@ async function options(t, old, legacy, extra={}) {
   await tick();
   return { $, all, input, data, writes, w };
 }
+
+test('操作導覽走過全部設定分頁，可返回與跳過，沒有寫入設定',async t=>{
+  for(const update of [false,true]){
+    const runtime=update?{id:'demo',sendMessage:async()=>({status:'current'})}:{};
+    const {w,$,all,writes}=await options(t,undefined,false,{runtime});
+    w.matchMedia=()=>({matches:true});
+    const steps=update?15:14;
+    $('#tour-open').click();
+    const pages=new Set(),titles=new Set();
+    for(let i=1;i<=steps;i++){
+      assert.equal($('#tut-tag').textContent,'步驟 '+i+' / '+steps);
+      pages.add($('.page:not([hidden])').id);
+      titles.add($('#tut-title').textContent);
+      assert.equal(all('.tut-dot.active').length,1);
+      if(i===5){
+        assert.equal($('#review-settings').open,true);
+        $('#tut-prev').click();
+        assert.equal($('#sec-contacts').hidden,false);
+        $('#tut-next').click();
+      }
+      $('#tut-next').click();
+    }
+    assert.equal(titles.size,steps);
+    assert.equal(titles.has('更新 GitHub 下載版'),update);
+    assert.deepEqual(pages,new Set(all('.page').map(el=>el.id)));
+    assert.ok(!$('#tut-overlay').classList.contains('show'));
+    $('#tour-open').click();
+    $('#tut-skip').click();
+    assert.ok(!$('#tut-overlay').classList.contains('show'));
+    assert.deepEqual(writes,[]);
+  }
+});
 
 test('公務雲查詢兩頁 162 筆逐字對照，保留分類號、標點、原字及前導零',()=>{
   const ed=settings().GW_EDITION, pairs=[...ed.archiveMenu({},[]).all];

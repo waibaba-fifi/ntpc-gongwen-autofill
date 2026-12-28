@@ -87,7 +87,7 @@
        !/^\/SPEED30\/EditorFileIO\/Download\/[^/]+\/?$/i.test(u.pathname) ||
        u.searchParams.getAll('docNumber').length!==1 || u.searchParams.get('docNumber')!==no ||
        u.searchParams.getAll('fileName').length!==1 || !name || !safeName(name))return false;
-    return {name,href:u.href};
+    return {name:item.localName||name,href:u.href};
   }
   async function readAttachment(entry,valid,limit=Infinity,signal){
     if(!valid())return false;
@@ -249,6 +249,38 @@
     }
     return rows;
   }
+  // 只有清單存檔納入所有人的參考附件。寄信、校網與夾回仍用 readRows。
+  function archiveRows(doc,no){
+    const rows=readRows(doc);
+    if(!rows)return null;
+    const known=new Set(rows.filter(r=>!r.remote).map(r=>r.anchor));
+    const used=new Set(rows.filter(r=>!r.remote).map(r=>(attachmentLink(r,no)?.name||r.code).toLowerCase()));
+    const refs=[];
+    for(const label of all(doc,'.doc-item-info.u-scrollable > .doc-sub-list.dropdown-menu > li.doc-sub-list-item > span.doc-sub-list-content > span.doc-sub-list-label')){
+      if(!/^(電子)?參考附件[:：]?$/.test(compact(label)) || label.closest(foreign))continue;
+      const anchor=only(all(label.parentElement,':scope > a[href]'));
+      if(!anchor || known.has(anchor))continue;
+      const button=only(all(label.closest('li'),'.doc-sub-list-btn-list > button.icon-download'));
+      const file=attachmentLink({anchor},no);
+      if(!button || !file)continue;
+      const name=file.name;
+      let localName=name,ordinal=2;
+      while(used.has(localName.toLowerCase()))
+        localName=name.replace(/(\.[^.]+)?$/,(_,ext)=>'（'+ordinal+++'）'+(ext||''));
+      used.add(localName.toLowerCase());
+      refs.push({anchor,button,code:localName,name:localName,localName,reference:true,localOnly:true});
+    }
+    if(!refs.length)return rows;
+    // 同一下載區檔案已在 SPEED 時只取一份，一個參考附件只抵一件。
+    const remaining=refs.map(r=>looseName(r.name));
+    return rows.filter(r=>{
+      if(!r.remote)return true;
+      const i=remaining.indexOf(looseName(r.name));
+      if(i<0)return true;
+      remaining.splice(i,1);
+      return false;
+    }).concat(refs);
+  }
   const same = (a,b) => !!a && a.length === b?.length && a.every((r,i) => r.code === b[i].code);
   // 採用簽辦核對的八欄結構，包含隱藏的 No 欄。保留代碼對應，不能按資料列順序猜配。
   function readGrid(grid,rows) {
@@ -278,7 +310,7 @@
     return info.size === rows.length ? info : null;
   }
 
-  function mount(doc,container,{docNo,current,source,currentReport=current}) {
+  function mount(doc,container,{docNo,current,source,currentReport=current,rowsFor=readRows,progress=()=>{}}) {
     const win = doc.defaultView, title = heading(doc,docNo);
     const pause = ms => new Promise(resolve => win.setTimeout(resolve,ms));
     const el = (tag,text,cls) => {
@@ -314,9 +346,9 @@
       source?.isConnected && only(shown(doc,'.ContentEditor')) === source;
     const say = message => { if (bound()) notice.textContent = prefix + message; };
     const stopped = '文號、原函、附件或頁面狀態已變動。請核對目前案件及下載紀錄。';
-    const rows = readRows(doc);
+    const rows = rowsFor(doc);
     let info, verified, unmount;
-    const unchanged = () => live() && (gmailSession || same(rows,readRows(doc)));
+    const unchanged = () => live() && (gmailSession || same(rows,rowsFor(doc)));
     async function perform(fn, guard = null) {
       if (state.working || !bound()) return;
       state.working = true;
@@ -409,7 +441,7 @@
       let requested = 0;
       for (const queued of queue) {
         if (requested) await pause(automatic ? 550 : 150);
-        const item=readRows(doc)?.find(row=>row.code===queued.code);
+        const item=rowsFor(doc)?.find(row=>row.code===queued.code);
         if (!item || !unchanged() || busy(doc)) return say('本次已要求下載 ' + requested + ' 件。' + stopped);
         if (state.files.has(item.code)) continue;
         state.files.add(item.code);
@@ -436,7 +468,8 @@
           if(!rows || !unchanged() || busy(doc))return say(stopped);
           if(rows.length){
             if(transfer){
-              for(const item of rows){
+              for(const [index,item] of rows.entries()){
+                progress('正在存附件 '+(index+1)+'／'+rows.length+'…');
                 if(!unchanged() || busy(doc))return say(stopped);
                 const entry=transfer.entries.get(item.button);
                 if(!entry){await download([item]);continue;}
@@ -453,6 +486,7 @@
             for(let i=0;i<30 && busy(doc);i++)await pause(100);
             if(!unchanged() || busy(doc))return say(stopped);
           }
+          progress('正在匯出原函 PDF…');
           await exportPDF(capture,fields=>root.chrome.runtime.sendMessage({type:'GWL_FILE_BYTES',nonce,...fields}));
           return;
         }
@@ -538,6 +572,7 @@
       const signature=()=>JSON.stringify([docNo,subject,rows.map(row=>[row.code,markOf(row)]),
         plan.outside?externalKey():null]);
       function keepForDraft(start){
+        if(rows.some(r=>r.localOnly))return;
         if(!fresh(start) || !bundle || !unchanged() ||
            (plan.outside && externalKey()!==JSON.stringify([...outside].sort())) ||
            bundle.attachments.length!==rows.length+outside.length ||
@@ -615,7 +650,7 @@
         const {original,attachments,forwarded:prior}=bundle,proof=historyProof;
         bundle=historyProof=null;
         const valid=()=>guard() && currentReport() && bound() && !!heading(doc,docNo) &&
-          !busy(doc) && same(rows,readRows(doc)) &&
+          !busy(doc) && same(rows,rowsFor(doc)) &&
           (!prior || (prior===forwarded && fresh(prior.start) && prior.signature===signature() && !restricted(source)));
         if(!valid())return fail('公文、意見或收件人已變動，未建立草稿。');
         const files=[original,proof.file,...attachments];
@@ -662,7 +697,7 @@
           let done=false,capture,kept=0;
           try{
             for(const i of picked){
-              const entry=gmailSession ? (readRows(doc)||[]).map(row=>attachmentLink(row,docNo))
+              const entry=gmailSession ? (rowsFor(doc)||[]).map(row=>attachmentLink(row,docNo))
                 .find(file=>file?.name===links[i].name) || links[i] : links[i];
               const data=prepared ? prepared.get(rows[i].button) : await readAttachment(entry,valid);
               if(!data || !valid())return;
@@ -966,7 +1001,7 @@
 
         const api=root.chrome.runtime;
         const stable=()=>reportGuard() && bound() && (gmailSession ? mailPage() : source.isConnected && !restricted(source) &&
-          !!heading(doc,docNo) && same(rows,readRows(doc)) &&
+          !!heading(doc,docNo) && same(rows,rowsFor(doc)) &&
           links.every((l,i)=>attachmentLink(rows[i],docNo)?.name===l.name) && externalKey()===JSON.stringify([...outside].sort()));
         const valid=()=>guard() && stable();
         const changed='目前案件或信件內容已變動，停止建立草稿。';
@@ -1092,18 +1127,18 @@
           return {ok:false,code:'busy',message:'請先確認目前案件，或等候本次取檔完成。'};
         const editor=only(shown(doc,'.ContentEditor'));
         const info=root.GW_SPEED_RECEIPT?.portalInfo?.(editor,docNo);
-        const needPortal=info && !info.ready && !readRows(doc)?.some(row=>row.remote);
+        const needPortal=info && !info.ready && !rowsFor(doc)?.some(row=>row.remote);
         if(needPortal){
           say('正在核對新北附件下載區…');
           if(!await preparePortal(editor,docNo,guard) || !guard())
             return {ok:false,message:'未取得下載區清單，請核對原函發文字號及附件下載區。未寄出。'};
         }
-        if(needPortal || editor!==source || !same(rows,readRows(doc)) || title!==heading(doc,docNo)){
+        if(needPortal || editor!==source || !same(rows,rowsFor(doc)) || title!==heading(doc,docNo)){
           const host=doc.createElement('div');host.hidden=true;container.append(host);
           const other=mount(doc,host,{docNo,source:editor,current:guard,currentReport:reportGuard});
           try{
             const fresh=other.mail(subject);
-            if(!fresh || needPortal && !readRows(doc)?.some(row=>row.remote) && !root.GW_SPEED_RECEIPT.portalInfo(editor,docNo)?.ready)
+            if(!fresh || needPortal && !rowsFor(doc)?.some(row=>row.remote) && !root.GW_SPEED_RECEIPT.portalInfo(editor,docNo)?.ready)
               return {ok:false,message:'尚未取得同案附件，請核對本案。'};
             return await fresh.gmail(message,guard,reportGuard,say,decided);
           }finally{other();host.remove();}
@@ -1113,7 +1148,7 @@
         catch{return {ok:false,code:'source',message:'同案 SPEED 的取檔工作未能啟動。未建立 Gmail 草稿。'};}
         finally{gmailSession=false;}
       };
-      const resumeArchive=(local,valid,authorize,startedAt,decided,prepared)=>prepareCase(null,valid,valid,()=>{},decided,{local,authorize,startedAt,prepared});
+      const resumeArchive=(local,valid,authorize,startedAt,decided,prepared)=>prepareCase(null,valid,valid,progress,decided,{local,authorize,startedAt,prepared});
       const plannedNames=namingPlan.then(prefs=>{
         const labels=root.GW_EDITION?.archiveNames?.(docNo,subject,prefs.renames);
         return labels?[labels.original,finalized()?'簽辦歷程表_決行.pdf':labels.history,...allNames.map(labels.attachment)]:null;
@@ -1343,20 +1378,22 @@
       await new Promise(resolve=>doc.defaultView.setTimeout(resolve,120));
   }
   // 下載與擬辦分開。原函即使有複雜的說明結構，也不必先轉成公告段落。
-  async function fromList(doc,docNo,current,nonce,startedAt=Date.now(),decided=false) {
+  async function fromList(doc,docNo,current,nonce,startedAt=Date.now(),decided=false,progress=()=>{}) {
+    const rowsFor=page=>archiveRows(page,docNo);
     const source=only(shown(doc,'.ContentEditor'));
     const title=heading(doc,docNo);
     if(!title || !source || !current() || busy(doc))return {ok:false,code:'loading'};
     if(restricted(source))return {ok:false,code:'restricted'};
     if(!source.querySelector('ul > li') || !value(source))return {ok:false,code:'loading'};
     // 下載區失效仍匯出原函與能取得的同案附件，清單保留缺件提示。
+    progress('正在整理來文與參考附件…');
     await preparePortal(source,docNo,current);
     if(!current() || !source.isConnected || !heading(doc,docNo) || restricted(source))return {ok:false,code:'changed'};
     let rows,plan,stable=0;
     // SPEED 先顯示原函，來文附件稍後才掛上。等候同一組按鈕穩定，空列多等一輪。
     for(let i=0;i<35;i++){
       if(!current() || !source.isConnected || !heading(doc,docNo))return {ok:false,code:'changed'};
-      const now=readRows(doc);
+      const now=rowsFor(doc);
       plan=requirements(source);
       stable=now && same(rows,now) ? stable+1 : 0;
       rows=now;
@@ -1373,7 +1410,7 @@
     try{
       const check=()=>current() && !!heading(doc,docNo) &&
         source.isConnected && source===only(shown(doc,'.ContentEditor'));
-      dispose=mount(doc,holder,{docNo,source,current:check});
+      dispose=mount(doc,holder,{docNo,source,current:check,rowsFor,progress});
       const before=dispose.report();
       const requestedBefore=before.pdf || before.count;
       let transfer,subject,planned=false,direct=false;
@@ -1398,8 +1435,9 @@
         // 已連結目錄且能確定檔案清單時，先找同案。首次存檔及未連結目錄沿用原下載流程。
         if(subject && entries.size===rows.length){
           const extra=plan.mailLinks.map(url=>root.GW_EDITION.publicAttachment(url).name);
+          progress('正在核對同案資料夾，已存的檔案會沿用。');
           const local=await root.chrome.runtime.sendMessage({type:'CH_CASE_FILES',no:docNo,subject,names:[...targets,...extra],...prefs,...legacyOriginal(source,docNo,subject)}).catch(()=>null);
-          const valid=()=>stillHere() && same(rows,readRows(doc)) &&
+          const valid=()=>stillHere() && same(rows,rowsFor(doc)) &&
             rows.every(item=>attachmentLink(item,docNo)?.name===entries.get(item.button)?.name) &&
             JSON.stringify(requirements(source).mailLinks.sort())===JSON.stringify([...plan.mailLinks].sort());
           if(!valid())return {ok:false,code:'changed'};
@@ -1422,10 +1460,10 @@
           if(!ready?.ok)return {ok:false,note:'Chrome 下載分案未啟用，請核對小幫手的下載權限。'};
           transfer={entries,nonce};
         }
-        if(!check()||!same(rows,readRows(doc)))return {ok:false,code:'changed'};
+        if(!check()||!same(rows,rowsFor(doc)))return {ok:false,code:'changed'};
         if(ready?.ok && plan.direct.size && !restricted(source)){
           for(const url of [...plan.direct.keys()].slice(0,10)){
-            if(!stillHere() || !same(rows,readRows(doc)) || !requirements(source).direct.has(url))
+            if(!stillHere() || !same(rows,rowsFor(doc)) || !requirements(source).direct.has(url))
               return {ok:false,code:'changed'};
             try{
               const receipt=await root.chrome.runtime.sendMessage({type:'GWL_FILE_PUBLIC',nonce,url});
@@ -1451,12 +1489,13 @@
       const report=dispose.report();
       // 沿用轉寄面板的原生報表與 PDF 核對，只帶回狀態，歷程不進入公告或清單。
       if(planned && report.pdf && report.count===rows.length){
+        progress('正在處理簽辦歷程 PDF…');
         report.history='unavailable';
         try{
-          const valid=()=>stillHere() && same(rows,readRows(doc)) &&
+          const valid=()=>stillHere() && same(rows,rowsFor(doc)) &&
             rows.every(item=>attachmentLink(item,docNo)?.name===transfer?.entries.get(item.button)?.name);
           const approval=async type=>(await root.chrome.runtime.sendMessage({type,nonce}))?.ok===true;
-          await waitForExport(doc,()=>check() && same(rows,readRows(doc)));
+          await waitForExport(doc,()=>check() && same(rows,rowsFor(doc)));
           const tools=subject && valid() && dispose.mail(subject);
           if(tools && valid() && (tools.historyReady() || capture)){
             report.history='receipt';

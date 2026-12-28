@@ -12,6 +12,15 @@
       font:inherit;border:1px solid #6c9787;border-radius:5px;padding:2px 7px;color:#164938;background:#fff; }
     .gw-ntpc-copy { color:#31574c;font-size:12px;gap:3px; }
     .gw-ntpc-copy button { padding:1px 5px; }
+    .gw-ntpc-inbox > .gw-ntpc-copy {
+      display:grid;grid-template-columns:minmax(0,1fr);min-width:0;width:100%;gap:3px;
+    }
+    .gw-ntpc-inbox > .gw-ntpc-copy, .gw-ntpc-inbox > .gw-ntpc-copy :is(span,button) {
+      box-sizing:border-box;font:12px/1.4 "Microsoft JhengHei",sans-serif!important;text-align:center;
+    }
+    .gw-ntpc-inbox .gw-ntpc-copy-group {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;}
+    .gw-ntpc-inbox .gw-ntpc-copy button {min-width:0;min-height:24px;width:100%;padding:1px 0;white-space:normal;}
+    .gw-ntpc-inbox .gw-ntpc-copy-group button:last-child {grid-column:1/-1;}
     .gw-ntpc-tools button:enabled:hover,.gw-ntpc-copy button:enabled:hover { background:#dcf2e9; }
     .gw-ntpc-tools button[aria-pressed=true],.gw-ntpc-copy button[aria-expanded=true] { color:#fff;background:#185d4b; }
     .gw-ntpc-tools button[aria-pressed=true]:hover,.gw-ntpc-copy button[aria-expanded=true]:hover { background:#0c4637; }

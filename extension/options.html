@@ -78,7 +78,9 @@ header.top .wrap { flex-wrap:wrap; gap:10px; justify-content:space-between; padd
 .tut-card h3 { margin: 0; font-size: var(--fs-md); line-height: 1.35; }
 .tut-card p { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.68; }
 .tut-nav { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
-.tut-dots { display: flex; gap: 6px; flex: 1; align-items: center; }
+.tut-card { max-height:calc(100vh - 24px);overflow:auto; }
+.tut-dots { display: flex; flex:1 0 100%; gap: 6px; flex-wrap:wrap; align-items: center; }
+#tut-skip { margin-right:auto; }
 .tut-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); transition: background .2s, transform .2s; }
 .tut-dot.active { background: var(--green); transform: scale(1.3); }
 section.card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:clamp(18px,2vw,30px); display:grid; gap:16px; scroll-margin-top:16px; min-width:0; box-shadow:0 2px 5px #1b393a04; }
@@ -620,7 +622,7 @@ details.qa p { margin: 8px 0 0; color: var(--ink-2); }
 <div class="tut-overlay" id="tut-overlay" role="dialog" aria-modal="true" aria-labelledby="tut-title">
   <div class="tut-spotlight" id="tut-spotlight"></div>
   <div class="tut-card" id="tut-card">
-    <span class="tut-tag" id="tut-tag">步驟 1 / 5</span>
+    <span class="tut-tag" id="tut-tag" aria-live="polite"></span>
     <h3 id="tut-title"></h3>
     <p id="tut-desc"></p>
     <div class="tut-nav">

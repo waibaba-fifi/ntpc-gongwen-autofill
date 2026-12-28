@@ -2009,6 +2009,8 @@
           save.textContent='取消存檔';
           save.title='取消尚未交接的檔案工作';
           result.textContent='等候核對原函';
+          const working=item.docNo+' 正在開啟原函並存檔，請保留視窗…';
+          flash(working,true);
           try {
             const r=await launch(item,isCurrent,ctl.signal);
             if (!save.isConnected) return;
@@ -2027,6 +2029,7 @@
           }
           finally {
             item.filesAbort=null;save.textContent='存檔';save.title=title;
+            if(statusNote===working)flash(item.docNo+' '+(save.isConnected?result.textContent:'存檔已中斷，請查看同案資料夾。'),true);
           }
         }
         save.addEventListener('click',takeFiles);

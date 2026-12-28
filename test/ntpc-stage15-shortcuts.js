@@ -303,6 +303,16 @@ for (const action of ['關閉', '換列']) {
   });
 }
 
+test('內會存檔有進度，完成後清單顯示件數',async t=>{
+  const f=await fixture(t,'InArea'),p=f.press(f.$('.gw-ntpc-save'));
+  await flush();
+  assert.match(f.$('#gw-ntpc-bar').textContent,/正在開啟原函/);
+  assert.equal(f.messages[0].role,'InArea');
+  f.query('GWL_FILE_DONE',f.messages[0].nonce,worker,{ok:true,message:'✓ 已存 3 件'});
+  await p;
+  assert.match(f.$('#gw-ntpc-bar').textContent,/已存 3 件/);
+});
+
 test('存檔只交接文號與限辦日期，核對背景來源後限領一次，不會建立簽辦', async t => {
   const f = await fixture(t), save = f.$('.gw-ntpc-save');
   const pending = f.press(save);

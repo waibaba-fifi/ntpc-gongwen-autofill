@@ -1817,8 +1817,14 @@
       }
       if (msg.type==='NTPC_EXPORT') {
         if (writing || launch || !active || !globalThis.GW_NTPC_FILES?.fromList) return denied;
-        return trackReadOnly(now,msg,'files',()=>GW_NTPC_FILES.fromList(document,now.docNo,()=>active && !writing && !launch &&
-          fresh(msg.startedAt) && matches(now,identity()) && !isCtxInvalid(null),msg.nonce,msg.startedAt,msg.decided===true));
+        return trackReadOnly(now,msg,'files',async()=>{
+          const progress=globalThis.GW_NOTICE?.showProgress?.(shadow,'files',true);
+          try{
+            return await GW_NTPC_FILES.fromList(document,now.docNo,()=>active && !writing && !launch &&
+              fresh(msg.startedAt) && matches(now,identity()) && !isCtxInvalid(null),msg.nonce,msg.startedAt,msg.decided===true,
+              message=>progress?.update?.(message));
+          }finally{progress?.();}
+        });
       }
       if (msg.type==='NTPC_NOTICE_TEXT') {
         // 既有擬辦、批示、附件與核稿歷程不進入清單草稿。僅在校網試填讀回成功後取附件。

@@ -1108,18 +1108,29 @@
   // ---------- 聚光燈跟隨式導覽教學（參考課程計畫審查） ----------
   const TOUR_DONE_KEY = 'gwTourDone';
   const TOUR_STEPS = [
-    { sel: '#sec-me .grid2', block: 'center', title: '1. 確認處室與職稱', desc: '可以直接選下方的職務範例，也可以自行填寫處室與職稱。' },
-    { sel: '#sec-tpl .tpl-actions', block: 'center', title: '2. 編輯常用擬辦', desc: '點範本名稱即可展開編輯。到「會辦對象」設定常用名單，到「會辦與核稿意見」調整快填文字。' },
-    { sel: '#sec-cls .class-rules', block: 'center', title: '3. 選常用分類', desc: '常用分類可留空。設定關鍵字後，判存時會依主旨預選分類號。' },
-    { sel: '#sec-io', block: 'center', title: '4. 備份與分享', desc: '匯出設定檔預設不包含信箱群組，分享前請再檢查內容。' },
-    { sel: '#savebar', block: 'end', title: '5. 儲存本機設定', desc: '按「儲存設定」保存偏好。按「放棄修改」回復上次儲存的設定，不會送件或發布公告。' },
+    { sel: '#sec-me .grid2', title: '選擇處室與職稱', desc: '可用下方的職務範例快速填入。處室會影響常用分類，職務會切換常用意見，公務雲權限不變。' },
+    { sel: '#list-buttons', title: '選擇清單按鈕', desc: '勾選要在文號下方顯示的功能。要練習簽辦，請先到承辦清單的「簽辦」取消「主辦自動傳送」。' },
+    { sel: '#sec-tpl .tpl-actions', title: '編輯擬辦範本', desc: '從建議範本開始，或新增自己的擬辦。用 {活動}、{時間} 帶入原函資訊。開啟自動傳送時，選範本就可能送件。' },
+    { sel: '#add-contact', title: '設定常用會辦對象', desc: '每人一列，填入公務雲的人員與所屬單位。範本可綁定「出納」等業務，人員異動時只需在這裡換人。' },
+    { sel: '#review-settings > summary', title: '分開設定會辦與核稿意見', desc: '上半部設定收到會辦時的回覆，下半部設定主管核稿快填。左欄填按鈕名稱，右欄填完整意見。主管的「如擬陳核」和「如擬決行」固定使用「如擬。」' },
+    { sel: '#add-cls', title: '選常用歸檔分類', desc: '常用分類會排在單件和批次判存的選單前面，也可以留空。找不到需要的分類時，切到「全部分類」。' },
+    { sel: '#rule-help', title: '依主旨預選分類號', desc: '例如把「教師研習、工作坊」設為同一條規則。自訂規則優先，多條符合時採用最上面一條。下方也能修改預設規則。' },
+    { sel: '#read-school', title: '連結校網公告', desc: '填入學校 RPage 網址，登入後台並打開公告模組，再回來按「讀取公告分類」。可設定一般公告與關鍵字規則，先符合的規則優先。' },
+    { sel: '#sec-web .opt-chk', title: '決定校網試填是否同步存檔', desc: '勾選後，試填成功也會保存公文。試填只建立無效新稿，按「正式發布」才會提交。' },
+    { sel: '#gmail-account', title: '設定 Gmail 與收件人群組', desc: '填這個 Chrome 第一個登入的 Gmail 完整信箱。下方可新增群組，用逗號分隔信箱。「寄信」會建立附檔草稿，最後由你寄出。' },
+    { sel: '#sec-mail a[href="mail-setup.html"]', title: '連結公文資料夾', desc: '儲存設定後，從這裡選取「公文」資料夾，讓小幫手沿用同案檔案。想免去逐次選位置，可按「允許自動存檔」授權寫入。' },
+    { sel: '#sec-io .row-act', title: '備份與分享', desc: '匯出設定檔可以備份或分享範本。分享前請檢查固定會辦人員、群組信箱與個案資料。匯入後要再按「儲存設定」。' },
+    { sel: '#local-update', title: '更新 GitHub 下載版', desc: '先下載新版並覆蓋原本的 extension 資料夾內容，再按「檢查更新」和「立即更新」。更新完成後在這裡確認版本。' },
+    { sel: '.top-act a[href="local-preview.html"]', title: '先用本機預覽練習', desc: '用示範公文熟悉操作，不會送出正式公文。遇到問題，可以從旁邊的「幫助」查看說明或複製問題回報。' },
+    { sel: '#savebar', title: '儲存設定', desc: '導覽不會代你儲存。修改完成後按「儲存設定」，或按「放棄修改」回到上次儲存的內容。' },
   ];
+  let tourSteps = [];
   let tourIdx = -1;
   let tourTimer = null;
 
   function placeTourCard() {
     if (tourIdx < 0) return;
-    const st = TOUR_STEPS[tourIdx];
+    const st = tourSteps[tourIdx];
     const target = $(st.sel);
     const spot = $('#tut-spotlight');
     const card = $('#tut-card');
@@ -1186,19 +1197,23 @@
   function showTour(idx) {
     const ov = $('#tut-overlay');
     if (!ov) return;
+    if (tourIdx < 0) tourSteps = TOUR_STEPS.filter(({sel}) => {
+      const target = $(sel);
+      return target && !target.hidden;
+    });
     if (idx < 0) { closeTour(true, false); return; }
-    if (idx >= TOUR_STEPS.length) { closeTour(true, true); return; }
+    if (idx >= tourSteps.length) { closeTour(true, true); return; }
     tourIdx = idx;
-    const st = TOUR_STEPS[idx];
+    const st = tourSteps[idx];
     ov.classList.add('show');
-    $('#tut-tag').textContent = `步驟 ${idx + 1} / ${TOUR_STEPS.length}`;
+    $('#tut-tag').textContent = `步驟 ${idx + 1} / ${tourSteps.length}`;
     $('#tut-title').textContent = st.title;
     $('#tut-desc').textContent = st.desc;
     $('#tut-prev').disabled = idx === 0;
-    $('#tut-next').textContent = idx === TOUR_STEPS.length - 1 ? '完成 ✓' : '下一步 →';
+    $('#tut-next').textContent = idx === tourSteps.length - 1 ? '完成 ✓' : '下一步 →';
     const dots = $('#tut-dots');
     dots.textContent = '';
-    TOUR_STEPS.forEach((_, i) => dots.append(el('span', { class: 'tut-dot' + (i === idx ? ' active' : '') })));
+    tourSteps.forEach((_, i) => dots.append(el('span', { class: 'tut-dot' + (i === idx ? ' active' : '') })));
     const target = $(st.sel);
     if (target && st.sel !== '#savebar') {
       reveal(target);
@@ -1206,6 +1221,7 @@
       target.scrollIntoView({ block: st.block || 'center', behavior: reduced ? 'auto' : 'smooth' });
     }
     placeTourCard();
+    $('#tut-next').focus({preventScroll:true});
     clearTimeout(tourTimer);
     tourTimer = setTimeout(placeTourCard, 420);
   }

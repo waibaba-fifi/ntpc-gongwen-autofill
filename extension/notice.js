@@ -225,13 +225,15 @@
       (floating?'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:max-content;max-width:92vw;'+
         'pointer-events:none;z-index:2147483647;box-shadow:0 3px 15px #0003':'margin:8px 0');
     const title=doc.createElement('strong'),detail=doc.createElement('div');
-    title.textContent=mail?'公文小幫手正在整理信件與附件，請稍候…':'公文小幫手正在準備公告與附件，請稍候…';
-    detail.textContent=mail?'完成後會切到 Gmail 草稿。若未切換，請到 Gmail「草稿」查看，勿重複點寄信。':
+    title.textContent=kind==='files'?'公文小幫手正在存檔，請稍候…':mail?'公文小幫手正在整理信件與附件，請稍候…':'公文小幫手正在準備公告與附件，請稍候…';
+    detail.textContent=kind==='files'?'正在準備原函、附件與簽辦歷程。請保留視窗。':mail?'完成後會切到 Gmail 草稿。若未切換，請到 Gmail「草稿」查看，勿重複點寄信。':
       '稍後會切到校網公告頁。若未切換，請手動切到校網分頁，依提示登入或查看試填稿。';
     detail.style.cssText='font-size:14px;color:#e3f5ef';
     bar.append(title,detail);
     parent.prepend(bar);
-    return ()=>bar.remove();
+    const clear=()=>bar.remove();
+    clear.update=message=>{detail.textContent=message;};
+    return clear;
   }
   const readWarnings=Object.freeze({
     subject:'未讀到說明，內文暫用主旨，請補上公告內容。',

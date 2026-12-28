@@ -91,8 +91,11 @@ const makeRow=(name,role='承',id=no)=>'<li class="doc-sub-list-item style-7"><s
   '<a href="/SPEED30/EditorFileIO/Download/sample/?docNumber='+id+'&amp;Sequence='+encodeURIComponent(name)+'&amp;fileName='+encodeURIComponent(name)+'">手打簡稱</a></span>'+
   '<span class="doc-sub-list-btn-list"><button class="icon-download" type="button"></button></span></li>';
 const a='研習課程表.pdf',b='說明資料.pdf',extra='其他資料.pdf';
-for(const kind of ['已夾回','下載區補件','補件時同案補排','下載區失效'])test('承辦存檔原函與參考附件 · '+kind,async t=>{
-  const f=sample(t,makeRow(a)+makeRow(extra,'會')+(kind==='已夾回'?makeRow(b):''));
+for(const kind of ['已夾回','下載區補件','補件時同案補排','下載區失效','內會參考附件','無下載區','下載區同名','同名兩筆'])test('承辦存檔原函與參考附件 · '+kind,async t=>{
+  const local=['內會參考附件','無下載區','下載區同名','同名兩筆'].includes(kind);
+  const f=sample(t,makeRow(a,local?'參':'承')+makeRow(extra,'會')+(kind==='已夾回'?makeRow(b):'')+
+    (kind==='同名兩筆'?makeRow(a,'核').replace('Sequence=', 'Sequence=2'):'')+makeRow('其他案件.pdf','會','1159900009'),kind==='下載區同名'?[a]:[a,b]);
+  if(kind==='無下載區'||kind==='同名兩筆')f.q('[data-before="附件："]').textContent='詳見說明';
   const {doc,w,calls}=f;
   doc.body.insertAdjacentHTML('afterbegin','<ul class="nav-list"><li><a id="navtop-dropdownmenulink">檔案處理</a>'+
     '<ul class="dropdown-menu nav-sub" style="opacity:1"><li class="nav-item"><a id="pdf">匯出PDF</a></li></ul></li></ul>');
@@ -100,19 +103,22 @@ for(const kind of ['已夾回','下載區補件','補件時同案補排','下載
   f.q('#pdf').onclick=()=>++count;
   const bytes=[],send=w.chrome.runtime.sendMessage;
   w.chrome.runtime.sendMessage=async msg=>{
-    if(kind==='下載區失效' && msg.type==='GW_PORTAL_OPEN')return {ok:false};
+    if(['內會參考附件','下載區失效'].includes(kind) && msg.type==='GW_PORTAL_OPEN')return {ok:false};
     if(kind==='補件時同案補排' && msg.type==='GW_PORTAL_OPEN')f.src.append('頁次 1');
     if(msg.type==='GWL_FILE_BYTES')bytes.push(msg.name);
     return send(msg);
   };
-  const result=await f.files.fromList(doc,no,()=>true,w.crypto.randomUUID());
+  const steps=[];
+  const result=await f.files.fromList(doc,no,()=>true,w.crypto.randomUUID(),Date.now(),false,s=>steps.push(s));
+  assert.ok(steps.some(s=>s.includes('正在存附件')));
+  assert.ok(steps.some(s=>s.includes('匯出原函')));
   assert.ok(result.pdf,result.note);
   assert.equal(count,1);
-  assert.equal(result.outside,kind==='下載區失效');
-  assert.deepEqual(bytes,kind==='下載區失效'?[a]:[a,b]);
+  assert.equal(result.outside,['下載區失效','內會參考附件'].includes(kind));
+  assert.deepEqual(bytes,kind==='同名兩筆'?[a,extra,'研習課程表（2）.pdf']:local||kind==='下載區失效'?[a,extra]:[a,b,extra]);
   const expected=kind.includes('補件')?1:0;
   assert.equal(calls.filter(c=>c==='GW_PORTAL_READ').length,expected);
-  assert.equal(calls.filter(c=>c==='GW_PORTAL_OPEN').length,kind==='下載區失效'?0:1);
+  assert.equal(calls.filter(c=>c==='GW_PORTAL_OPEN').length,['下載區失效','內會參考附件','無下載區','同名兩筆'].includes(kind)?0:1);
 });
 function sample(t,rows=makeRow(a)+makeRow(b)+makeRow(extra,'會'),names=[a,b]){
   const w=new JSDOM('<body class="editor-normal"><div class="desktop-title noselect">公文文號：'+no+'</div>'+
