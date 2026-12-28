@@ -54,6 +54,14 @@ test('可檢核公告用 PDF、ODF、Office、圖片，沿用圖片替代文字�
   assert.ok(res.warnings.some((x) => x.includes('圖片')));
 });
 
+test('原格式附件可供校網選用',t=>{
+  const {review,file}=fixture(t);
+  for(const suffix of ['RTF','txt','csv','zip','rar','7z','odg','odf']){
+    const original=file('範例.'+suffix);
+    assert.ok(review([original]).ok,suffix);
+  }
+});
+
 test('依校網要求逐份配對六種 Office 副檔名與 ODF，PDF 不能抵用',t=>{
   const {odfWarnings,file}=fixture(t);
   const check=(...names)=>odfWarnings(names.map(n=>file(n)));
@@ -70,7 +78,7 @@ test('依校網要求逐份配對六種 Office 副檔名與 ODF，PDF 不能抵�
 test('擋下空檔、重名、危險格式、原函、簽核資料', (t) => {
   const { w, review, file } = fixture(t);
   for (const name of ['示範_print.pdf', '原函.pdf', '簽核歷程.pdf', '擬辦.docx', '限閱.pdf',
-    '示範.di', '檔案.ZIP', '巨集.docm', '簡章.exe.pdf', '../說明.pdf', '圖示.svg']) {
+    '示範.di', '巨集.docm', '簡章.exe.pdf', '../說明.pdf', '圖示.svg']) {
     assert.equal(review([file(name)]).ok, false, name);
   }
   assert.ok(!review([file('海報.pdf'), file('海報.PDF')]).ok);

@@ -174,7 +174,7 @@
           typeof b64!=='string' || !b64.startsWith('WC1VbnNlbnQ6IDE')))return false;
       if(current!==j || !live() || !good(name) || typeof b64!=='string' || !b64.length ||
          !/^[a-z\d+/]+=*$/i.test(b64) || b64.length%4 ||
-         (!draft && !/\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|zip|rar|7z|csv|rtf|png|jpe?g|gif|webp|bmp)$/i.test(name)))return false;
+         (!draft && !/\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name)))return false;
       // RPage 也接受這些附件。只檢查本次已取得的檔頭，不為同步存檔另抓一次。
       if(/\.(?:gif|webp|bmp|od[fg])$/i.test(name)){
         const head=atob(b64.slice(0,16));

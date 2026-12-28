@@ -582,7 +582,7 @@
         for(const {name,bytes} of extras){
           const record=evidence(name);
           if(record?.size!==bytes.length || !safeName(record.actual) ||
-             !(noticeSignature(name,bytes) || (/\.zip$/i.test(name)&&String.fromCharCode(...bytes.slice(0,4))==='PK\x03\x04')))return;
+             !noticeSignature(name,bytes))return;
           attachments.push({name:record.actual,bytes});
         }
         if(fromList && plan.outside){
@@ -917,8 +917,7 @@
             const file=reuseAvailable?cached.bundle.attachments[i]:
               {name,bytes:await readAttachment(links[i],valid,remaining,root.AbortSignal.timeout(15000))};
             if(!valid() || !file?.bytes?.length || file.bytes.length>remaining ||
-                !(noticeSignature(name,file.bytes) || (/\.zip$/i.test(name) &&
-                  String.fromCharCode(...file.bytes.slice(0,4))==='PK\x03\x04')))return fail;
+                !noticeSignature(name,file.bytes))return fail;
             remaining-=file.bytes.length;
             files.push(file);
           }
@@ -1030,7 +1029,7 @@
           stage='attachments';
           for(const [i,file] of local.files.slice(1).entries()){
             const data=decode(file),name=allNames[i];
-            if(!(noticeSignature(name,data)||(/\.zip$/i.test(name)&&String.fromCharCode(...data.slice(0,4))==='PK\x03\x04')))
+            if(!noticeSignature(name,data))
               return fail('附件格式未通過核對，未上傳 Gmail。');
           }
           if(!valid())return fail(changed);
@@ -1226,7 +1225,7 @@
       if(!/(?:附件|附檔|檔案|簡章|表件|資料|另行|網站|自行|請至|逕至|請上|下載區).{0,60}下載|下載.{0,24}(?:附件|附檔|檔案|區|網站|網址|連結|專區|簡章|表件|專頁|驗證碼)|附件.{0,18}https?:/i.test(t)) continue;
       // 系統操作指引可能寫「請自行下載並參閱『操作手冊』」。沒有檔案或連結的參閱指引不是另附檔案。
       const reference=/下載(?:並|及|後)?(?:請)?(?:參閱|參考|查閱|詳閱)[^。；]{0,55}(?:操作手冊|操作指南|操作說明)/.test(t);
-      if(reference && !/附件|附檔|檔案|簡章|表件|另附|檢附|表單|驗證碼|https?:|www\.|\.(?:pdf|docx?|xlsx?|od[tsp]|zip|rar|7z|png|jpe?g)\b/i.test(t)
+      if(reference && !/附件|附檔|檔案|簡章|表件|另附|檢附|表單|驗證碼|https?:|www\.|\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|zip|rar|7z|png|jpe?g|gif|webp|bmp)\b/i.test(t)
          && t.match(/下載/g)?.length===1 && !el.querySelector('a[href]'))continue;
       outside=true;
       const textUrls=(s.match(/https:\/\/[^\s<>"'，；、。】）》]+/ig)||[]).map(u=>u.replace(/[).,;]+$/,''));
@@ -1257,7 +1256,7 @@
     info.textContent='將另行下載的原檔拖到這裡，或選檔存入本案。';
     const input=doc.createElement('input');
     input.type='file';input.multiple=true;
-    input.accept='.pdf,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.odt,.ods,.odp,.png,.jpg,.jpeg,.zip';
+    input.accept='.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.odf,.odg,.rtf,.txt,.csv,.zip,.rar,.7z,.png,.jpg,.jpeg,.gif,.webp,.bmp';
     input.style.cssText='display:block;width:100%;margin-top:6px';
     const status=doc.createElement('div');
     status.setAttribute('role','status');
@@ -1271,7 +1270,7 @@
       if(files.length>20 || new Set(names.map(n=>n.toLowerCase())).size!==files.length ||
          files.some((f,i)=>!f.size || names[i].length>120 ||
            /[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(names[i]) ||
-           !/\.(pdf|docx?|xlsx?|pptx?|od[tsp]|png|jpe?g|zip)$/i.test(names[i])))
+           !/\.(pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(names[i])))
         return say('請檢查檔案格式、大小或重名，一次至多 20 件。');
       const nonce=crypto.randomUUID();
       const send=(type,fields={})=>root.chrome.runtime.sendMessage({type,nonce,...fields});
@@ -1287,8 +1286,7 @@
           if(!current())throw Error();
           say('正在核對外站檔案 '+(i+1)+' / '+files.length);
           const bytes=new Uint8Array(await f.arrayBuffer());
-          const signature=/\.zip$/i.test(names[i]) ? String.fromCharCode(...bytes.subarray(0,4))==='PK\x03\x04':
-            noticeSignature(names[i],bytes);
+          const signature=noticeSignature(names[i],bytes);
           if(!signature || bytes.length!==f.size || !current() ||
             !(await send('NTPC_MAIL_BYTES',{name:names[i],b64:encode(bytes)}))?.ok)throw Error();
         }
@@ -1637,6 +1635,7 @@
     }finally{prepared.clear();dispose?.();marker.remove();}
   }
   function noticeSignature(name,bytes) {
+    if(/\.(?:rtf|txt|csv|zip|rar|7z)$/i.test(name))return !!bytes.length;
     const h=String.fromCharCode(...bytes.subarray(0,12));
     if(/\.pdf$/i.test(name))return h.startsWith('%PDF-');
     if(/\.(?:docx|xlsx|pptx|od[tfspg])$/i.test(name))return h.startsWith('PK\x03\x04');

@@ -198,6 +198,7 @@ test('草稿僅給本次新開的 Gmail 收取一次，未帶公文參數，無�
  }};
  const labels=c.GW_EDITION.archiveNames(no,subject);
  const files=[labels.original,labels.history,labels.attachment(name)].map(name=>({name,b64:btoa('%PDF-1.5 demo')}));
+ files.push({name:'活動表格.rtf',b64:btoa('{\\rtf1 sample}')});
  const r=await receive({type:'CH_GMAIL_DRAFT',message:{title:'【小幫手測試】模擬',text:'示範',to:''},files,
    opinionWarning:true,detail:'只供小幫手面板使用'},{url,tab:{id:2}});
  assert.equal(got.opinionWarning,true);

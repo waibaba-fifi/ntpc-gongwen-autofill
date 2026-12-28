@@ -319,7 +319,7 @@
       const t = compact(line);
       const explicit = /^(?:說明[：:]\s*)?(?:[一二三四五六七八九十０-９0-9]+、\s*)?(?:隨函檢附|隨函附|檢附|附件[：:])\s*[：:]?\s*(.+)$/.exec(line);
       if (!explicit) {
-        if (/附檔|附件|檢附|隨函附|另附|\.(?:pdf|docx?|xlsx?|pptx?|od[tspgf]|zip|rar|7z|csv|rtf|png|jpe?g|bmp|gif|webp)\b/i.test(t)) return null;
+        if (/附檔|附件|檢附|隨函附|另附|\.(?:pdf|docx?|xlsx?|pptx?|od[tspgf]|zip|rar|7z|csv|rtf|txt|png|jpe?g|bmp|gif|webp)\b/i.test(t)) return null;
         continue;
       }
       if (el.querySelector('a[href]') || all(el,':not(br,wbr)').some(n=>!visible(n)) ||
@@ -356,9 +356,9 @@
           (!el.querySelector('li') && downloadRequired(el,compact(raw(el)))))) return null;
     // 「如說明三」「檢附相關資料」不是檔名。只認同案來文連結，其他單位加檔不列入。
     const labels=notice.replace(/(\.[a-z0-9]{2,5})\([^()、,;]+\1\)/ig,'$1')
-      .match(/\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|zip|rar|7z|csv|rtf|png|jpe?g)(?![a-z0-9])/ig)||[];
+      .match(/\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|zip|rar|7z|csv|rtf|txt|png|jpe?g)(?![a-z0-9])/ig)||[];
     if(!/另行|另至|另請|另由|另有附件|下載|驗證碼|https?:|[\\\/]/i.test(notice) &&
-       [...codes.values()].every(Boolean) && !(fromBody && /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|zip|rar|7z|csv|rtf|png|jpe?g)\b/i.test(body)) &&
+       [...codes.values()].every(Boolean) && !(fromBody && /\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|zip|rar|7z|csv|rtf|txt|png|jpe?g)\b/i.test(body)) &&
        labels.length<=codes.size &&
        !all(source,':scope > ul li').some(el=>downloadRequired(el,compact(raw(el)))) &&
        !(Number(notice.match(/(\d+)(?:件|份|個檔)/)?.[1])>codes.size)){

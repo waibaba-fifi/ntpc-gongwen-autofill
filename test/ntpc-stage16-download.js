@@ -28,6 +28,20 @@ function fixture(options={}){
   }
   return {log,hits,start,job,busy:ctx.GW_NTPC_WORK_BUSY.downloads,complete:id=>change({id,state:{current:'complete'}})};
 }
+test('RTF 直接存檔保留內容及副檔名',async()=>{
+  const raw=Buffer.from('{\\rtf1 sample}').toString('base64');
+  let received;
+  const folder={writable:async()=>folder,async writeFile(dir,path,data){
+    received={path,data};
+    return {actual:path.split('/').pop(),bytes:Buffer.from(data,'base64').length,finished:true};
+  }};
+  const f=fixture({folder,names:['表格.rtf'],includePdf:false});
+  await f.job.prepare({});
+  assert.ok(await f.job.save('表格.rtf',raw));
+  assert.equal(received.data,raw);
+  assert.ok(received.path.endsWith('.rtf'));
+  f.job.end();
+});
 test('授權自動存檔後直接寫入同案原函、附件與歷程，不啟動一般下載',async()=>{
   const paths=[];
   const folder={

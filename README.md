@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.133　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.134　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 安裝與設定
@@ -222,7 +222,9 @@
 
 程式放在 `extension/`。使用 Node.js 24，在儲存庫根目錄依序執行 `npm ci`、`npm test`，以虛構資料測試。選用的瀏覽器介面測試需另備 Playwright 和 Chrome。
 
-從 1.9.63.131 或 1.9.63.132 升級至 1.9.63.133，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+存檔、Gmail 草稿與校網試填均保留附件格式，支援 RTF、TXT、CSV、ZIP、RAR 和 7z，不轉 PDF。校網若要求 Office 文件一併提供 ODF，請另附對應的 ODF 檔。
+
+從 1.9.63.131、.132 或 .133 升級至 1.9.63.134，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

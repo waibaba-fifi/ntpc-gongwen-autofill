@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "公文自動填入小幫手（新北版）",
   "short_name": "新北版公文小幫手",
-  "version": "1.9.63.133",
-  "version_name": "1.9.63.133 新北版",
+  "version": "1.9.63.134",
+  "version_name": "1.9.63.134 新北版",
   "description": "新北版。支援公務雲 SPEED 簽辦、會辦、主管批次簽核、判存、存檔與 Gmail 草稿。校網可設定各校 RPage 公告分類、試填及正式發布。",
   "permissions": [
     "storage",

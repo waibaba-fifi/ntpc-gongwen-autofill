@@ -19,7 +19,7 @@
  const normal=s=>s.normalize('NFC').toLowerCase();
  const bare=s=>s.replace(/ \(\d+\)(?=\.[^.]+$)/,'');
  const good=s=>typeof s==='string' && s.length<165 && !/[\x00-\x1f\\/:*?"<>|\u202a-\u202e\u2066-\u2069]|\.\./.test(s)
-    && /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|png|jpe?g|gif|bmp|webp|zip)$/i.test(s);
+    && /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(s);
  function encode(data){
    let out='';
    for(let i=0;i<data.length;i+=24576)out+=btoa(String.fromCharCode(...data.subarray(i,i+24576)));

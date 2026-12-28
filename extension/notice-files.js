@@ -3,8 +3,8 @@
   'use strict';
   // 僅限跨分頁的 Base64 訊息量。本機選檔由各校後台依自己的上限處理。
   const LIMIT = 50_000_000;
-  const allowed = /\.(?:pdf|od[tfspg]|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|bmp)$/i;
-  const disguised = /\.(?:di|exe|com|msi|bat|cmd|ps1|scr|js|vbs|hta|html?|svg|lnk|url|zip|rar|7z|docm|xlsm|pptm)(?:\.|$)/i;
+  const allowed = /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i;
+  const disguised = /\.(?:di|exe|com|msi|bat|cmd|ps1|scr|js|vbs|hta|html?|svg|lnk|url|docm|xlsm|pptm)(?:\.|$)/i;
   // 原函、簽核檔不作公告附件。一般檔名保留原樣，不從用字或數字推論檔案內容。
   const internal = /(?:^|[_-])(?:原函|原文|來函|來文|擬辦|簽核|簽辦|機密|密件|限閱)(?:[.(_-]|$)|簽核歷程|簽辦歷程|個人意見|內部意見|內部簽辦|不公開/;
   const needsReview = name => /名單|名冊|學號/.test(name.normalize('NFKC').replace(/[\s_()-]/g,''));
@@ -35,7 +35,7 @@
       const compact = name.replace(/\s+/g, '');
       if (name !== name.trim() || name.startsWith('.') || /[\\/:*?"<>|\x00-\x1f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(name) ||
           !allowed.test(file.name) || disguised.test(compact) || /html|script|svg|executable|macroenabled|msdownload/i.test(file.type)) {
-        return fail('檔名或格式不適合公告，請選擇 PDF、一般辦公文件或圖片。');
+        return fail('檔名或格式不適合公告，請選擇文件、圖片或壓縮檔。');
       }
       if (parser.isMainDocName(compact) || internal.test(compact)) {
         return fail('請移除原函、簽核或限閱附件後再試。');
