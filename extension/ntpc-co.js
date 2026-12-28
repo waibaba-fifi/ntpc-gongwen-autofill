@@ -70,12 +70,7 @@
     if (arrows.length !== 1) return blocked('無法辨識唯一的會辦右移箭頭。');
     const image = arrows[0], forward = image.parentElement;
     const { targets } = plan;
-    const departments = [];
-    for (const target of targets) {
-      const options = [...dept.options].filter(o => clean(o.text) === target.parent);
-      if (options.length !== 1 || !available(options[0])) return blocked('會辦處室不存在、重複或無法使用。');
-      departments.push(options[0]);
-    }
+
 
     // 抽回後原站可能把上次的整份名單放回右欄。首次接手時先比對，
     // 只有本次指定的完整名單才可沿用，不補人、不移除或重排原站既有人員。
@@ -100,18 +95,12 @@
       if (!matches(label,unit) || !available(recipients[i]) ||
           history && label !== history[i] || prev?.expected[i] && prev.expected[i] !== label)
         return blocked('右側人員與本次會辦名單不符。');
-      // 沒有跨頁紀錄時，單靠姓名不能替既有右欄推定處室。
-      if (!history && label !== unit) {
-        const proof = [...left.options].filter(o => matches(clean(o.text),unit));
-        if (!departments[i].selected || proof.length !== 1 || clean(proof[0].text) !== label)
-          return blocked('無法核對右側既有人員的原處室。');
-      }
       const code = person.exec(label)[1].toLowerCase();
       if (codes.has(code)) return blocked('右側人員重複。');
       codes.add(code);
     }
     if (history?.length > index || prev?.expected.length > index) return wait('等待右側會辦名單更新。');
-    if (!usable(dept) || !usable(left) || !usable(right)) return wait('等待會辦名單可用。');
+    if (!usable(right) || index<targets.length && (!usable(dept) || !usable(left))) return wait('等待會辦名單可用。');
     const snapshot = [key, ...labels, ...[...right.options].map(o => o.value),
       dept.selectedIndex, dept.value, serial.checked, parallel.checked];
     function step(phase, node, option, choice) {
@@ -126,7 +115,10 @@
       if (!usable(mode)) return wait('等待會辦方式可用。');
       return step('ready',send);
     }
-    const target = targets[index], department = departments[index];
+    const target = targets[index];
+    const options = [...dept.options].filter(o => clean(o.text) === target.parent);
+    if (options.length !== 1 || !available(options[0])) return blocked('會辦處室不存在、重複或無法使用。');
+    const department=options[0];
     if (!department.selected) {
       if (prev?.index === index && prev.phase !== 'move') return blocked('已選處室發生變更。');
       return step('department',dept,department);

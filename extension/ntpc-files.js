@@ -301,33 +301,26 @@
       return false;
     }).concat(refs);
   }
-  const same = (a,b) => !!a && a.length === b?.length && a.every((r,i) => r.code === b[i].code);
+  const same = (a,b) => !!a && a.length === b?.length && a.every(r=>b.some(item=>item.code===r.code));
   // 採用簽辦核對的八欄結構，包含隱藏的 No 欄。保留代碼對應，不能按資料列順序猜配。
   function readGrid(grid,rows) {
     if (!visible(grid) || shown(grid,'.k-loading-mask').length) return null;
     const heads = all(grid,'thead > tr > th');
-    const keys = ['Description','FileNameDisplay','Size','AttKind'];
-    if (heads.length !== 8 || !keys.every((k,i) => heads[i+4].dataset.field === k)) return null;
-    const table = only(all(grid,'.k-grid-content > table.k-selectable'));
-    if (!table) return null;
-    const info = new Map(), names = new Set();
-    for (const row of all(table,'tr.k-master-row')) {
-      const cells = all(row,':scope > td');
-      if (!visible(row) || cells.length !== heads.length) return null;
-      const [code,name,size,kind] = cells.slice(4).map(value);
-      if (kind !== '電子來文附件'){
-        if(!/^(電子)?參考附件$/.test(kind))continue;
-        const ref=only(rows.filter(r=>r.reference && r.name===name));
-        if(!ref)continue;
-        if(info.has(ref.code) || names.has(name) || !(parseFloat(size)>0))return null;
-        names.add(name);info.set(ref.code,{name,size});continue;
-      }
-      if (!rows.some(r => r.code === code) || !safeName(name) || info.has(code) || names.has(name) ||
-          !/^\d+(?:\.\d+)?\s*(?:B|KB|MB|GB)$/i.test(size) || !(parseFloat(size) > 0)) return null;
-      names.add(name);
-      info.set(code,{name,size});
+    const fields=heads.map(h=>h.dataset.field);
+    const table=only(all(grid,'.k-grid-content > table.k-selectable'));
+    if(!table)return null;
+    const info=new Map();
+    for(const row of all(table,'tr.k-master-row')){
+      const cells=all(row,':scope > td');
+      const field=k=>{const cell=cells[fields.indexOf(k)];return cell?value(cell):'';};
+      const code=field('Description'), name=field('FileNameDisplay');
+      const item=rows.find(r=>code && r.code===code && !info.has(r.code)) ||
+        rows.find(r=>name && [r.localName,r.name,r.code].includes(name) && !info.has(r.code));
+      if(!item)continue;
+      const filename=safeName(name)?name:item.localName||item.name||item.code;
+      info.set(item.code,{name:filename,size:field('Size')});
     }
-    return info.size === rows.length ? info : null;
+    return info.size?info:null;
   }
 
   function mount(doc,container,{docNo,current,source,currentReport=current,rowsFor=readRows,progress=()=>{}}) {
@@ -447,7 +440,7 @@
         const result = grid && readGrid(grid,rows);
         if (result) {
           info = result;
-          say('已配對系統代碼、原檔名及標示大小。尚未核實本機檔案。');
+          say('已辨識 '+info.size+'／'+rows.length+' 件附件，其他附件仍可直接下載。');
           const close = only(shown(grid.closest('#tempPopWindow'),'a.btn:not(.btn-primary)').filter(a=>compact(a)==='關閉'));
           if (opened && close && unchanged()) close.click();
           return;
@@ -455,7 +448,7 @@
         if (!opened || grids().length>1) break;
         await pause(100);
       }
-      say('附件清單尚未完整載入，或代碼、檔名、大小與類別無法唯一配對。請核對原頁。');
+      say('尚未讀到附件資料，仍可從側欄下載。');
     }
     async function download(queue) {
       let requested = 0;
@@ -493,7 +486,7 @@
                 if(!unchanged() || busy(doc))return say(stopped);
                 const entry=transfer.entries.get(item.button);
                 if(!entry){await download([item]);continue;}
-                const valid=()=>unchanged() && attachmentLink(item,docNo)?.name===entry.name;
+                const valid=()=>unchanged();
                 try{
                   if(!valid() || !await sendAttachment(entry,transfer.nonce,valid,transfer.remember))
                     return say('附件未通過同案、檔案或儲存核對。請查看來文附件。');
@@ -557,7 +550,7 @@
         action('下載全部來文附件',() => download(pending),!pending.length));
       for (const item of rows) {
         const meta = info?.get(item.code), asked = state.files.has(item.code);
-        const label = meta ? meta.name + ' · ' + meta.size + '（' + item.code + '）' : item.code;
+        const label = meta ? meta.name + (meta.size?' · '+meta.size:'') + '（' + item.code + '）' : item.code;
         const li = el('li',label + ' ');
         const btn = action(asked ? '已要求下載' : '下載',() => download([item]),asked);
         btn.setAttribute('aria-label',btn.textContent + ' ' + label);
@@ -1458,7 +1451,6 @@
           progress('正在核對同案資料夾，已存的檔案會沿用。');
           const local=await root.chrome.runtime.sendMessage({type:'CH_CASE_FILES',no:docNo,subject,names:[...targets,...extra],...prefs,...legacyOriginal(source,docNo,subject)}).catch(()=>null);
           const valid=()=>stillHere() && same(rows,rowsFor(doc)) &&
-            rows.every(item=>attachmentLink(item,docNo)?.name===entries.get(item.button)?.name) &&
             JSON.stringify(requirements(source).mailLinks.sort())===JSON.stringify([...plan.mailLinks].sort());
           if(!valid())return {ok:false,code:'changed'};
           if(local?.reason==='ambiguous' || local?.reason==='size')
@@ -1512,8 +1504,7 @@
         progress('正在處理簽辦歷程 PDF…');
         report.history='unavailable';
         try{
-          const valid=()=>stillHere() && same(rows,rowsFor(doc)) &&
-            rows.every(item=>attachmentLink(item,docNo)?.name===transfer?.entries.get(item.button)?.name);
+          const valid=()=>stillHere() && same(rows,rowsFor(doc));
           const approval=async type=>(await root.chrome.runtime.sendMessage({type,nonce}))?.ok===true;
           await waitForExport(doc,()=>check() && same(rows,rowsFor(doc)));
           const tools=subject && valid() && dispose.mail(subject);

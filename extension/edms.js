@@ -1930,6 +1930,7 @@
     }
     function reusableSignPage(bound){
       const quick=reviewCase && reviewCase.role===bound.reviewRole && reviewCase.docNo===bound.docNo;
+      if(dispatch?.completed?.(bound.docNo) && matches(bound,identity()) && !writing && !otherEdits)return true;
       return matches(bound,identity()) && !otherEdits && (!reviewCase || quick) && !filesCase &&
         (!job || (!job.dirty && ((quick && job.listFilled) ||
           (!job.spent && (!job.drafts.size || job.filled || job.savedHere))) && stillSame(job))) &&
@@ -2167,6 +2168,7 @@
           '未等到可用的簽辦欄位或按鈕。請查看系統提示，未自動填入、存檔或送出。',true);
         return;
       }
+      dispatch?.begin?.(data.docNo);
       if (review) reviewCase={docNo:data.docNo,role:data.role};
       if(gmailPanel?.visible() && gmailPanel.completed?.())gmailPanel.destroy();
       show(true);

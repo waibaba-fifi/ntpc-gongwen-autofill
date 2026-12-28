@@ -124,7 +124,7 @@ test('抽回再會辦時，右欄已完整符合指定帳號，直接沿用且�
     assert.equal(f.inspect().phase,'blocked');
   }
 });
-test('既有名單只比對本次指定人員，重名、帳號不同、部分相同及核對途中換人不沿用',t=>{
+test('既有名單只比對本次指定人員，帳號不同、部分相同及途中換人不沿用，右側已選者不再查左欄',t=>{
   for(const labels of [[ma],[other,mb],[ma,ma],[ma,mb,other]]){
     const f=setup(t,[target(d1,ma),target(d2,mb)]);
     f.populate(f.right,...labels);
@@ -141,7 +141,7 @@ test('既有名單只比對本次指定人員，重名、帳號不同、部分�
   const bare=setup(t);
   bare.populate(bare.right,ma);
   bare.load(ma,other);
-  assert.equal(bare.inspect().phase,'blocked');
+  assert.equal(bare.inspect().phase,'reuse');
 });
 test('右欄非空只接受同一案已核對的完整帳號前綴，回傳載入時等待更新',t => {
   const f = setup(t,[target(d1,a),target(d2,b)]);

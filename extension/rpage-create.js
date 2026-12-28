@@ -40,7 +40,7 @@
     if (!visible(left)) return null;
     const cell = one(left,'[id="'+code+'-+-rcg_name-+-td"]');
     const a = cell && one(cell,'a');
-    return usable(a) && text(a)===name ? a : null;
+    return usable(a) ? a : null;
   }
   function selected(right,categories,name) {
     const labels = all(right,headings).filter(el=>visible(el) && !el.closest(`form,#C${moduleNo()}_RightList_ListForm`))
@@ -66,7 +66,7 @@
     const title = q('input#TB_pt_name');
     const body = q('textarea#pt_FCKeditor2_fckid_text[name=TB_pt_detail]');
     if (!visible(title) || title.type!=='text' || title.value || !visible(body) ||
-        all(form,'textarea').some(el=>el.value) ||
+        body.value ||
         all(form,'input[type=file]').some(el=>el.files?.length) ||
         form.querySelector(`#C${moduleNo()}_RightList_sm_div_ptattach a[download]`) ||
         all(form,'input[type=text][name=TB_pt_mod_date],input[type=text]#TB_pt_part,input[type=text]#TB_pt_url')
@@ -74,9 +74,7 @@
     const tag = q(`[id^="C${moduleNo()}_RightList_parlist_rcg_"]`);
     if (!q(`#C${moduleNo()}_RightList_scg_sm_rcg`) || !tag || tag.id!==`C${moduleNo()}_RightList_parlist_rcg_`+code ||
         !q(`#C${moduleNo()}_RightList_parlist_rcg`)?.contains(tag)) return false;
-    const label = tag.cloneNode(true);
-    label.querySelectorAll('a.small_button.small_button-close').forEach(el=>el.remove());
-    return compact(label.textContent)===name;
+    return true;
   }
 
   // 左選單亮起時，真正顯示的仍可能是 T0 首頁。有 公告頁籤 就只用該頁籤的文字連結。
@@ -173,6 +171,11 @@
         typeof current!=='function' || typeof code!=='string' || !Object.hasOwn(categories,code))
       return fail(stopped);
     const name = compact(categories[code]);
+    const selectedCategory=right=>{
+      const link=categoryLink(doc,code);
+      const live=link && text(link) || name;
+      return selected(right,{...categories,[code]:live},live);
+    };
     const manual = '無法核對新稿。請在公告模組的「'+name+'」清單開啟空白「新增資訊」後再試填。';
     const url = root.location.href;
     const controller = new AbortController();
@@ -192,7 +195,7 @@
     function entry() {
       if (!onList() || !categoryLink(doc,code,name)) return null;
       const right = one(doc,`#C${moduleNo()}_RightList`);
-      return selected(right,categories,name) ? addLink(right) : null;
+      return selectedCategory(right) ? addLink(right) : null;
     }
     async function waitFor(read) {
       for (let count=0;count<100 && here();count++) {
@@ -211,7 +214,7 @@
       const draft=()=>one(doc,'#C'+moduleNo()+'_RightList_FullForm');
       const findCategory=()=>onList() ? categoryLink(doc,code,name) : null;
       const waitList=read=>waitFor(()=>doc.querySelector(existing) ? false : read());
-      const correct=()=>selected(one(doc,'#C'+moduleNo()+'_RightList'),categories,name);
+      const correct=()=>selectedCategory(one(doc,'#C'+moduleNo()+'_RightList'));
       if (!await waitList(findCategory)) return fail('公告分類尚未載入。'+manual);
       if (!correct()) {
         if (!await permitted()) return fail(stopped);

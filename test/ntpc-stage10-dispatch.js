@@ -156,6 +156,8 @@ for (const [count,method] of ['陳核','順會','並會'].entries()) {
     assert.deepEqual(f.checks,[['check',true],['commit',true]]);
     assert.equal(f.dispatch.attempted(docNo),true);
     assert.equal((await f.run({...f.task})).ok,false);
+    f.dispatch.begin(docNo);
+    assert.equal(f.dispatch.attempted(docNo),false);
     f.ask('commit',{route:f.route});
     assert.equal(f.sent,1);
   });

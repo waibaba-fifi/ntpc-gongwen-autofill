@@ -7,7 +7,7 @@
   const stop = message => { throw new Stop(message); };
   const duplicate = '目標已有同名項目，未覆蓋。請換一個資料夾或先核對原檔。';
   const changed = '案件、附件清單或選取的檔案已改變，請重新核對。';
-  const invalid = '系統附件檔名、大小或件數不明，請重新核對。';
+  const invalid = '系統附件檔名或件數不明，請重新核對。';
 
   function month() {
     // 與原版年月資料夾同格式，以另存當下的臺灣年月為準。
@@ -21,20 +21,6 @@
     return value.normalize('NFC');
   }
   // 位元組數要求完全一致。KB、MB、GB 沿用原版的 1024 進位，按畫面的小數位四捨五入。
-  function sizeCheck(size) {
-    if (typeof size === 'number') {
-      if (!Number.isSafeInteger(size) || size <= 0) stop(invalid);
-      return bytes => bytes === size;
-    }
-    const m = typeof size === 'string' && /^(\d{1,16})(?:\.(\d{1,12}))?\s*(B|KB|MB|GB)?$/i.exec(size.trim());
-    if (!m) stop(invalid);
-    const label = BigInt(m[1] + (m[2] || ''));
-    if (!label) stop(invalid);
-    const scale = 10n ** BigInt(m[2]?.length || 0);
-    const unit = {B:1n, KB:1024n, MB:1048576n, GB:1024n**3n}[(m[3] || 'B').toUpperCase()];
-    if (unit === 1n && label % scale !== 0n) stop(invalid);
-    return bytes => (BigInt(bytes) * scale + unit / 2n) / unit === label;
-  }
   function expected(files) {
     if (!Array.isArray(files) || !files.length) stop(invalid);
     const seen = new Set();
@@ -42,7 +28,7 @@
       const name = filename(item?.name), key = name.toUpperCase();
       if (seen.has(key)) stop('系統清單有同名附件，請先核對原頁。');
       seen.add(key);
-      return {name, original:item.name, size:item.size, matches:sizeCheck(item.size)};
+      return {name, original:item.name, size:item.size};
     });
   }
   function pair(list, selected) {
@@ -54,10 +40,9 @@
       found.set(name, file);
     }
     if (found.size !== list.length) stop('件數不符，請選滿清單上的 ' + list.length + ' 件附件，不要多選。');
-    return list.map(({name, matches}) => {
+    return list.map(({name}) => {
       const file = found.get(name);
       if (!file) stop('檔名與系統清單不符。請檢查是否缺件或下載時被改名。');
-      if (!matches(file.size)) stop('檔案大小與系統標示不符，請檢查下載是否完成。');
       return {name, file};
     });
   }
@@ -118,7 +103,7 @@
       return el;
     };
     const box = make('section', 'ntpc-local-files');
-    const hint = make('p','local-hint','請選擇這次下載的全部來文附件。只比對檔名、標示大小與另存內容，無法驗證下載來源。');
+    const hint = make('p','local-hint','請選擇這次下載的全部來文附件。只比對檔名與另存內容，無法驗證下載來源。');
     const input = make('input','local-select');
     input.type = 'file';
     input.multiple = true;
@@ -154,7 +139,7 @@
     try {
       if (typeof docNo !== 'string' || !/^\d{10}$/.test(docNo) || typeof current !== 'function') stop(changed);
       entries = expected(files);
-      say('共 ' + entries.length + ' 件。KB、MB、GB 以 1024 進位，按標示精度核對。' +
+      say('共 ' + entries.length + ' 件。原站標示大小僅供參考。' +
         (supported ? '' : '目前瀏覽器無法選取資料夾，僅能核對。'));
     } catch (error) {
       input.disabled = true;
@@ -170,7 +155,7 @@
         check();
         pair(entries, selected);
         button.disabled = !supported;
-        say('已選 ' + selected.length + ' 件，檔名與標示大小相符。' +
+        say('已選 ' + selected.length + ' 件，檔名相符。' +
           (supported ? '將另存至 ' + month() + '/' + docNo + '/，不覆蓋已有檔案。' : '目前僅能核對，無法選取資料夾。'));
       } catch (error) {
         selected = null;

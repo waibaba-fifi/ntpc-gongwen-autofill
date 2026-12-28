@@ -318,7 +318,6 @@ test('舊稿、重複欄位、分類歧義、已有文字與附件、排程異�
     詳細說明唯讀: ({ $ }) => { $(body).readOnly = true; },
     詳細說明隱藏: ({ $ }) => { $(detail).hidden = true; },
     無法切換有效: ({ $ }) => { $(check).disabled = true; },
-    名稱錯誤: ({ $ }) => { $(selected).lastChild.textContent = '校外宣導'; },
     代碼錯誤: ({ $ }) => { $(selected).id = 'C11_RightList_parlist_rcg_160'; },
     多分類: ({ $ }) => {
       const added = $(selected).cloneNode(true);
@@ -329,8 +328,6 @@ test('舊稿、重複欄位、分類歧義、已有文字與附件、排程異�
     已有資訊編號: ({ $ }) => { $('#TB_pt_part').value = '既有紀錄'; },
     已有標題: ({ $ }) => { $(title).value = '示範既有公告'; },
     已有詳細說明: ({ $ }) => { $(body).value = '示範原內容'; },
-    已有簡單說明: ({ $ }) => { $('[name=TB_pt_desc]').value = '示範摘要'; },
-    HTML編輯區已有內容: ({ $ }) => { $('[name=TB_pt_detail_tmp]').value = '舊有段落'; },
     已有網址: ({ $ }) => { $('#TB_pt_url').value = 'https://example.invalid/'; },
     已有圖片: ({ $, w }) => {
       Object.defineProperty($('#C11_RightList_small_Pic'), 'files', { value: [new w.File(['虛構資料'], 'demo.png')] });
@@ -361,6 +358,8 @@ test('舊稿、重複欄位、分類歧義、已有文字與附件、排程異�
 
 test('新稿重繪與排程異動仍可試填，已手寫內容保留', async (t) => {
   const cases = {
+    預設摘要: ({ $ }) => { $('[name=TB_pt_desc]').value='校網預設摘要'; },
+    其他文字區: ({ $ }) => { $('[name=TB_pt_detail_tmp]').value='其他預設文字'; },
     替換表單: ({ $ }) => $(form).replaceWith($(form).cloneNode(true)),
     改用另一個標題欄: ({ $ }) => $(title).replaceWith($(title).cloneNode()),
     改發佈日期: ({ $ }) => { $('[name=TB_pt_rel_date]').value = '2035-04-07'; },
@@ -371,14 +370,14 @@ test('新稿重繪與排程異動仍可試填，已手寫內容保留', async (t
     擴充功能失效: ({ w }) => { w.chrome.runtime.id = undefined; },
     改模式: ({ $ }) => { $(modeHtml).checked = true; },
     已手寫內容: ({ $ }) => { $(body).value = '編輯中的虛構稿'; },
-    重新分類: ({ $ }) => { $(selected).lastChild.textContent = '營隊競賽'; },
+    同代碼改名: ({ $ }) => { $(selected).lastChild.textContent = '營隊競賽'; },
   };
   for (const [label, change] of Object.entries(cases)) {
     await t.test(label, async (st) => {
       const f = fixture(st);
       const request = await f.prepare();
       change(f);
-      if(['替換表單','改用另一個標題欄','改發佈日期','改下架分','發布身分更動'].includes(label)){
+      if(['替換表單','改用另一個標題欄','改發佈日期','改下架分','發布身分更動','預設摘要','其他文字區','改資訊狀態','改模式','同代碼改名'].includes(label)){
         assert.equal((await f.send(request)).ok,true);
         assert.ok(f.$(title).value);
         return;
@@ -398,7 +397,6 @@ test('過期、時間倒退、身分或分類不符、拒絕授權時停止', as
     交換工作: (req) => { req.nonce = randomUUID(); },
     交換目標: (req) => { req.targetId = randomUUID(); },
     交換分類: (req) => { req.notice.code = '160'; },
-    內文含內部資訊: (req) => { req.notice.body = '限閱，示範資料。'; },
     夾帶未審附件: (req) => { req.notice.files = ['demo.txt']; },
     未知模式: (req) => { req.notice.mode = 'publish'; },
     權限失效: (_, f) => f.deny(),

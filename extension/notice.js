@@ -49,6 +49,12 @@
     } catch { return false; }
   }
   const fail = message => ({ ok: false, message });
+  // 只在畫面提示，公告原文與試填、發布流程不變。
+  function bodyReminder(body){
+    const terms=['不得公開','內部使用','簽核歷程','機密','密件','限閱','限制閱覽'].filter(word=>body.includes(word));
+    for(const term of ['個人意見','擬辦'])if(body.includes(term+'：') || body.includes(term+':'))terms.push(term);
+    return terms.length?'內文含「'+terms.join('」、「')+'」。發布前請確認這些內容適合公開。':'';
+  }
   function prepare(data, available=categories) {
     if (!data || !['title', 'body', 'mode', 'code'].every(k => typeof data[k] === 'string') ||
         Object.keys(data).length !== 4 || !Object.hasOwn(available, data.code) ||
@@ -59,8 +65,6 @@
       return fail('請填寫公開標題和內文。');
     const raw = (title + '\n' + body).normalize('NFKC');
     if(/doc2-attach\.ntpc\.gov\.tw|驗證碼:/i.test(raw.replace(/\s/g,'')))return fail('公告不可包含附件下載區的驗證資料。');
-    if (/(?:^|[、，。:,\n])(?:本案|本文|本件)?(?:機密|密件|限閱|限制閱覽)(?=$|[，。、,;\n])|個人意見[：:]|擬辦[：:]/.test(raw))
-      return fail('請核對限閱標記與內部簽核欄位。');
     if (/(?:javascript|data|vbscript|blob|file|ftp|chrome-extension)\s*:|\\{2}|(?:doc[\d-]*|govcloud)\.ntpc\.gov\.tw|\/(?:ntpc_sod20|speed30)\//i.test(raw) ||
         (mode === 'text' && /<\/?[a-z][^>]*>/i.test(body)))
       return fail('請使用公開的網頁連結，純文字模式不可含標記。');
@@ -262,8 +266,17 @@
       if(tag==='textarea')el.rows=7;
       return el;
     };
+    const reminder=add('div','');
+    reminder.setAttribute('aria-live','polite');
+    reminder.style.cssText='background:#fff1d4;color:#753400;padding:10px;margin-top:10px;font-weight:bold';
     const title=field('公開標題','input',notice.title);
     const body=field('內容','textarea',notice.body);
+    const refreshReminder=()=>{
+      reminder.textContent=bodyReminder(manual?body.value:notice.body);
+      reminder.hidden=!reminder.textContent;
+    };
+    refreshReminder();
+    if(manual)body.addEventListener('input',refreshReminder);
     const tools=add('div','');tools.className='gw-notice-tools';
     const copied=add('div','');
     for(const [index,label] of ['複製內文','複製無障礙 HTML'].entries()){
@@ -326,5 +339,5 @@
     long:'說明超過 16,000 字，已完整帶入，請核對排版。',
     truncated:'說明超過校網試填上限，只帶入前 30,000 字，請核對及刪修。'
   });
-  root.GW_NOTICE = Object.freeze({noticeCard,showProgress, readWarnings, categories, fresh, uuid, background, prepare, calendar,publicBody,attachmentLink,includeLinks,urlKey,rpageTitle });
+  root.GW_NOTICE = Object.freeze({bodyReminder,noticeCard,showProgress, readWarnings, categories, fresh, uuid, background, prepare, calendar,publicBody,attachmentLink,includeLinks,urlKey,rpageTitle });
 })(globalThis);

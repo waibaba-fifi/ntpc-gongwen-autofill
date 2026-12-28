@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.144　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.146　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -182,6 +182,8 @@
 
 小幫手先從同案原函取得附件，再依 RPage 當前的公告模組切換分類，等附件頁籤及加欄按鈕載入。其他未回應的原函視窗可保持開啟。
 
+公告內文含「不得公開」「內部使用」「簽核歷程」「限閱」或擬辦等字樣時，小幫手會提醒，仍保留原文。請由承辦人確認內容可公開後再發布。
+
 看到「校網附件欄已帶入」後，可到校網「附件」頁籤核對選檔欄。這時檔案仍在瀏覽器，尚未上傳。若只切換了分類，先查看有沒有已填的新稿。若公務雲清單剛重整，確認尚未開稿後，保留同案原函再按一次「校網」。
 
 </details>
@@ -236,7 +238,7 @@
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .143 升級至 1.9.63.144，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .145 升級至 1.9.63.146，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

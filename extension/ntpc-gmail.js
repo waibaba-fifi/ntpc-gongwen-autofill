@@ -18,9 +18,11 @@
  };
  function accountMatches(account){
    // 獨立寫信頁標題顯示登入帳號。比對完整位址，避免相同尾碼的其他帳號。
-   const addresses=doc.title.toLowerCase().match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/g)||[];
-   return account ? addresses.length===1 && addresses[0]===account :
-     addresses.some(address=>address.endsWith('@mail2.chshs.ntpc.edu.tw'));
+   const emails=str=>(str||'').toLowerCase().match(/[a-z0-9.!#$%&'*+/=?^_~+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/g)||[];
+   // Gmail 可能把信件主旨放到頁籤標題，優先使用帳戶按鈕。
+   const labels=all('[aria-label^="Google 帳戶"],[aria-label^="Google 帳號"],[aria-label^="Google Account"]').flatMap(el=>emails(el.getAttribute('aria-label')));
+   const address=labels[0] || emails(doc.title).pop();
+   return address && (account ? address===account.toLowerCase() : address.endsWith('@mail2.chshs.ntpc.edu.tw'));
  }
  const attached=()=>all('.dL, .aZo, [download_url], [aria-label^="移除附件"], [aria-label^="Remove attachment"]');
  function empty(body){
@@ -100,7 +102,7 @@
    input.dispatchEvent(new Event('change',{bubbles:true}));
    for(let i=0;i<720;i++){
      await wait(250);
-     if(!compose() || !school())return fail('changed');
+     if(!compose() || school()===false)return fail('changed');
      // 獨立寫信頁只看附件列，Gmail 可縮短檔名、重畫正文或自動儲存。
      const entries=all('.dL, .aZo, [download_url], [aria-label^="移除附件"], [aria-label^="Remove attachment"]');
      const rows=entries.filter(e=>!entries.some(other=>other!==e && other.contains(e)));

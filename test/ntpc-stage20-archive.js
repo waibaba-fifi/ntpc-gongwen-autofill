@@ -86,6 +86,10 @@ function fixture(t,mode){
             }
           },95);
         }
+        if(mode==='emptyReadRebind' && ['prepare','confirm'].includes(phase)){
+          r.key=randomUUID();
+          if(phase==='prepare')delete r.window.GW_ARCHIVE_ACTIVE;
+        }
         if(phase==='confirm' && mode==='emptyReadConfirmMismatch')
           r.window.document.querySelector('tr td:nth-child(2)').textContent='1159900099';
         if(phase==='editor' && mode==='emptyReadInFlight' && target.tabId===2)await delay(250);
@@ -670,6 +674,16 @@ for(const mode of ['emptyReadLoading','emptyReadWaiting','emptyReadInFlight'])
     assert.deepEqual(f.actions,['開1159900001','開1159900001','判1159900001','確定1159900001 1109','關1159900001']);
     assert.deepEqual(f.errors,[]);
   });
+test('同案兩個原函，沿用清單最近開啟的視窗，只執行一次',async t=>{
+  const f=fixture(t,'emptyReadDuplicate');
+  f.open('1159900001');f.open('1159900001');
+  f.tabs.get(3).tab.lastAccessed=Date.now();
+  await f.start(false);
+  await f.until(()=>f.state?.status==='done',10500);
+  assert.deepEqual(f.actions.filter(s=>/^(判|確定)/.test(s)),['判1159900001','確定1159900001 1109']);
+  assert.equal(f.tabs.has(2),true);
+  assert.deepEqual(f.errors,[]);
+});
 test('清單換頁後再按同案顯示目前步驟，不重開也不送出',async t=>{
   const f=fixture(t,'emptyReadWaiting');
   await f.start(false);
@@ -685,7 +699,7 @@ test('清單換頁後再按同案顯示目前步驟，不重開也不送出',asy
   assert.match(f.doc.querySelector('.gw-archive-progress').textContent,/未辨識到可用.*原函已關閉.*未按/);
   assert.deepEqual(f.errors,[]);
 });
-for(const mode of ['emptyReadLate','emptyReadRenamed'])test('正式判存不切意見分頁、不等歷程、分類代碼相同即可 · '+mode,async t=>{
+for(const mode of ['emptyReadLate','emptyReadRenamed','emptyReadRebind'])test('正式判存不切意見分頁、不等歷程、分類代碼相同即可 · '+mode,async t=>{
   const f=fixture(t,mode);
   await f.start(false);
   await f.until(()=>f.state?.status==='done',10500);
@@ -1145,7 +1159,7 @@ for(const mode of ['resume','resumeChanged','resumeClosed'])test('單件接續�
   await f.until(()=>['done','stopped'].includes(f.state?.status),11000);
   assert.ok(!f.calls.includes('prepare'));
   assert.deepEqual(f.errors,[]);
-  if(mode==='resume'){
+  if(mode!=='resumeClosed'){
     assert.deepEqual(f.actions,['開1159900001','確定1159900001 1102','關1159900001']);
     assert.equal(f.state.status,'done');
   }else{

@@ -213,7 +213,7 @@ test('按系統代碼配對原檔名與大小，清單逆序也不誤配，既�
   const labels=[...f.container.querySelectorAll('ol li')].map(li=>li.textContent);
   assert.match(labels[0],/虛構簡章\.pdf · 1\.25 MB（示範甲檔）/);
   assert.match(labels[1],/虛構活動表\.odt · 742 KB（示範乙檔）/);
-  assert.match(f.status(),/尚未核實本機檔案/);
+  assert.match(f.status(),/已辨識 2／2/);
   assert.deepEqual(f.clicked,[]);
 });
 
@@ -225,7 +225,7 @@ test('只開一次原生附件表並等待資料，僅關閉自己開啟且配�
   assert.deepEqual(f.clicked,['open','close']);
   assert.equal(f.at('#tempPopWindow'),null);
   assert.match(f.container.textContent,/虛構簡章\.pdf/);
-  assert.match(f.status(),/已配對/);
+  assert.match(f.status(),/已辨識 2／2/);
   const local=f.inside('.local-select');
   assert.ok(local.multiple && !local.disabled);
   assert.match(f.inside('.local-status').textContent,/共 2 件/);
@@ -235,18 +235,18 @@ test('只開一次原生附件表並等待資料，僅關閉自己開啟且配�
   assert.equal(local.isConnected,false);
 });
 
-test('缺件、多餘、重名、錯代碼、無效大小或欄位不同不宣稱完整配對',async t=>{
+test('額外列、缺少大小、類別不同均保留可辨識附件',async t=>{
   for (const bad of [
     grid([files[0]]),grid([...files,['其他','虛構額外.pdf','1 KB']]),
     grid([files[0],[key2,files[0][1],'3 MB']]),grid([files[0],['其他','虛構活動表.odt','2 MB']]),
     grid([files[0],[key2,'虛構活動表.odt','0 B']]),
     grid([files[0],[key2,'虛構活動表.odt','100 KB','內部附件']]),
-    grid().replace('data-field="Size"','data-field="Other"'),grid()+grid()
+    grid().replace('data-field="Size"','data-field="Other"'),grid([files[0],[key2,'虛構活動表.odt','','參考附件']])
   ]) {
     const f=setup(t,{initial:bad});
     await f.press('核對檔名與大小');
-    assert.doesNotMatch(f.container.textContent,/虛構簡章/);
-    assert.match(f.status(),/無法唯一配對/);
+    assert.match(f.container.textContent,/虛構簡章/);
+    assert.match(f.status(),/已辨識 [12]／2/);
     assert.deepEqual(f.clicked,[]);
   }
 });

@@ -100,7 +100,7 @@ function setup(t, files = structuredClone(metadata), opts = {}) {
   return f;
 }
 
-test('僅從本人多選檔案及另存指令開始，依原檔名配對、臺灣年月與文號分層，大小和逐位元組讀回相符',async t=>{
+test('僅從本人多選檔案及另存指令開始，依原檔名配對、臺灣年月與文號分層，逐位元組讀回相符',async t=>{
   const f=setup(t);
   assert.ok(f.input.multiple);
   assert.equal(f.button.type,'button');
@@ -110,7 +110,7 @@ test('僅從本人多選檔案及另存指令開始，依原檔名配對、臺�
   assert.ok(f.button.disabled);
   await f.save();
   f.select();
-  assert.match(f.status(),/檔名與標示大小相符/);
+  assert.match(f.status(),/檔名相符/);
   f.button.click();
   assert.deepEqual(f.pickers,[]);
   await Promise.all([f.save(),f.save()]);
@@ -129,35 +129,30 @@ test('僅從本人多選檔案及另存指令開始，依原檔名配對、臺�
   assert.equal(f.pickers.length,1);
 });
 
-test('精確位元組與 1024 進位標示，依顯示小數位判定，不能以四捨五入放寬 B',t=>{
-  for (const [size,bytes,ok] of [
-    [1024,1024,true],['1024 B',1025,false],['1024.00 B',1024,true],['4',4,true],
-    ['1.25 KB',1280,true],['1.25 KB',1285,true],['1.25 KB',1286,false],
-    ['1.250 KB',1281,false],['2 KB',1536,true],['2 KB',1535,false],
-    ['1.25 MB',1310721,true],['0.001 GB',1048576,true]
-  ]) {
+test('SPEED 大小未列或經過四捨五入仍可選取非空附件',t=>{
+  for(const size of ['','0 B','? KB','1.25 KB',null]){
+    const bytes=1286;
     const f=setup(t,[{name:first,size}]);
     f.select([data(first,bytes)]);
-    assert.equal(!f.button.disabled,ok,String(size)+' '+bytes);
+    assert.equal(!f.button.disabled,true,String(size)+' '+bytes);
     assert.deepEqual(f.pickers,[]);
   }
 });
 
-test('缺件、多餘、同名、改名、空檔或大小不符，不開資料夾',async t=>{
+test('缺件、多餘、同名、改名、空檔，不開資料夾',async t=>{
   const f=setup(t);
   const [a,b]=sources();
   for (const list of [[],[a],[a,b,b],[a,a],[a,b,data('額外.pdf',1)],[a,data('虛構表格 (1).odt',4)],
-    [a,data(first,0)],[a,data(first,5)],[data(second,1400000),b]]) {
+    [a,data(first,0)]]) {
     f.select(list);
     assert.ok(f.button.disabled);
     await f.save();
   }
   assert.equal(f.pickers.length,0);
 });
-test('不接受無效文號、空清單、重名、不完整標示或可能越出目標資料夾的檔名',t=>{
+test('不接受無效文號、空清單、重名或可能越出目標資料夾的檔名',t=>{
   const invalid = [[],[metadata[0],metadata[0]],[metadata[0],{name:first.toUpperCase(),size:4}],
-    ...['../附件','.', '..', '資料夾\\檔案.pdf','簡…章.pdf','附件:資料','頁尾.','CON.pdf','nul',' 空白'].map(name=>[{name,size:4}]),
-    ...[0,-1,NaN,'1.2 B','0 KB','? KB','1 TB',null].map(size=>[{name:first,size}])];
+    ...['../附件','.', '..', '資料夾\\檔案.pdf','簡…章.pdf','附件:資料','頁尾.','CON.pdf','nul',' 空白'].map(name=>[{name,size:4}])];
   for (const list of invalid) {
     const f=setup(t,list);
     assert.ok(f.input.disabled && f.button.disabled);

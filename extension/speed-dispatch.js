@@ -14,6 +14,8 @@
   const uncertain='傳送結果待查，請核對簽核流程與系統提示，勿重送。';
   let running;
   const sentDocs=new Set();
+  // 成功後可由新的清單簽辦工作接手，舊工作不會自行重送。
+  const completed=new Set();
   const unavailable=(message)=>({ok:false,state:'stopped',message});
   async function until(check,valid,timeout=6000) {
     const start=Date.now();
@@ -367,6 +369,7 @@
         return {success:true,docNo,action:plan.action};
       }
       if (result.state==='sent') {
+        completed.add(docNo);
         result.message='系統回報'+plan.method+'成功。';
         say(result.message);
         // 關閉提示可能立即刷新 SPEED。先等清單收到結果，回報或關窗異常也不推翻成功。
@@ -394,5 +397,5 @@
       if (j.confirm) j.confirm({ok:false});
     }
   }
-  root.GW_SPEED_DISPATCH=Object.freeze({run,saveOnly,receive,attempted:id=>sentDocs.has(id)});
+  root.GW_SPEED_DISPATCH=Object.freeze({run,saveOnly,receive,completed:id=>completed.has(id),begin(id){if(!running && completed.delete(id))sentDocs.delete(id);},attempted:id=>sentDocs.has(id)});
 })(globalThis);

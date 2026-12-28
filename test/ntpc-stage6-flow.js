@@ -140,17 +140,44 @@ test('公開欄位齊全後直接按試填，只傳預覽的四欄，重複操�
   assert.equal(f.at('#C11_RightList_small_Pic').files.length,0);
 });
 
+test('公告內文限閱與簽核用詞只提醒，原函可編輯，試填保留原文，另按發布才提交',async t=>{
+  const f=await fixture(t,true);
+  const text='不得公開、內部使用、簽核歷程、機密、密件、限閱、限制閱覽、個人意見：、擬辦：';
+  const api=f.src.GW_NOTICE;
+  const parent=f.src.document.createElement('div');
+  const close=api.noticeCard(parent,{title:'示範',body:text,edit:true},{'155':'一般公告'},'155',()=>{});
+  const input=parent.querySelector('textarea');
+  assert.match(parent.textContent,/內文含「不得公開」、「內部使用」、「簽核歷程」/);
+  f.set(input,'更新文字');
+  assert.doesNotMatch(parent.textContent,/內文含/);
+  close();
+  for(const word of text.split('、')){
+    f.edit(word);
+    assert.ok(f.$('.gw-notice .gw-draft').textContent.includes('內文含「'+word.replace('：','')+'」'));
+    assert.equal(f.button.disabled,false);
+  }
+  f.edit(text);
+  await f.submit();
+  assert.deepEqual(f.submissions,[]);
+  const panel=f.shadow();
+  assert.match(panel.textContent,/內文含「不得公開」、「內部使用」、「簽核歷程」/);
+  assert.ok(f.at('[name=TB_pt_detail]').value.includes(text));
+  const publish=[...panel.querySelectorAll('button')].find(b=>b.textContent==='正式發布');
+  assert.equal(publish.disabled,false);
+  await f.run(publish,'click');
+  assert.deepEqual(f.submissions,[true]);
+});
 test('公開預覽自動更新，未同步的文字或案件更動、內網和權杖不交接',async t=>{
   const f=await fixture(t);
   for(const text of ['文件：https://doc2-4.ntpc.gov.tw/NTPC_SOD20/',
     '資訊：https://example.org/view?token=sample','資訊：https://127.0.0.1/path',
-    '限閱','javascript:example()']) {
+    'javascript:example()']) {
     f.edit(text);
     assert.ok(f.button.disabled,text);
     await f.submit();
   }
   f.edit();
-  for(const text of ['連結：https://example.org/login','連結：http://example.org/','洽詢：mailto:demo@example.invalid','條件：1 < 2，3 > 2']){
+  for(const text of ['限閱','密件，示範','機密','限制閱覽','個人意見：示範','擬辦：示範','連結：https://example.org/login','連結：http://example.org/','洽詢：mailto:demo@example.invalid','條件：1 < 2，3 > 2']){
     f.edit(text);
     assert.equal(f.button.disabled,false,text);
   }
@@ -373,13 +400,15 @@ test('離線模擬本人選檔後遭換檔，或校網已另有檔案，均不�
   assert.equal(f.at('#pt_acti1').checked,true);
 });
 
-test('離線模擬試填後再修改，不能正式提交另一份內容',async t=>{
+test('離線試填後改標題、切換分頁，正式發布採用目前稿件',async t=>{
   const f=await fixture(t,true);
   f.edit();await f.submit();
   const root=f.shadow();
   f.at('#TB_pt_name').value='另一份公告';
+  Object.defineProperty(f.target.document,'hidden',{value:true,configurable:true});
   await f.run([...root.querySelectorAll('button')].find(b=>b.textContent==='正式發布'),'click');
-  assert.deepEqual(f.submissions,[]);
+  assert.deepEqual(f.submissions,[true]);
+  assert.equal(f.at('#TB_pt_name').value,'另一份公告');
   assert.equal(f.at('#pt_acti1').checked,true);
 });
 

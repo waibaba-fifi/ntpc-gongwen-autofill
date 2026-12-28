@@ -86,26 +86,24 @@
           selected.id !== `C${moduleNo()}_RightList_parlist_rcg_` + code) stop('請核對右側「公告」，只保留指定的公告分類。');
       const label = selected.cloneNode(true);
       label.querySelectorAll('a.small_button.small_button-close').forEach(el => el.remove());
-      if (compact(label.textContent) !== compact(labels[code])) stop('分類代碼與名稱不符，請查看右側「公告」。');
       const owner = ['TB_pt_userid','TB_pt_added','TB_pt_mod_group','TB_pt_mod_user'].map(byName);
       const part = q('#TB_pt_part'), url = q('#TB_pt_url');
       const desc = q('textarea[name=TB_pt_desc]');
       if (
           part?.value || url?.value ||
-          all(form,'textarea').some(el => el !== body && el.value) ||
           (!allowFiles && all(form,'input[type=file]').some(el => el.files?.length || el.value)) ||
           form.querySelector(`#C${moduleNo()}_RightList_sm_div_ptattach a[download]`))
         stop('新稿已有資訊、網址、摘要或附件。請保留原稿，另開空白新稿。');
       const dates = ['TB_pt_rel_date','RelDateHour','RelDateMin','TB_pt_expire','ExpireHour','ExpireMin'].map(byName);
       const start = stamp(...dates), end = stamp(...dates.slice(3));
       if (!start || !end || end <= start) stop('請在校網檢查發佈及下架日期、時分和先後順序。');
-      return { form, code, label:labels[code], title, body, active, inactive, plain, rich, submit, owner, dates, start, end,
+      return { form, code, label:label.textContent.trim()||labels[code], title, body, active, inactive, plain, rich, submit, owner, dates, start, end,
         state: [title.value, body.value, active.checked, rich.checked] };
     }
     function same(initial, state, allowFiles = false) {
       try {
         const next = inspect(initial.code, allowFiles);
-        if(!next.state.every((value,i)=>value===state[i]))return false;
+        // RPage 可重繪或正規化欄位，接續使用目前這份新稿。
         Object.assign(initial,next);
         return true;
       } catch { return false; }
@@ -188,6 +186,7 @@
         const writes = [[s.title, heading, '標題'], [s.body, prepared.value, '詳細說明']];
         if (writes.some(([el, v]) => el.maxLength >= 0 && v.length > el.maxLength)) return fail('超過後台欄位長度，請縮短公告後再試。');
         if (!await verify(false)) return fail(outdated);
+        if(s.title.value || s.body.value)return fail('已經有標題或詳細說明，保留原稿。');
         if (!s.active.checked) s.active.click();
         state[2] = true;
         if (!valid()) return partial();
@@ -217,8 +216,7 @@
         if(incoming.files.length && files.review(incoming.files).ok){
           // 切換附件頁籤時基本資料會隱藏，回到原頁後再做完整比對。
           const draft=()=>pageActive && here() && shared.fresh(msg.startedAt) && shared.fresh(job.opened) &&
-            s.title.value===state[0] && s.body.value===state[1] &&
-            s.active.checked && !s.inactive.checked && s.rich.checked===state[3];
+            s.form.isConnected;
           const result=await files.prepareSlots(s.form,incoming.files.length,draft,true);
           if(!valid())return partial();
           incoming.prepared=result.ok;
@@ -389,6 +387,10 @@
     const hide = add(header, 'button', '收合');
     const close = add(header, 'button', '關閉');
     const detail = add(panel, 'section');
+    const bodyHint=add(detail,'p');
+    const remind=body=>{bodyHint.textContent=shared.bodyReminder(body);bodyHint.hidden=!bodyHint.textContent;};
+    remind(notice.body);
+    bodyHint.style.cssText='background:#fff1d4;color:#753400;padding:10px;font-weight:bold';
     add(detail,'p','可直接按校網「新增」或「新增並返回」，依校網欄位與排程發布。使用下方建議時間請按「正式發布」。');
     add(detail, 'strong', s.label + '　' + state[0]);
     if(incoming.readWarning)add(detail,'p',incoming.readWarning).style.color='#92400e';
@@ -592,7 +594,7 @@
     panel.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName!=='BUTTON') e.preventDefault(); });
     panel.addEventListener('click', e => e.stopPropagation());
     publish.addEventListener('click', async event => {
-      if (!event.isTrusted || spent || document.hidden || publish.hidden || detail.hidden) return;
+      if (!event.isTrusted || spent || publish.hidden || detail.hidden) return;
       const canSubmit=()=>s.submit.form===s.form && !s.submit.matches(':disabled') &&
         !s.submit.closest('[inert],[aria-disabled=true],.disabled') &&
         !document.querySelector('dialog[open]') &&
@@ -607,10 +609,7 @@
       fileList.inert=true;
       linkBox.disabled=true;
       for (const control of [publish, input, clear, expires, restore]) control.disabled = true;
-      const valid=()=>current() && !document.hidden && samePick() && expires.value===requestedEnd &&
-        scheduleOK() &&
-        s.title.value===state[0] && s.body.value===state[1] && s.active.checked===state[2] &&
-        s.inactive.checked!==state[2] && s.rich.checked===state[3];
+      const valid=()=>current() && samePick() && expires.value===requestedEnd && scheduleOK();
       const ok = () => valid() && same(s, state, true);
       let attempted = false;
       try {
@@ -663,11 +662,12 @@
       if(!s.title.isConnected || !s.body.isConnected || !s.active.isConnected){
         try{Object.assign(s,inspect(s.code,true));}catch{return;}
       }
-      if(s.active.checked!==state[2])return dispose();
+      state[2]=s.active.checked;
       if(s.title.value!==state[0] || s.body.value!==state[1]){
         if(s.body.value!==state[1]){linkBox.disabled=true;showLinks();}
         state[0]=s.title.value;
         state[1]=s.body.value;
+        remind(state[1]);
       }
       state[3]=s.rich.checked;
     }

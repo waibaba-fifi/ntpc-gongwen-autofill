@@ -219,6 +219,7 @@ for(const [account,login,warn] of [
    '<button>傳送</button>',{runScripts:'outside-only',url:'https://mail.google.com/mail/u/0/?view=cm&fs=1&tf=1'}).window;
  t.after(()=>w.close());
  const doc=w.document,input=doc.querySelector('[type=file]'),editor=doc.querySelector('.Am');
+ if(account && warn){doc.title='撰寫 - Gmail';const button=doc.createElement('button');button.setAttribute('aria-label','Google 帳戶：示範 ('+login+')');doc.body.append(button);}
  const message={title:'示範研習',text:'洽詢信箱 demo@example.invalid',to:''};
  const files=['示範原函.pdf','示範簽辦歷程表.pdf','示範附件.pdf'].map(name=>({name,type:'application/pdf',b64:btoa('%PDF-1.5 demo')}));
  let shadow,listener,sent=0;

@@ -2575,6 +2575,8 @@
       const result = shared.prepare(n,school.categories);
       if (!result.ok) { status.textContent = result.message; return; }
       view.hidden = false;
+      const reminder=shared.bodyReminder(n.body);
+      if(reminder)add(view,'p',reminder,'gw-note').style.color='#92400e';
       const heading=shared.rpageTitle(n.title);
       add(view, 'strong', school.categories[n.code] + '　' + heading);
       if(heading!==n.title)add(view,'p','已縮短公告標題，請核對上方預覽。','gw-note');

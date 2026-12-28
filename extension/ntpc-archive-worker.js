@@ -101,7 +101,7 @@
     // 加簽後 SPEED 可先清掉抬頭和本文，留下成功窗。只在已送出的同一份文件收尾。
     let prior=win.GW_ARCHIVE_ACTIVE;
     // 僅在歸檔註記已確定後讀取結果。若分頁重新載入，只接回相同文號的成功窗。
-    if(phase==='result' && !prior && sameNumber() && notices().length){
+    if(phase==='result' && !prior && sameNumber()){
       prior=win.GW_ARCHIVE_ACTIVE={key:a.key,sent:true};
       prior.end=()=>{if(win.GW_ARCHIVE_ACTIVE===prior)delete win.GW_ARCHIVE_ACTIVE;};
     }
@@ -191,6 +191,11 @@
     if(preview && !manager && !cleanFields())return stop('原頁有意見，請先核對。');
     if(phase==='prepare' || phase==='attach'){
       if(!!a.resumeDoc!==(phase==='attach'))return stop('歸檔註記接續方式已變更。');
+      if(!prior && sameNumber()){
+        prior=win.GW_ARCHIVE_ACTIVE={key:a.key};
+        prior.end=()=>{if(win.GW_ARCHIVE_ACTIVE===prior)delete win.GW_ARCHIVE_ACTIVE;};
+        prior.timer=setTimeout(prior.end,180000);
+      }
       if(!linked() || prior.sent || notices().length)return stop('核判前原案已變動。');
       hint('');
       prior.sent=true;
@@ -631,6 +636,9 @@
     // 查詢既有視窗時只比文號，不讀出其他公文內容；有不明分頁時不覆蓋。
     async function existing(s,a){
       const open=await listEditors(s), found=[];
+      // 同案有多窗時，優先使用本清單開啟的最近一頁。
+      open.sort((x,y)=>Number(y.openerTabId===s.tab.id)-Number(x.openerTabId===s.tab.id) ||
+        (y.lastAccessed||0)-(x.lastAccessed||0));
       for(const t of open){
         if(t.frozen || t.discarded || t.status!=='complete' || t.pendingUrl)continue;
         const [r]=await scripting.executeScript({target:{tabId:t.id,frameIds:[0]},func:speed,
@@ -638,22 +646,24 @@
         if(r?.documentId && r.result?.same)found.push({tabId:t.id,doc:r.documentId,fresh:false,missing:r.result.missing});
       }
       // 更新前已開啟的同案分頁可能失去原先的隔離環境。只補純讀取器，不重掛面板、寫入或重載原函。
-      if(found.length===1 && found[0].missing)await readers(found[0]);
-      return {count:open.length,ids:new Set(open.map(t=>t.id)),target:found.length===1?found[0]:null,duplicate:found.length>1};
+      if(found[0]?.missing)await readers(found[0]);
+      return {count:open.length,ids:new Set(open.map(t=>t.id)),target:found[0]||null};
     }
     // 僅查同站歸檔註記，綁定同案的文件識別碼。此處沒有送件操作。
     async function openedForm(s,a){
       const forms=(await tabs.query({url:['https://doc2-4.ntpc.gov.tw/NTPC_SOD20/ODCM/ODCMSETFILLDATA_1.aspx*']}))
         .filter(t=>!!t.incognito===!!s.tab.incognito && /^https:\/\/doc2-4\.ntpc\.gov\.tw\/NTPC_SOD20\/ODCM\/ODCMSETFILLDATA_1\.aspx(?:[?#]|$)/i.test(t.url||t.pendingUrl||''));
       if(!forms.length)return null;
-      if(forms.length!==1)return stop('同時開啟多份歸檔註記，請先核對。');
-      const t=forms[0];
-      if(t.frozen || t.discarded || t.status!=='complete' || t.pendingUrl)return stop('歸檔註記尚未就緒。');
-      const [r]=await scripting.executeScript({target:{tabId:t.id,frameIds:[0]},world:'ISOLATED',func:form,
-        args:['inspect',a,null]}).catch(()=>[]);
-      if(!r?.documentId || r.frameId!==0 || !r.result?.same)return stop(r?.result?.stop||'未核對到同案歸檔註記，未重開。');
-      await cacheCatalog(r.result);
-      return {tabId:t.id,doc:r.documentId,classification:r.result.classification};
+      for(const t of forms){
+        if(t.frozen || t.discarded || t.status!=='complete' || t.pendingUrl)return stop('歸檔註記尚未就緒。');
+        const [r]=await scripting.executeScript({target:{tabId:t.id,frameIds:[0]},world:'ISOLATED',func:form,
+          args:['inspect',a,null]}).catch(()=>[]);
+        if(r?.result?.stop==='歸檔註記文號不符。')continue;
+        if(!r?.documentId || r.frameId!==0 || !r.result?.same)return stop(r?.result?.stop||'未核對到同案歸檔註記，未重開。');
+        await cacheCatalog(r.result);
+        return {tabId:t.id,doc:r.documentId,classification:r.result.classification};
+      }
+      return null;
     }
     async function withForm(s,m,reply){
       if(!reply.ok)return reply;
@@ -770,8 +780,7 @@
         const prior=await existing(s,a);
         target=prior.target;
         if(!target){
-          if(prior.count)return prior.duplicate?refused('同案開了多個視窗'):
-            {...refused('其他原函使用中，回到清單後補讀'),deferred:true};
+          if(prior.count)return {...refused('其他原函使用中，回到清單後補讀'),deferred:true};
           tabs.onCreated.addListener(created);
           // 原站有時在開窗時就重畫清單。即使舊文件來不及回覆，也不能無限開窗。
           record=remember(key,m.subject,refused('本案已開啟，請從原函核對'));
@@ -883,7 +892,7 @@
       scope.receipt=(msg,sender)=>{
         const c=caseData;
         if(!scope.alive || !c?.confirming || sender.frameId!==0 || !isEditor(sender.url) ||
-           sender.tab.id!==c.editor.tabId || sender.documentId!==c.editor.doc || msg.key!==c.a.key)return false;
+           sender.tab.id!==c.editor.tabId || msg.key!==c.a.key)return false;
         c.received=true;
         return true;
       };
@@ -923,22 +932,20 @@
           const found=(await tabs.query({url:['https://doc2-4.ntpc.gov.tw/*']})).filter(t=>
             (ids.has(t.id) || before && !before.has(t.id)) && parent(t) && match(t.url) && !t.frozen && !t.discarded);
           for(const t of found)editors?.add(t.id);
-          if(found.length>1)return {stop:'同時開啟多個原站視窗，請核對原頁。'};
-          if(found.length===1 && !found[0].pendingUrl && (editors || found[0].status==='complete'))
+          if(found.length>1)found.sort((x,y)=>Number(fresh.has(y.id))-Number(fresh.has(x.id)) || (y.lastAccessed||0)-(x.lastAccessed||0));
+          if(found.length && !found[0].pendingUrl && (editors || found[0].status==='complete'))
             return {tabId:found[0].id,fresh:fresh.has(found[0].id),loading:found[0].status!=='complete'};
         };
       }
       async function run(target,func,phase,ctx){
         if(!target || !ctx.valid())return;
-        // 成功訊息可能在同一分頁的新文件。只有讀結果跟著分頁，送件仍綁原文件。
-        const readResult=func===speed && phase==='result' && caseData.confirmed;
-        const t={tabId:target.tabId,...(target.doc&&!readResult?{documentIds:[target.doc]}:{frameIds:[0]})};
+        // 每次在目前分頁重新取得主文件，各步驟由原函或歸檔註記讀取文號。
+        const t={tabId:target.tabId,frameIds:[0]};
         try{
           const result=await scripting.executeScript({target:t,func,
             world:phase==='confirm'?'MAIN':'ISOLATED',args:[phase,caseData.a,caseData.values||null]});
           const r=result?.[0];
-          if(result?.length!==1 || r.frameId!==0 || !r.documentId ||
-             (target.doc && r.documentId!==target.doc && !(readResult && r.result?.afterConfirm)))return;
+          if(result?.length!==1 || r.frameId!==0 || !r.documentId)return;
           if(func===form && phase==='choose')await cacheCatalog(r.result);
           if(r.result && !r.result.changed)target.doc=r.documentId;
           return r.result;
@@ -981,13 +988,12 @@
           phaseInfo('核對已有的 SPEED 原函視窗。');
           const prior=await existing(s,c.a);
           if(!ctx.valid())return;
-          if(prior.duplicate)return stop('同一文號開了多個原函，請保留要使用的視窗。');
           c.editor=prior.target;
           const opened=await openedForm(s,c.a);
           if(!ctx.valid())return;
           if(opened?.stop)return opened;
           if(c.a.resumeDoc){
-            if(!prior.target || !opened || opened.doc!==c.a.resumeDoc)return stop('原函或歸檔註記已換頁，不重開、不送出。');
+            if(!prior.target || !opened)return stop('原函或歸檔註記已換頁，不重開、不送出。');
             if(!c.a.cls && !opened.classification)return stop('原站分類空白，請選擇分類再接續。');
             c.resume=opened;
           }else if(opened)return stop('已有歸檔註記。請重新進入待歸，從單件接續，未重按核判存查。');
@@ -1002,7 +1008,7 @@
           const result=await until(async()=>{
             const target=await pending();
             if(!ctx.valid() || !target || target.stop)return target;
-            if(c.editor && target.tabId!==c.editor.tabId)return stop('原函視窗已更換，未按核判存查。');
+            if(c.editor && target.tabId!==c.editor.tabId)c.attached=null;
             c.editor=target;
             c.a.fresh=target.fresh;
             if(!prior.target && !c.attached){
@@ -1021,7 +1027,7 @@
               }
               c.attached=target.doc;
             }
-            if(c.attached)target.doc=c.attached;
+            if(c.attached && !target.doc)target.doc=c.attached;
             if(!c.reading){
               c.reading=true;
               phaseInfo('已連上同案 SPEED，正在核對原函與核判存查入口。');
@@ -1040,18 +1046,18 @@
           forget();
           if(!result || result.stop)return result||stop(reason);
           c.waiting='';
-          return {...base,editor:c.editor.doc,...result};
+          return {...base,editor:c.a.key,...result};
         }
-        base.editor=c.editor.doc;
+        base.editor=c.a.key;
         if(phase==='prepare'){
           phaseInfo('已核對原函，正在連接歸檔註記。');
           c.a.accepted=true;
           const existingPage=await openedForm(s,c.a);
           if(existingPage?.stop)return existingPage;
           if(c.resume){
-            if(existingPage?.doc!==c.resume.doc || existingPage.tabId!==c.resume.tabId)
-              return stop('原歸檔註記已變更，未按確定。');
-            pending=async()=>({tabId:c.resume.tabId,...(!c.changed?{doc:c.resume.doc}:{})});
+            if(!existingPage)return stop('未找到同案歸檔註記，未按確定。');
+            c.resume=existingPage;
+            pending=async()=>c.resume;
           }else{
             if(existingPage)return stop('已有歸檔註記，不重按核判存查。');
             pending=watch(c.editor.tabId,isForm,new Set((await tabs.query({url:['https://doc2-4.ntpc.gov.tw/*']})).map(t=>t.id)));
@@ -1067,7 +1073,6 @@
             if(c.editorGone)return stop('原函已關閉，尚未自動按歸檔註記的確定。');
             const target=await pending();
             if(!target || target.stop)return target;
-            if(c.form && c.form.tabId!==target.tabId)return stop('歸檔視窗已更換。');
             foundForm=true;
             const r=await run(target,form,chosen?'read':'choose',ctx);
             if(r?.stop)return r;
@@ -1076,8 +1081,8 @@
             // 分類連動完成就使用原站提供的值，確定時在同一張表單核對最終值。
             c.form=target;c.values=r;return r;
           },ctx);
-          forget();
           if(result)return {...base,...result};
+          forget();
           const reason=chosen?'已選分類，仍在等待原站帶出案次、保存年限或確定鍵。':
             foundForm?'已開啟歸檔註記，未取得完整欄位或確定鍵。':'未連接到歸檔註記視窗，請查看原站是否已開啟。';
           return {stop:reason+'小幫手尚未按確定。',unsubmitted:true};
@@ -1088,6 +1093,10 @@
           // 以歸檔註記的文號、分類、案次、年限與時效為準，不回查原函或清單。
           const unsent=message=>({stop:message+' 小幫手尚未按歸檔註記的「確定」。',unsubmitted:true});
           await run(c.editor,speed,'watchReceipt',ctx);
+          // 原站換窗時沿用這次開啟的最新歸檔註記，仍只按一次確定。
+          const latest=c.resume ? await openedForm(s,c.a) : await pending();
+          if(latest?.tabId)c.form=latest;
+          forget();
           c.confirming=true;
           const result=await run(c.form,form,'confirm',ctx);
           if(result?.stop)return unsent(result.stop);
