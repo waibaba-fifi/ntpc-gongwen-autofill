@@ -184,6 +184,13 @@
   const portalLine=value=>portalMarker.test(compact(value));
   const pseudo=el=>(el.ownerDocument.defaultView.getComputedStyle(el,'::before').content||'').replace(/^["']|["']$/g,'').trim();
   const checkedPortal=new WeakMap();
+  // 本次補附已由原站回報存檔成功，側欄可能仍在重畫。
+  const savedPortals=new WeakMap();
+  function portalSaved(doc,no){savedPortals.set(doc,{no,time:Date.now()});}
+  function justSaved(doc,no){
+    const saved=savedPortals.get(doc);
+    return saved?.no===no && Date.now()-saved.time<180000;
+  }
   function portalInfo(source,docNo,field=declaration(source)){
     if(!field || !portalLine(field))return null;
     const doc=source.ownerDocument;
@@ -218,9 +225,9 @@
       rows.push({anchor,button,code:name,name,reference:true,href});
     }
     const checked=checkedPortal.get(source);
-    const verified=checked?.field===field && checked.no===current && checked.names.length &&
+    const verified=justSaved(doc,current) || checked?.field===field && checked.no===current && checked.names.length &&
       checked.names.every(n=>seen.has(n.toLowerCase()));
-    return {rows,expected:verified?checked.names.length:expected,ready:!!verified};
+    return {rows,expected:verified?(checked?.names.length??rows.length):expected,ready:!!verified};
   }
   function portalRequest(source,no){
     const field=declaration(source),state=portalInfo(source,no,field);
@@ -333,6 +340,7 @@
 
   const noFiles = notice => /^(?:無|無附件|無附檔|0(?:件|份)?)?[。.]?$/.test(notice);
   function attachments(doc, source, docNo, field=declaration(source), codes=fileNames(doc,docNo)) {
+    if(justSaved(doc,docNo))return {key:'saved-'+docNo,codes:new Map(),portal:true,saved:true};
     if (field === null || !codes) return null;
     const notice = compact(field);
     const body = all(source, ':scope > ul').filter(el => visible(el) && !el.querySelector(blocked))
@@ -426,6 +434,7 @@
     try {
       const page=identity(doc,docNo);
       if(!page)return wait('無法核對同案文號或原函');
+      if(justSaved(doc,docNo))return false;
       const field=declaration(page.source);
       if(field===null)return wait('未讀到原函附件欄');
       const codes=fileNames(doc,docNo);
@@ -452,6 +461,7 @@
       return failed;
     }
     const grids = all(doc,'#tempPopWindow #attachment-grid').filter(visible);
+    if(files.saved)return {attachmentsReady:true,needsGrid:false};
     if(files.portal || (files.descriptive && proof.inline && !grids.length)){
       const names=[...files.codes.values()];
       return !grids.length && names.length && new Set(names).size===names.length ?
@@ -524,7 +534,7 @@
       const page = identity(doc,docNo);
       if (!proof || proof.doc !== doc || proof.docNo !== docNo || proof.text !== text || proof.resume !== resume ||
           proof.inline!==(inline===true) ||
-          !page || proof.heading !== page.heading || proof.source !== page.source ||
+          !page || (!proof.expected?.portal && (proof.heading !== page.heading || proof.source !== page.source)) ||
           now < proof.last || now - proof.time >= 180000) {
         captures.delete(before);
         return stale();
@@ -575,6 +585,6 @@
     return note;
   }
   root.GW_SPEED_RECEIPT = Object.freeze({ capture, read, declaration, decision, waitingForAttachments, returned, maskedGrid,
-    portalInfo,portalRequest,verifyPortal,portalLine,
+    portalInfo,portalRequest,verifyPortal,portalLine,portalSaved,
     hasHistory:token=>Array.isArray(captures.get(token)?.rows) });
 })(globalThis);

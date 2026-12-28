@@ -50,6 +50,8 @@ async function fixture(t, withList = false,decidedPost=false) {
     if(i===99){assert.equal(msg.type,'NTPC_IDENTIFY');throw Error('Receiving end does not exist.');}
     messages.push(structuredClone(msg));
     if(route.portalNames && msg.type==='GW_PORTAL_OPEN')return resolve({ok:true,id:'demo',names:route.portalNames});
+    if(route.portalNames && msg.type==='GW_PORTAL_READ')return resolve({ok:true,b64:Buffer.from('%PDF-1.7 sample').toString('base64')});
+    if(route.portalNames && msg.type==='CH_CASE_FILES')return resolve({ok:false});
     if(route.portalNames && msg.type==='GW_PORTAL_CLOSE')return resolve({ok:true});
     if(msg.type==='GWL_START')route.afterPick?.(msg);
     let async = false;
@@ -3343,6 +3345,37 @@ for(const count of [0,1,2])test('新北下載區既有承辦參考附件不重�
   assert.equal(f.messages.filter(m=>m.type==='GW_PORTAL_OPEN').length,1);
   assert.equal(f.messages.some(m=>m.type==='GW_PORTAL_READ'),false);
   assert.equal(f.at('.doc-sub-list').children.length,3);
+});
+test('新北下載區補附後原函重畫且分頁在背景，存檔一次直接陳核，未重開附件',async t=>{
+  const events=[];
+  const f=await signFromRow(t,{send:true,setup:f=>{
+    const {w,at,route}=f;
+    route.portalNames=['示範.pdf'];
+    at('.ContentEditor').insertAdjacentHTML('afterbegin','<div data-before="發文字號：">示例字第1159900002號</div>');
+    at('.ContentEditor > div[data-before="附件"]').textContent='請至附件下載區 https://doc2-attach.ntpc.gov.tw/ntpc_sodatt/ 下載檔案，驗證碼：000SAMPLE';
+    w.DataTransfer=class{files=[];items={add:file=>this.files.push(file)}};
+    at('.nav-list').insertAdjacentHTML('afterbegin','<li class="sg-btn"><a id="portal-open"><span class="sg-btn-txt">附件</span></a></li>');
+    at('#portal-open').onclick=()=>{
+      events.push('附件');
+      at('body').insertAdjacentHTML('beforeend','<div class="k-overlay"></div><div class="k-window"><div id="tempPopWindow"><div class="attchment-box"><span role="listbox">參考附件</span><input id="selectfiles" type="file" multiple></div><div id="attachment-grid"><div class="k-grid-content"><table><tbody></tbody></table></div></div><a class="btn btn-primary">確定</a></div></div>');
+      const input=at('#selectfiles');
+      Object.defineProperty(input,'files',{value:[],writable:true});
+      input.onchange=()=>{
+        events.push(input.files[0].name);
+        at('#attachment-grid tbody').innerHTML='<tr class="k-master-row"><td>另存名稱.pdf</td></tr>';
+        Object.defineProperty(w.document,'hidden',{value:true,configurable:true});
+      };
+      at('#tempPopWindow .btn-primary').onclick=()=>{
+        events.push('確定');at('.k-overlay').remove();at('.k-window').remove();
+        for(const el of [at('.desktop-title'),at('.ContentEditor')])el.replaceWith(el.cloneNode(true));
+      };
+    };
+  }});
+  for(let i=0;i<100&&!f.messages.some(m=>m.type==='GWL_RESULT');i++)await delay(50);
+  const log=f.messages.map(m=>m.type).join()+' '+f.$('.status').textContent;
+  assert.deepEqual(events,['附件','示範.pdf','確定'],log);
+  assert.equal(f.tools.saves(),1,log);
+  assert.deepEqual(f.route.steps,['陳核','攔截模擬送出'],log);
 });
 function speedGrid(f,change=''){
   const {at,route}=f;

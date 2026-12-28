@@ -283,3 +283,18 @@ for(const [label,account,login] of [
  assert.equal(w.document.querySelector('.Am').textContent,'');
  assert.equal(w.document.querySelector('input[type=file]').files.length,0);
 });
+
+test('案件資料夾優先完整引號，否則去開頭套語至第一個逗號，保留計畫字樣',async()=>{
+  const c=context(),folder=(s,legacy)=>c.GW_NTPC_DOWNLOADS.folderFor(no,s,legacy).split('/')[2];
+  const long='跨領域教師數位教學設計與多元評量實務工作坊暨課程成果分享會'.repeat(2);
+  for(const [s,title] of [['轉知「甲」計畫','甲'],['檢送研習資訊，請報名『'+long+'』。',long],
+    ['檢送教師研習實施計畫，請鼓勵教師參加，請查照。','教師研習實施計畫'],
+    ['有關本局轉知'+long+'，請查照。',long],['函轉教師研習。請參閱附件','教師研習']]){
+    assert.equal(folder(s),no+'_'+title);
+  }
+  const s='檢送'+long+'，請查照。',key=folder(s,'short');
+  assert.notEqual(key,folder(s));
+  const dir=directory({'115年01月':directory({[key]:directory({'原函.pdf':file('原函.pdf','original')})})});
+  const local=await c.CH_FOLDER.read(dir,{no,subject:s,names:[]});
+  assert.equal(atob(local.files[0].b64),'original');
+});

@@ -43,7 +43,7 @@ test('下載區限定同一個新分頁與發起的原 SPEED 文件，無關頁�
   await new Promise(r=>setImmediate(r));
   assert.deepEqual(removed,[18]);
 });
-for(const scenario of ['正常','同時補兩件','換案','缺附件','上傳大小不符'])test('簽辦前只補缺件、存附件一次並重開核對 · '+scenario,async t=>{
+for(const scenario of ['正常','同時補兩件','換案','缺附件','上傳失敗','上傳大小不符','改名與欄數變動','重畫','切換分頁'])test('簽辦前只補缺件、存附件成功即接續 · '+scenario,async t=>{
   const missing=scenario==='同時補兩件'?[b,'第三份.pdf']:[b];
   const {w,doc,q,calls,attach}=sample(t,makeRow(a)+makeRow(extra,'會'),[a,...missing]);
   const field=q('[data-before="附件："]');
@@ -67,7 +67,12 @@ for(const scenario of ['正常','同時補兩件','換案','缺附件','上傳�
       assert.deepEqual(Array.from(input.files,f=>f.name),missing);
       steps.push('上傳');
       if(scenario==='換案')q('.desktop-title').textContent='公文文號：'+post;
-      if(scenario!=='缺附件')q('tbody').innerHTML=row;
+      if(scenario==='切換分頁')Object.defineProperty(doc,'hidden',{value:true});
+      if(scenario==='重畫'){
+        for(const el of [q('.desktop-title'),q('.ContentEditor'),q('#attachment-grid')])el.replaceWith(el.cloneNode(true));
+      }
+      if(scenario==='上傳失敗')q('#attachment-grid').append('上傳失敗');
+      if(scenario!=='缺附件')q('tbody').innerHTML=scenario==='改名與欄數變動'?'<tr class="k-master-row"><td>原站另取名.pdf</td></tr>':row;
     };
     const close=()=>{q('.k-window').remove();q('.k-overlay').remove();};
     q('.btn-primary').onclick=()=>{steps.push('確定');uploaded=true;close();};
@@ -75,15 +80,16 @@ for(const scenario of ['正常','同時補兩件','換案','缺附件','上傳�
   };
   q('#save').onclick=()=>{
     steps.push('存檔');
-    q('.doc-sub-list').insertAdjacentHTML('beforeend',missing.map(n=>makeRow(n)).join(''));
+    // 存檔成功後，原站側欄尚未更新。
     doc.body.insertAdjacentHTML('beforeend','<div class="k-window">存檔成功<button type="button">關閉</button></div>');
     q('.k-window button').onclick=()=>q('.k-window').remove();
   };
   const res=await attach();
-  if(scenario==='正常'||missing.length===2){
+  if(!['缺附件','換案','上傳失敗'].includes(scenario)){
     assert.equal(res,true);
-    assert.deepEqual(steps,['附件','上傳','確定','存檔','附件','關閉']);
-    assert.equal(await attach(),true);
+    assert.deepEqual(steps,['附件','上傳','確定','存檔']);
+    assert.equal(w.GW_SPEED_RECEIPT.portalInfo(q('.ContentEditor'),no).ready,true);
+    if(scenario!=='重畫')assert.equal(await attach(),true);
   }else{assert.notEqual(res,true);assert.deepEqual(steps,['附件','上傳']);}
   assert.deepEqual(calls,['GW_PORTAL_OPEN','CH_CASE_FILES',...missing.flatMap(n=>['GW_PORTAL_READ',n]),'GW_PORTAL_CLOSE']);
 });
@@ -250,4 +256,46 @@ for(const [field,existing,names,missing] of [
   assert.deepEqual(Array.from(packet.files,x=>x.name).sort(),[...names].sort());
   assert.deepEqual(f.calls.filter((v,i)=>f.calls[i-1]==='GW_PORTAL_READ'),missing);
   assert.equal(f.files.requirements(f.src).expected,names.length);
+});
+
+test('下載區同名不同連結各取一份，同網址不重抓，大檔跨 24 MiB 分段接回',async t=>{
+  const {w,doc}=sample(t);
+  w.eval(code('ntpc-portal'));
+  w.AbortSignal=AbortSignal;
+  w.btoa=text=>Buffer.from(text,'latin1').toString('base64');
+  doc.body.innerHTML='<table>'+[1,2,2].map(i=>'<tr><td>計畫.pdf</td><td><a href="'+base+'Download.aspx?item='+i+'">下載</a></td></tr>').join('')+'</table>';
+  let listener;
+  const runtime={id:'demo',onMessage:{addListener:f=>listener=f},sendMessage:async m=>{
+    if(m.type==='GW_PORTAL_HELLO')return {ok:true,id:'job'};
+    assert.deepEqual([...m.names],['計畫.pdf','計畫（2）.pdf']);return {ok:true};
+  }};
+  await w.GW_NTPC_PORTAL.run(doc,runtime);
+  const large=Buffer.alloc(24*1024*1024+17,77);data.copy(large);
+  const calls=[];
+  w.fetch=async url=>{calls.push(url);return new Response(url.endsWith('=1')?large:data);};
+  for(const [name,expected] of [['計畫.pdf',large],['計畫（2）.pdf',data]]){
+    let offset=0;
+    for(;;){
+      const response=await new Promise(reply=>listener({type:'GW_PORTAL_BYTES',id:'job',name,offset},{id:'demo'},reply));
+      assert.ok(response.ok);
+      const part=Buffer.from(response.b64,'base64');
+      assert.ok(part.equals(expected.subarray(offset,offset+part.length)));
+      offset+=part.length;
+      if(!response.more)break;
+    }
+    assert.equal(offset,expected.length);
+  }
+  assert.deepEqual(calls,[base+'Download.aspx?item=1',base+'Download.aspx?item=2']);
+});
+test('原函按順序組合下載區的分段內容',async t=>{
+  const f=sample(t,'',[a]);
+  const api=f.w.chrome.runtime,send=api.sendMessage,offsets=[];
+  api.sendMessage=async m=>{
+    if(m.type!=='GW_PORTAL_READ')return send(m);
+    offsets.push(m.offset);
+    return {ok:true,b64:data.subarray(m.offset,m.offset+9).toString('base64'),more:m.offset+9<data.length};
+  };
+  const packet=await f.notice();
+  assert.deepEqual(offsets,[0,9]);
+  assert.equal(packet.files[0].b64,data.toString('base64'));
 });

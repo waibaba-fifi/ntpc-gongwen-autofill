@@ -33,7 +33,7 @@
    const relative=root.GW_NTPC_DOWNLOADS.folderFor(no,subject);
    const labels=root.GW_EDITION.archiveNames(no,subject,renames);
    const target=relative.split('/')[2];
-   const targets=new Set([target,root.GW_NTPC_DOWNLOADS.folderFor(no,subject,true).split('/')[2]]);
+   const targets=new Set([target,...['short',true].map(v=>root.GW_NTPC_DOWNLOADS.folderFor(no,subject,v).split('/')[2])]);
    if(!target?.startsWith(no+'_'))return {reason:'identity'};
    const historyNames=[no+'_簽辦歷程表.pdf',labels.stem+'_簽辦歷程表.pdf',labels.history];
    const decidedNames=historyNames.map(n=>n.replace(/\.pdf$/i,'_決行.pdf'));

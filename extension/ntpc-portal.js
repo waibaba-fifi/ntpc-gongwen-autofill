@@ -8,11 +8,12 @@
     /^[^.].*\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name);
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const fail={ok:false};
+  const partSize=3*1024*1024;
   function broker(tabs,editor,session=root.chrome?.storage?.session){
     const jobs=new Map();
     // session 只放單向摘要，瀏覽器關閉即消失。不以檔名相同替代來源核對。
     async function verified(j,name,b64,remember){
-      if(!session || typeof b64!=='string' || b64.length>33554432)return false;
+      if(!session || typeof b64!=='string')return false;
       const hash=async text=>{
         const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
         return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
@@ -52,11 +53,10 @@
         if(m.type==='GW_PORTAL_CLOSE'){finish(j);return {ok:true};}
         if(!j.names?.includes(m.name))return fail;
         if(m.type==='GW_PORTAL_REUSE')return {ok:await verified(j,m.name,m.b64,false) && jobs.get(j.tab)===j};
-        const res=await tabs.sendMessage(j.tab,{type:'GW_PORTAL_BYTES',name:m.name,id:j.id},{documentId:j.page});
-        if(jobs.get(j.tab)!==j || !res?.ok || res.name!==m.name || typeof res.b64!=='string' ||
-          res.b64.length>33554432)return fail;
-        await verified(j,m.name,res.b64,true).catch(()=>{});
-        return {ok:true,b64:res.b64};
+        const res=await tabs.sendMessage(j.tab,{type:'GW_PORTAL_BYTES',name:m.name,id:j.id,offset:m.offset||0},{documentId:j.page});
+        if(jobs.get(j.tab)!==j || !res?.ok || res.name!==m.name || typeof res.b64!=='string')return fail;
+        if(!m.offset && !res.more)await verified(j,m.name,res.b64,true).catch(()=>{});
+        return {ok:true,b64:res.b64,...(res.more?{more:true}:{})};
       }
       const j=jobs.get(sender.tab.id);
       if(!j || !here(sender.url) || sender.tab.url && !here(sender.tab.url) || !j.reply)return fail;
@@ -82,7 +82,7 @@
   }
   // 不推算內部 API。只接受此次查詢結果列內的本站下載連結。
   function scan(doc){
-    const map=new Map();
+    const map=new Map(),used=new Set(),urls=new Set();
     const validLink=a=>{
       try{
         const u=new URL(a.getAttribute('href'),doc.baseURI);
@@ -100,8 +100,12 @@
       const name=names[0];
       if(!name || !u || u.href===doc.URL || (!a.hasAttribute('download') && !allowed(a.textContent.trim()) &&
          !/下載|download/i.test([a.textContent,a.title,a.getAttribute('aria-label'),a.querySelector('img')?.alt,u.pathname].join(' '))))continue;
-      if(map.has(name) && map.get(name).url!==u.href)return null;
-      map.set(name,{url:u.href,a});
+      if(urls.has(u.href))continue;
+      urls.add(u.href);
+      let key=name,index=2;
+      while(used.has(key.toLowerCase()))key=name.replace(/\.[^.]+$/,ext=>'（'+index+++'）'+ext);
+      used.add(key.toLowerCase());
+      map.set(key,{url:u.href,a});
     }
     // 同一表上混有無法自動下載的列時，不能把局部結果當成全部。
     for(const tr of doc.querySelectorAll('tr')){
@@ -111,23 +115,31 @@
     }
     return map;
   }
-  async function read(file,name,doc){
-    if(!file || !here(file.url) || !file.a.isConnected || new URL(file.a.getAttribute('href'),doc.baseURI).href!==file.url)return fail;
+  function part(file,name,offset){
+    const data=file.data;
+    if(!data || offset>=data.length)return fail;
+    const end=Math.min(data.length,offset+partSize);
+    let text='';
+    for(let i=offset;i<end;i+=32768)text+=String.fromCharCode(...data.subarray(i,Math.min(end,i+32768)));
+    if(end===data.length)delete file.data;
+    return {ok:true,name,b64:root.btoa(text),more:end<data.length};
+  }
+  async function read(file,name,doc,offset=0){
+    if(!file)return fail;
+    if(offset)return part(file,name,offset);
     const r=await root.fetch(file.url,{mode:'same-origin',credentials:'same-origin',redirect:'error',
-      referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(18000)});
-    if(!r.ok || r.status===206 || /html|json|javascript|svg/i.test(r.headers.get('content-type')||'') ||
-       +r.headers.get('content-length')>25165824)return fail;
+      referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(180000)});
+    if(!r.ok || r.status===206 || /html|json|javascript|svg/i.test(r.headers.get('content-type')||''))return fail;
     const data=new Uint8Array(await r.arrayBuffer());
-    if(!data.length || data.length>25165824)return fail;
+    if(!data.length)return fail;
     const head=String.fromCharCode(...data.subarray(0,120));
     if(/^\s*</.test(head) || /\.pdf$/i.test(name) && !head.startsWith('%PDF-') ||
        /\.(docx|xlsx|pptx|od[tsp]|zip)$/i.test(name) && !head.startsWith('PK') ||
        /\.(doc|xls|ppt)$/i.test(name) && !head.startsWith('\xd0\xcf\x11\xe0') ||
        /\.png$/i.test(name) && !head.startsWith('\x89PNG') ||
        /\.jpe?g$/i.test(name) && !head.startsWith('\xff\xd8'))return fail;
-    let text='';
-    for(let i=0;i<data.length;i+=32768)text+=String.fromCharCode(...data.subarray(i,i+32768));
-    return {ok:true,name,b64:root.btoa(text)};
+    file.data=data;
+    return part(file,name,0);
   }
   async function run(doc,api){
     const task=await api.sendMessage({type:'GW_PORTAL_HELLO'});
@@ -160,7 +172,7 @@
         if(key===last){
           api.onMessage.addListener((m,s,reply)=>{
             if(touched || s.id!==api.id || s.tab || m?.type!=='GW_PORTAL_BYTES' || m.id!==task.id)return false;
-            read(result.get(m.name),m.name,doc).then(reply,()=>reply(fail));return true;
+            read(result.get(m.name),m.name,doc,m.offset).then(reply,()=>reply(fail));return true;
           });
           return list([...result.keys()]);
         }

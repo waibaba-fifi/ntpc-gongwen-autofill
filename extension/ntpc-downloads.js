@@ -16,7 +16,16 @@
   function folderFor(no,subject,legacy=false){
     const today=new Date();
     const month=(today.getFullYear()-1911)+'年'+String(today.getMonth()+1).padStart(2,'0')+'月';
-    const title=Array.from(part(!legacy && root.GW_EDITION?.archiveNames?.(no,subject).topic || subject)).slice(0,40).join('').replace(/[. ]+$/g,'');
+    // 先讀完整主旨，避免活動名稱被前面的逗號或公文套語切掉。
+    if(!legacy){
+      const raw=String(subject||'').normalize('NFC');
+      const quoted=raw.match(/「([^」]+)」|『([^』]+)』/);
+      const first=raw.split(/[，,。；;！？!?]/,1)[0].trim();
+      const title=part(quoted?.[1] || quoted?.[2] || first
+        .replace(/^(?:(?:檢送|檢陳|檢附|轉知|轉發|轉送|函轉|函送|有關|關於|為|茲|謹|敬邀|惠請|請|本府|本局|本部|本署|本處|本校|本中心|本會|本院|本所|本館|本公司|本團|本協會|本基金會)\s*)+/,'') || first);
+      if(title)return '公文/'+month+'/'+no+'_'+title;
+    }
+    const title=Array.from(part(legacy!==true && root.GW_EDITION?.archiveNames?.(no,subject).topic || subject)).slice(0,40).join('').replace(/[. ]+$/g,'');
     return root.caseFolder?.({docNo:no,subject:title},title) || '公文/'+month+'/'+no+(title?'_'+title:'');
   }
   // 有些 SPEED 版本會對未插入頁面的下載連結呼叫 click 或 dispatchEvent。
@@ -61,7 +70,7 @@
       if(names.some(n=>n.toLowerCase()===mainName.toLowerCase()))mainName=undefined;
     }
     const currentPath=folderFor(no,subject);
-    const known=[currentPath,folderFor(no,subject,true)].map(p=>p.split('/')[2]);
+    const known=[currentPath,folderFor(no,subject,'short'),folderFor(no,subject,true)].map(p=>p.split('/')[2]);
     const folder=mailOnly && /^公文\/\d{2,3}年\d{2}月\/[^/]+$/.test(priorFolder) &&
       known.includes(priorFolder.split('/')[2]) ? priorFolder : currentPath;
     const labels=root.GW_EDITION?.archiveNames?.(no,subject,renames);

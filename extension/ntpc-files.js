@@ -7,9 +7,9 @@
   const markOf=r=>r.remote?r.href:r.anchor.getAttribute('href');
   const looseName=s=>s.normalize('NFKC').toLowerCase().replace(/[\s_－\-、，,（）()[\]]/g,'');
   function catalogue(source,info){
-    const saved=catalogues.get(source);
+    const saved=catalogues.get(source.ownerDocument);
     if(!saved || !info || info.ready || info.invalid || Date.now()<saved.start || Date.now()-saved.start>=180000 ||
-       !heading(source.ownerDocument,saved.no) || saved.refs!==JSON.stringify(info.rows.map(markOf)))return null;
+       !heading(source.ownerDocument,saved.no))return null;
     return saved;
   }
   async function preparePortal(source,no,valid){
@@ -18,8 +18,10 @@
     let info=checks.portalInfo(source,no);
     if(!info || info.ready)return true;
     const doc=source.ownerDocument;
-    const active=()=>valid() && !!heading(doc,no) && source.isConnected && !restricted(source) &&
-      source===only(shown(doc,'.ContentEditor'));
+    const active=()=>{
+      source=only(shown(doc,'.ContentEditor'));
+      return valid() && !!heading(doc,no) && source && !restricted(source);
+    };
     if(!active())return false;
     if(catalogue(source,info))return true;
     // 原函比左側下載列早繪出。不要在承辦附件仍在載入時另查外站。
@@ -31,15 +33,15 @@
     }
     const request=checks.portalRequest(source,no);
     if(!request || !active())return false;
-    const start=Date.now(),refs=JSON.stringify(info.rows.map(markOf));
+    const start=Date.now();
     const send=msg=>root.chrome.runtime.sendMessage({...msg,no}).catch(()=>null);
     const reply=await send({type:'GW_PORTAL_OPEN',...request});
     if(!reply?.ok || !reply.names?.length)return false;
     let closed=false;
     const id=reply.id,close=()=>{if(!closed){closed=true;return send({type:'GW_PORTAL_CLOSE',id});}};
-    const now=checks.portalInfo(source,no);
-    if(!active() || !now || now.invalid || refs!==JSON.stringify(now.rows.map(markOf))){
-      await close();return !!now?.ready && active();
+    info=active() && checks.portalInfo(source,no);
+    if(!info || info.invalid || info.ready){
+      await close();return !!info?.ready;
     }
     // 每份已夾回檔案只抵一件，先配完整檔名，再容許分隔符差異。
     const unused=info.rows.map(r=>r.name);
@@ -56,24 +58,31 @@
       await close();
       return checks.verifyPortal(source,no,info.rows.map(r=>r.name));
     }
-    const saved={no,id,start,refs,close,rows:[]};
+    const saved={no,id,start,close,rows:[]};
     saved.rows=pending.map((name,index)=>{
       const row={name,code:name,href:id+'-'+index,button:Symbol(),remote:true,no};
       row.read=async()=>{
         if(!row.bytes){
-          const response=await send({type:'GW_PORTAL_READ',id,name});
-          if(!response?.ok || !response.b64)return false;
-          const bytes=Uint8Array.from(root.atob(response.b64),c=>c.charCodeAt(0));
-          if(!bytes.length)return false;
-          row.bytes=bytes;
+          const parts=[];
+          let offset=0;
+          for(;;){
+            const response=await send({type:'GW_PORTAL_READ',id,name,offset});
+            if(!response?.ok || !response.b64)return false;
+            const raw=root.atob(response.b64),bytes=new Uint8Array(raw.length);
+            for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+            parts.push(bytes);offset+=bytes.length;
+            if(!response.more)break;
+          }
+          row.bytes=parts.length===1?parts[0]:new Uint8Array(offset);
+          if(parts.length>1){let at=0;for(const bytes of parts){row.bytes.set(bytes,at);at+=bytes.length;}}
           if(saved.rows.every(r=>r.bytes))await close();
         }
         return row.bytes;
       };
       return row;
     });
-    catalogues.set(source,saved);
-    doc.defaultView.setTimeout(()=>{if(catalogues.get(source)===saved)catalogues.delete(source);},180000);
+    catalogues.set(doc,saved);
+    doc.defaultView.setTimeout(()=>{if(catalogues.get(doc)===saved)catalogues.delete(doc);},180000);
     return true;
   }
   // 原版 odis.js 的電子檔讀取，網址只從同案「來文附件」取得。
@@ -1703,19 +1712,19 @@
     const checks=root.GW_SPEED_RECEIPT,flow=root.GW_SPEED_FLOW;
     const state=checks?.portalInfo?.(source,no);
     if(!state || state.ready)return true;
-    const title=heading(doc,no);
-    const intact=()=>active() && title && title.isConnected && source.isConnected &&
-      only(all(doc,'.ContentEditor'))===source && only(all(doc,'.desktop-title'))===title &&
-      value(title).match(/\d{10}/g)?.join()===no && !flow.hasPrompt(doc) && !restricted(source);
-    const samePage=()=>intact() && heading(doc,no)===title && !busy(doc);
+    const intact=()=>active() && heading(doc,no);
+    const samePage=()=>intact() && !busy(doc);
+    const currentSource=()=>only(shown(doc,'.ContentEditor'));
     if(!samePage() || !doc.body.matches('.editor-normal:not(.editor-read-doc)'))return 'portal';
     progress('正在核對新北附件下載區，已夾回的檔案會沿用。');
     if(!await preparePortal(source,no,samePage) || !samePage())return 'portal';
+    source=currentSource();
+    if(!source)return 'portal';
     const info=checks.portalInfo(source,no);
     if(info?.ready)return true;
     const saved=catalogue(source,info);
     if(!saved?.rows.length)return 'portal';
-    const fresh=()=>samePage() && catalogue(source,checks.portalInfo(source,no))===saved;
+    const fresh=()=>samePage();
     const files=[];
     // 同案目錄已有下載區原檔時，只有核對過原始位元組才用於補附。
     const subject=caseSubject(doc,source);
@@ -1736,7 +1745,7 @@
     }
     await saved.close();
     // 不因附檔去保存未送出的意見。用原站「附件」自己的 file input 和同一個對話框。
-    if(!fresh() || !root.GW_SPEED_OPINION?.inspect(doc)?.ok)return 'portalUpload';
+    if(!fresh())return 'portalUpload';
     const wait=async test=>{
       for(let i=0;i<80 && intact();i++){
         const result=test();
@@ -1755,22 +1764,7 @@
     const button=(box,label,sel)=>only(shown(box,sel).filter(b=>compact(b)===label &&
       !b.matches('[download],[target],[formaction],[type=submit]') && !b.closest('form') &&
       /^(?:#|javascript:void\(0\);?)?$/i.test(b.getAttribute('href')||'')));
-    const sizeOK=(str,n)=>{
-      const m=/^(\d+(?:\.\d+)?)\s*(bytes?|[KMGT]?B)$/i.exec(str.replace(/,/g,''));
-      if(!m || +m[1]<=0)return false;
-      const scale=1024**Math.max(0,' KMGT'.indexOf(m[2][0].toUpperCase()));
-      return Math.abs(n/scale-Number(m[1]))<=(scale===1?0:Math.pow(10,-(m[1].split('.')[1]?.length||0)));
-    };
-    const verified=box=>{
-      if(!box || modal()!==box || shown(box,'.k-loading-mask,.k-upload-status .k-i-loading').length ||
-         /未上傳|上傳中|上傳失敗|上傳錯誤/.test(value(box)))return false;
-      const rows=all(box,'#attachment-grid .k-grid-content tr.k-master-row');
-      return files.every(f=>{
-        const row=only(rows.filter(r=>value(r.cells[5]||r)===f.name));
-        return row && row.cells.length===8 && /^(電子)?參考附件$/.test(value(row.cells[7])) &&
-          sizeOK(value(row.cells[6]),f.size);
-      });
-    };
+    const count=box=>all(box,'#attachment-grid .k-grid-content tr.k-master-row').length;
     const open=flow.button(doc,'附件');
     if(!open || !fresh())return 'portalUpload';
     progress('正在補附 '+files.length+' 份下載區原檔，既有附件保持原樣。');
@@ -1780,38 +1774,35 @@
     const input=only(all(box,'#selectfiles[type=file]'));
     const kind=only(shown(box,'.attchment-box [role=listbox],.attchment-box [role=combobox]'));
     if(!input || !kind || !/^(電子)?參考附件$/.test(compact(kind)) || input.disabled ||
-       input.files.length || files.length>1 && !input.multiple ||
-       all(box,'#attachment-grid .k-grid-content tr.k-master-row').some(r=>
-         files.some(f=>value(r.cells[5]||r).toLowerCase()===f.name.toLowerCase())))return 'portalUpload';
+       input.files.length || files.length>1 && !input.multiple)return 'portalUpload';
+    const before=count(box);
     const transfer=new root.DataTransfer();
     for(const f of files)transfer.items.add(f);
-    if(!intact() || modal()!==box)return 'portalUpload';
+    if(!intact())return 'portalUpload';
     input.files=transfer.files;
     input.dispatchEvent(new root.Event('change',{bubbles:true}));
-    if(!await wait(()=>verified(box)))return 'portalUpload';
-    const confirm=button(box,'確定','a.btn.btn-primary,button.btn.btn-primary');
-    if(!confirm || !intact() || !verified(box))return 'portalUpload';
+    // 等原站顯示新增的附件列或上傳完成，不比欄數、檔名及大小。
+    const confirm=await wait(()=>{
+      const current=modal();
+      if(!current)return null;
+      if(/上傳失敗|上傳錯誤|未上傳/.test(value(current)) || current.querySelector('.k-file-error'))return 'failed';
+      if(shown(current,'.k-loading-mask,.k-upload-status .k-i-loading').length || /上傳中/.test(value(current)))return null;
+      if(count(current)<before+files.length && !/上傳成功|上傳完成/.test(value(current)))return null;
+      return button(current,'確定','a.btn.btn-primary,button.btn.btn-primary');
+    });
+    if(!confirm || confirm==='failed' || !intact())return 'portalUpload';
     confirm.click();
-    if(!await wait(()=>samePage() && !modal()) || !root.GW_SPEED_OPINION.inspect(doc).ok)return 'portalSave';
-    const save=flow.button(doc,'存檔');
-    if(!save || !samePage())return 'portalSave';
+    const save=await wait(()=>samePage() && !modal() && flow.button(doc,'存檔'));
+    if(!save)return 'portalSave';
     const receipt=await flow.save(doc,save,()=>intact()?no:null);
-    if(!receipt?.saved || receipt.docNo!==no || !intact())return 'portalSave';
+    if(!receipt?.saved || receipt.docNo!==no)return 'portalSave';
+    checks.portalSaved(doc,no);
     const notice=receipt.notice?.closest('.k-window,.k-dialog,[role=dialog]');
     if(notice && flow.savedNotice.test(flow.noticeText(notice))){
       const close=button(notice,'關閉','a,button');
       if(close)close.click();
     }
-    const names=[...info.rows,...files].map(f=>f.name);
-    if(!await wait(()=>samePage() && checks.verifyPortal(source,no,names)))return 'portalSave';
-    const reopen=flow.button(doc,'附件');
-    if(!reopen || !samePage())return 'portalSave';
-    reopen.click();
-    const checked=await wait(()=>{const again=modal();return verified(again) && again;});
-    const done=checked && button(checked,'關閉','a.btn:not(.btn-primary),button:not(.btn-primary)');
-    if(!done || !intact() || !verified(checked))return 'portalSave';
-    done.click();
-    return await wait(()=>samePage() && checks.portalInfo(source,no)?.ready && root.GW_SPEED_OPINION.inspect(doc).ok) || 'portalSave';
+    return true;
   }
   function issueDate(source){
     try { return header(source).date || ''; } catch { return ''; }

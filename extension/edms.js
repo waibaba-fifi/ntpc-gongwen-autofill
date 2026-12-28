@@ -1091,7 +1091,7 @@
       return !letter.blocked && now.docNo===task.docNo;
     }
     function live(task) {
-      return !document.hidden && stillSame(task) && timely(task);
+      return (task?.portalJob || !document.hidden) && stillSame(task) && timely(task);
     }
     // 原生成功視窗會暫時把 SPEED 原頁標成 aria-hidden。這份快照只可用於
     // 已點擊後的回報，絕不取代存檔、開流程、選人或正式傳送前的 current()。
@@ -1291,7 +1291,7 @@
       find('.ntpc-email').hidden=filesOnly || !globalThis.GW_NTPC_NOTIFY;
       const snapshot = filesOnly ? null : opinion.inspect(document);
       const due = link?.due || '請核對承辦清單';
-      job = { ...now, editor: letter.editor, subject: letter.subject, body: letter.body,
+      job = { ...now, portalJob:!!link?.portalJob, editor: letter.editor, subject: letter.subject, body: letter.body,
         review:reviewCase?.docNo===now.docNo ? reviewCase.role : null,
         filesOnly, startedAt, lastCheck: startedAt, openedAt, dirty: keep === true, snapshot, reason: snapshot?.message,
         subjectOnly:!!letter.subjectOnly, drafts:new Map(), destinations:new Map(),
@@ -1311,7 +1311,7 @@
       if (globalThis.GW_NTPC_FILES) {
         removeFiles=globalThis.GW_NTPC_FILES.mount(document,find('.file-area'),{
           docNo:owner.docNo, source:owner.editor,
-          current:()=>!writing && !document.hidden && stillSame(owner) && timely(owner),
+          current:()=>!writing && (owner.portalJob || !document.hidden) && stillSame(owner) && timely(owner),
           currentReport:()=>!writing && !owner.spent && stillSame(owner) && timely(owner)
         });
       }
@@ -1534,7 +1534,7 @@
       const internal=fromList && transmit && withSave && task?.review && task.reviewAction===e.reviewAction &&
         !!flow.reviewPlan(e.reviewAction,task.review,e.override) && e.approved?.();
       const action = internal ? fill : transmit ? send : withSave ? save : fill;
-      if ((task?.review && (withSave || transmit) && !internal) || !(e.isTrusted || fromList) || !task || writing || task.spent || task.expired || action.disabled || document.hidden) return;
+      if ((task?.review && (withSave || transmit) && !internal) || !(e.isTrusted || fromList) || !task || writing || task.spent || task.expired || action.disabled || (document.hidden && !(fromList && task.portalJob))) return;
       updateDraft();
       if (action.disabled) return;
       if (isCtxInvalid(null)) { invalidate('擴充功能連線已失效。請保留原頁工作內容，再重新開啟公文。'); return; }
@@ -1945,14 +1945,14 @@
       // 同一份原函穩定後才能領取。檔案工作也適用沒有個人意見欄的唯讀頁。
       while (idle() && Date.now()-start>=0 && Date.now()-start<20000) {
         const now=identity();
-        const letter=now && !document.hidden && readSignLetter(true);
+        const letter=now && readSignLetter(true);
         if (letter?.ok) {
           if (previous && matches(previous,now)) {source=letter.editor;break;}
           previous=now;
         } else previous=null;
         await new Promise(r=>setTimeout(r,150));
       }
-      if (!idle() || !previous || !matches(previous,identity()) || Date.now()-start>=20000 || document.hidden) return;
+      if (!idle() || !previous || !matches(previous,identity()) || Date.now()-start>=20000 || (document.hidden && !globalThis.GW_SPEED_RECEIPT?.portalInfo?.(source,previous.docNo))) return;
       const wrapper=previous.heading.closest('div.wrapper.l-a4');
       const title=previous.heading.textContent;
       const data=await runtime.sendMessage({type:'GWL_CLAIM',docNo:previous.docNo,sameOpener:openerIsClerk(),supportsTrial:true,
@@ -2002,7 +2002,9 @@
       }
     }
     async function runClaim(data,previous,probeToken,idle,start,receipt){
-      const interrupted=()=>document.hidden?'hidden':!matches(previous,identity())?'changed':!idle()?'interrupted':'';
+      const portalJob=!!(data?.ok && !data.role && (data.filesOnly || data.autoSend && !data.trialOnly) &&
+        globalThis.GW_SPEED_RECEIPT?.portalInfo?.(document.querySelector('.ContentEditor'),previous.docNo));
+      const interrupted=()=>document.hidden && !portalJob?'hidden':!matches(previous,identity())?'changed':!idle()?'interrupted':'';
       let waitingStart=start;
       const within=()=>fresh(data.startedAt) && Date.now()-waitingStart>=0 && Date.now()-waitingStart<20000;
       let coverStart;
@@ -2030,7 +2032,7 @@
           return;
         }
         filesCase=data.docNo;
-        if (!readNow({...previous,startedAt:data.startedAt,due:data.due})) return;
+        if (!readNow({...previous,portalJob,startedAt:data.startedAt,due:data.due})) return;
         const task=job;
         if (task?.filesOnly && live(task)) {
           await removeFiles?.requestAll?.(()=>!touched && job===task && task.filesOnly);
@@ -2115,7 +2117,7 @@
          data.nonce===probeToken && data.docNo===previous.docNo && fresh(data.startedAt) &&
          (data.resumeOnly?approvedResume(data):approvedTemplate(data)) && editable() && !state() &&
          globalThis.GW_SPEED_RECEIPT?.portalInfo?.(incoming,data.docNo)){
-        const safe=()=>!document.hidden && idle() && !otherEdits && fresh(data.startedAt) && previous.page===document.body;
+        const safe=()=>idle() && !otherEdits && fresh(data.startedAt);
         const result=await globalThis.GW_NTPC_FILES?.attachPortal?.(document,data.docNo,incoming,safe,
           message=>{show(true);say(message);});
         if(result!==true){
@@ -2170,7 +2172,7 @@
       show(true);
       const fixedText=review || resumeOnly || !/[{}｛｝]/.test(data.template.text);
       receipt.stop='letter';
-      if (!readNow({...previous,startedAt:data.startedAt,due:data.due,fixedText,returned:resumeOnly && data.returned})) return;
+      if (!readNow({...previous,portalJob,startedAt:data.startedAt,due:data.due,fixedText,returned:resumeOnly && data.returned})) return;
       const task=job;
       if (!task || task.docNo!==data.docNo || !live(task)) return;
       receipt.task=task;
