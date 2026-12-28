@@ -419,7 +419,7 @@
       reading=n;
       n.paint(n.note,'讀取中…');
       try{
-        const r=await (n.request=adapter.preview(entry,valid));
+        const r=await (n.request=adapter.preview(entry,valid,{position:[...notes.values()].indexOf(n)+1,total:notes.size}));
         if(!valid())return;
         if(r?.retry && (n.retries=(n.retries||0)+1)<=4){n.paint(n.note,r.message||'等候讀取');return;}
         applyNote(n,r);

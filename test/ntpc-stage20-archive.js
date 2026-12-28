@@ -93,6 +93,16 @@ function fixture(t,mode){
         let result;
         try{result=await r.window.eval('('+func.toString()+')')(...structuredClone(args));}
         catch(e){errors.push(String(e));throw e;}
+        if(phase==='preview' && ['managerExisting','managerRedraw','managerCo','peekLive'].includes(mode)){
+          const banner=r.window.document.querySelector('#gw-reading-banner');
+          if(mode==='managerExisting')assert.equal(banner,null);
+          else{
+            assert.ok(banner);
+            assert.equal(banner.style.pointerEvents,'none');
+            assert.match(banner.textContent,mode==='peekLive'?/正在讀取主管批示/:/正在讀取承辦與會辦意見/);
+            assert.match(banner.textContent,/[123] \/ 3.*自動關閉.*不用操作/);
+          }
+        }
         if(mode==='emptyVerifyBatchAria' && phase==='result' && result?.afterConfirm){
           const old=r.window.document.querySelector('#close-kendo-modal'),fresh=old.cloneNode(true);
           fresh.onclick=old.onclick;
@@ -285,6 +295,7 @@ function fixture(t,mode){
       updates++;build();
     }
     w.close=()=>{
+      assert.equal(d.querySelector('#gw-reading-banner'),null);
       if(editorId===3 && ['peekIgnored','peekFailed','peekNoBody','peekLostReply','peekHang','peekRetry','peekEdit','peekSwap','peekPin','peekRedirect','peekDialog'].includes(mode)){
         actions.push('原頁未關'+no);
         if(mode==='peekEdit')d.body.insertAdjacentHTML('beforeend','<textarea id="flow-opinion-input">尚未儲存</textarea>');
@@ -360,11 +371,22 @@ function fixture(t,mode){
         d.querySelector('.comment-list-group').innerHTML=['已補正，准予存查','如擬，請轉知'].map(v=>
           '<li class="comment-list-item comment-type-4"><div class=commtent-list-item-body>'+v+'</div></li>').join('');
       }
-      if(mode==='leaders'){
+      if(mode==='leaders' || mode==='leadersDelay'){
         const list=d.querySelector('.comment-list-group');
         const row=(title,body)=>'<li class="comment-list-item comment-type-'+(i===0 && title.includes('主任')?3:[2,1,4][i])+'">'+
           '<div class=commtent-list-item-head><div class=comment-info><span class=dep>教務處</span>'+
           '<span class=author>'+title+'-虛構代號</span></div></div><div class=commtent-list-item-body>'+body+'</div></li>';
+        if(mode==='leadersDelay'){
+          if(i===2)list.innerHTML=row('校長','如擬');
+          if(i===0){
+            list.innerHTML=row('教學組長','承辦草稿');
+            const owner=list.firstElementChild;
+            w.setTimeout(()=>{
+              if(owner.isConnected)list.insertAdjacentHTML('beforeend',row('教務主任','如擬'));
+            },[0,300,3400,4700][Number(no.slice(-1))]);
+          }
+          return;
+        }
         if(i===2)list.innerHTML=no.endsWith('2')?row('主任','准予公假。'):row('校長','如擬');
         if(i===0){
           list.innerHTML=row('教學組長','承辦草稿')+(no.endsWith('3')?'':row('教務主任','請通知<a>...顯示全部</a>')+row('總務主任（代理）','請留意時限。'));
@@ -573,6 +595,17 @@ for(const mode of ['consultLive','peekLive'])test('同案補載說明及換頁�
   await f.until(ready,15000);
   assert.match(f.labels.get('1159900001').textContent,consult?/會辦意見.*請辦理測試/s:/主管批示　如擬/);
   assert.deepEqual(f.actions,(consult?[1]:[1,2,3]).flatMap(i=>['開115990000'+i,'讀畢關窗115990000'+i]));
+  assert.deepEqual(f.errors,[]);
+});
+for(const mode of ['managerExistingDraft','managerCoDraft'])test('主管抽回已有個人意見仍讀取兩組意見且不動草稿 · '+mode,async t=>{
+  const f=fixture(t,mode), no='1159900001';
+  f.open(no);
+  const d=[...f.tabs.values()].find(r=>r.tab.url===editor).window.document;
+  d.body.insertAdjacentHTML('beforeend','<div id="flow-opinion-input" contenteditable="true">先前意見。</div>');
+  await f.until(()=>f.labels.get(no)?.textContent.includes('會辦意見\n【甲處】'));
+  assert.match(f.labels.get(no).textContent,/承辦擬辦\n閱後存查。/);
+  assert.equal(d.querySelector('#flow-opinion-input').textContent,'先前意見。');
+  assert.deepEqual(f.actions,['開'+no]);
   assert.deepEqual(f.errors,[]);
 });
 test('主管待審核 · 開好的原函仍讀兩組意見、復原承辦標籤，不代關、不送件',async t=>{
@@ -1389,6 +1422,14 @@ test('預覽與正式原函的批示不同仍可直接判存，原函只開一�
   f.press(f.menu.querySelector('#gw-bm-go'));
   await f.until(()=>f.state?.status==='done');
   assert.deepEqual(f.actions.slice(6),['開1159900001','判1159900001','確定1159900001 0101','關1159900001']);
+  assert.deepEqual(f.errors,[]);
+});
+test('校長決行補讀主任意見四秒，快案提早結束，逾時仍列校長決行',async t=>{
+  const f=fixture(t,'leadersDelay');
+  await f.until(()=>f.actions.includes('讀畢關窗1159900001'),3500);
+  await f.until(()=>f.actions.length===6,15000);
+  assert.deepEqual([1,2,3].map(i=>f.labels.get('115990000'+i)?.textContent),
+    ['教務主任　如擬\n校長決行　如擬','教務主任　如擬\n校長決行　如擬','校長決行　如擬']);
   assert.deepEqual(f.errors,[]);
 });
 test('校長決行附多筆主任意見，主任決行只顯示決行，缺主任不擋批示，快選只看決行',async t=>{

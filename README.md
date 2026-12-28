@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.140　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.144　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -114,7 +114,7 @@
 
 ## 已決待歸清單
 
-先看主旨下方的主管批示。校長決行時，若讀到主任意見也會一起顯示。**歸檔前請先辦妥各關交辦事項**，建立 Gmail 草稿不代表已通知。
+小幫手會逐件開啟原函，上方顯示讀取進度，讀完自動關窗。主旨下方顯示主管批示。校長決行時，會再等最多 4 秒讀取主任意見，讀到就一起顯示。**歸檔前請先辦妥各關交辦事項**，建立 Gmail 草稿不代表已通知。
 
 - **單件**　按「判存」，核對文號、批示和分類號，按「確認判存」才會正式歸檔。
 - **批次**　按「批次判存」，核對本頁勾選與分類，再按「開始批次判存」。預勾及「只勾如擬」只看最終批示，前一關仍可能有其他指示。
@@ -127,7 +127,7 @@
 
 批示只有「如擬」的案件會先勾起。下圖第一、三件已勾選，第二件另有指示，先留白。可輸入文號、主旨或批示篩選，也可「全選」「取消全選」。**只勾「如擬」** 與預勾採相同規則，只選最終批示為「如擬」的案件。前一關若有交辦事項，請先確認已辦妥。
 
-逐件調整分類並核對左下角已選件數及文號。按 **開始批次判存** 後依序正式辦理。每件開始時各計三分鐘，換頁後需重新選取。
+逐件調整分類並核對左下角已選件數及文號。按 **開始批次判存** 後依序正式辦理。每件開始時各計三分鐘，換頁後需重新選取。判存成功後若抽回，回到待歸清單即可重新選取。
 
 [![批次判存核對窗，三件中預勾兩件，可為每件改選歸檔分類](docs/preview/archive-menu.png)](docs/preview/archive-menu.png)
 
@@ -137,7 +137,7 @@
 
 ## 主管清單
 
-主旨下方可查看承辦擬辦和多筆會辦意見。點文號可讀原函。
+即使已有個人意見，主旨下方仍可查看承辦擬辦和多筆會辦意見。自動讀取時，原函上方會顯示進度，讀取不會改寫草稿。點文號可讀原函。
 
 | 頁籤 | 陳核 | 決行後 |
 | --- | --- | --- |
@@ -236,7 +236,7 @@
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .139 升級至 1.9.63.140，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .143 升級至 1.9.63.144，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

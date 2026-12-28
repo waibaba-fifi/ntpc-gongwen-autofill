@@ -88,9 +88,14 @@ test('單案核對原清單、同案原函、註記、一次確定、一次存�
   assert.equal(credentialRead,false);
   assert.equal(f.guards.every(valid=>!valid()),true);
   assert.equal(f.timers.size,0);
-  assert.equal(f.api.create(f.io).check(row()).ok,false);
-  await f.run();
-  assert.equal(f.calls.length,sequence.length);
+  assert.equal(f.api.create(f.io).check(row()).ok,true);
+});
+test('成功後五件抽回再進待歸，新批次每案各送一次',async()=>{
+  const f=setup(), jobs=[...rows(),row('1159900004'),row('1159900005')];
+  await f.run(jobs);
+  const second=await f.api.create(f.io).start(jobs,click());
+  assert.deepEqual([...second.done],jobs.map(x=>x.docNo));
+  for(const item of jobs)assert.equal(f.calls.filter(x=>x.docNo===item.docNo && x.phase==='confirm').length,2);
 });
 test('清單來源、十碼文號與歸檔欄位不可缺，重號及非字串案次不會送入佇列',async()=>{
   const f=setup();
@@ -208,7 +213,7 @@ test('每件獨立時效，逐案串行，不重複啟動或覆寫顯示進度',
   assert.deepEqual(f.actions,[...acts,...acts,...acts]);
   assert.equal(f.timers.size,0);
 });
-test('異常或未回覆的動作絕不重按，跨執行個體也不重試已成功及結果待查案件',async()=>{
+test('異常或未回覆的動作絕不重按，跨執行個體也不重試結果待查案件',async()=>{
   for (const phase of acts) {
     for (const mode of ['fail','throw','hang']) {
       const f=setup();

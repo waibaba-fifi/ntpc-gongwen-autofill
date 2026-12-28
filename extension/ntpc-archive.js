@@ -126,7 +126,7 @@
     function candidate(item) {
       requireThat(available(),missing);
       const row = snapshot(item,native);
-      requireThat(!attempted.has(row.docNo),'這件已處理或結果待查，不能再次送出。');
+      requireThat(!attempted.has(row.docNo),'這件仍在處理或結果待查，不能再次送出。');
       requireThat(!reserved.has(row.docNo),'這件已在處理中。');
       return row;
     }
@@ -276,6 +276,8 @@
         try {
           const verifiedClass=await execute(job,active);
           done.push(current);
+          // 成功後可能抽回，同一文號可以重新出現在待歸清單。
+          attempted.delete(current);
           // 記憶失敗不會改變已完成的判存結果，也不能觸發重送。
           if(native && verifiedClass)try{await io.remember?.(job.item,verifiedClass);}catch{}
           if(native)root.GW_NTPC_STATS?.bump?.('archive');
@@ -418,7 +420,7 @@
         return result;
       }
     }
-    async function preview(entry,valid){
+    async function preview(entry,valid,progress){
       const reviewRole=supervisor?entry.role:undefined, consult=supervisor || entry.role==='HdlArea';
       if(dead || transition || busy() || probe || !active(consult,reviewRole) || !safe() || !inbox() || !valid())
         return {ok:false,retry:true,message:'等候清單就緒'};
@@ -429,7 +431,7 @@
         let r;
         const end=Date.now()+22000;
         do{
-          r=await api.sendMessage({type:'GWA_PEEK',version,key,docNo:entry.docNo,subject:entry.subject,consult,reviewRole});
+          r=await api.sendMessage({type:'GWA_PEEK',version,key,progress,docNo:entry.docNo,subject:entry.subject,consult,reviewRole});
           if(!r?.busy || dead || transition || busy() || !active(consult,reviewRole) || !safe() || !valid())break;
           await new Promise(resolve=>setTimeout(resolve,300));
         }while(Date.now()<end);

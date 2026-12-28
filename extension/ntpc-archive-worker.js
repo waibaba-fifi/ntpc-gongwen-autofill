@@ -23,9 +23,26 @@
     if(phase==='preview' && a.fresh && !win.GW_NTPC_PEEK){
       const guard=win.GW_NTPC_PEEK={key:a.key,changed:false};
       const events=['pointerdown','keydown','input','change'];
-      const touch=e=>{if(e.isTrusted)guard.changed=true;};
+      // 僅提示這次自動開啟的唯讀原函，無須點擊，不影響讀取與送件。
+      if(!a.consult || a.reviewRole){
+        const banner=doc.createElement('div');
+        banner.id='gw-reading-banner';
+        banner.setAttribute('role','status');
+        banner.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;box-sizing:border-box;width:max-content;max-width:94vw;border:1px solid #68d5bd;border-radius:14px;padding:12px 23px;background:#073f3b;color:white;box-shadow:0 5px 22px #001e2940;font:600 18px/1.5 "Microsoft JhengHei",sans-serif;text-align:center;';
+        const label=a.reviewRole?'正在讀取承辦與會辦意見':'正在讀取主管批示';
+        const count=a.progress?'　'+a.progress.position+' / '+a.progress.total:'';
+        banner.textContent='公文小幫手　'+label+count;
+        const hint=doc.createElement('div');
+        hint.style.cssText='color:#bcf5e4;font-size:15px;font-weight:500';
+        hint.textContent='讀完會自動關閉這個視窗，不用操作。';
+        banner.append(hint);
+        (doc.body || doc.documentElement).append(banner);
+        guard.removeBanner=()=>banner.remove();
+      }
+      const touch=e=>{if(e.isTrusted){guard.changed=true;guard.removeBanner?.();}};
       events.forEach(name=>doc.addEventListener(name,touch,true));
       guard.end=()=>{
+        guard.removeBanner?.();
         events.forEach(name=>doc.removeEventListener(name,touch,true));
         if(win.GW_NTPC_PEEK===guard)delete win.GW_NTPC_PEEK;
       };
@@ -66,6 +83,7 @@
     // 讀取與收尾分開。無批示、原函沒載完或同案重畫都可收尾，不要求原 DOM 節點仍存在。
     if(phase==='release' || phase==='releaseCheck'){
       const guard=win.GW_NTPC_PEEK;
+      if(guard?.key===a.key)guard.removeBanner?.();
       // 已由相同 opener 建立且綁定這次文件，但 SPEED 連抬頭與本文都沒載出。
       const blank=!doc.querySelector('div.noselect.desktop-title,.ContentEditor') && !guard?.identified;
       if(!a.fresh || !guard || guard.key!==a.key || guard.changed || win.GW_ARCHIVE_ACTIVE ||
@@ -170,7 +188,7 @@
     const preview=phase==='preview', consult=preview && a.consult===true, manager=consult && !!a.reviewRole;
     if(!cleanPage() || !show(heading) || !show(source))return waiting('請先查看 SPEED 是否仍在載入或有提示。');
     if(!preview && !a.resumeDoc && !action())return waiting('已開同案，未辨識到可用的「核判存查」按鈕。');
-    if(preview && !cleanFields())return stop('原頁有意見，請先核對。');
+    if(preview && !manager && !cleanFields())return stop('原頁有意見，請先核對。');
     if(phase==='prepare' || phase==='attach'){
       if(!!a.resumeDoc!==(phase==='attach'))return stop('歸檔註記接續方式已變更。');
       if(!linked() || prior.sent || notices().length)return stop('核判前原案已變動。');
@@ -349,8 +367,14 @@
     async function directors(){
       const expanded=new WeakSet();
       let last=[],streak=0,clicked=false;
-      for(let i=0;i<30 && sameNumber() && !read.changed;i++){
-        if(i)await wait(85);
+      // 只延長主任意見的補讀時間，已讀到時照常提早結束。
+      const until=Date.now()+4000;
+      for(let i=0;sameNumber() && !read.changed;i++){
+        if(i){
+          const remaining=until-Date.now();
+          if(remaining<=0)break;
+          await wait(Math.min(85,remaining));
+        }
         const p=findPanel();
         const tab=p && one(filterTags(p).filter(n=>safeTag(n) && clean(text(n))==='承辦'));
         if(!tab || !cleanPage())continue;
@@ -722,7 +746,7 @@
       if(old)return old;
       if(peeking)return {ok:false,busy:true};
       const consult=m.consult===true;
-      const a=peeking={no:m.docNo,subject:m.subject,start:Date.now(),key:m.key,consult,...scope(m)};
+      const a=peeking={no:m.docNo,subject:m.subject,start:Date.now(),key:m.key,progress:m.progress,consult,...scope(m)};
       const valid=()=>peeking===a && Date.now()>=a.start && Date.now()-a.start<20000;
       let check,target,record,reason='原函未開啟，請檢查彈出視窗';
       const failed=message=>{reason=message;return refused(message);};
