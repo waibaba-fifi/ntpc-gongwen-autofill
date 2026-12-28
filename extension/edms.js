@@ -1944,7 +1944,7 @@
       const start=Date.now();
       let previous, source;
       // 同一份原函穩定後才能領取。檔案工作也適用沒有個人意見欄的唯讀頁。
-      while (idle() && Date.now()-start>=0 && Date.now()-start<20000) {
+      while (idle() && fresh(start)) {
         const now=identity();
         const letter=now && readSignLetter(true);
         if (letter?.ok) {
@@ -1953,7 +1953,7 @@
         } else previous=null;
         await new Promise(r=>setTimeout(r,150));
       }
-      if (!idle() || !previous || !matches(previous,identity()) || Date.now()-start>=20000 || (document.hidden && !globalThis.GW_SPEED_RECEIPT?.portalInfo?.(source,previous.docNo))) return;
+      if (!idle() || !previous || !matches(previous,identity()) || !fresh(start) || (document.hidden && !globalThis.GW_SPEED_RECEIPT?.portalInfo?.(source,previous.docNo))) return;
       const wrapper=previous.heading.closest('div.wrapper.l-a4');
       const title=previous.heading.textContent;
       const data=await runtime.sendMessage({type:'GWL_CLAIM',docNo:previous.docNo,sameOpener:openerIsClerk(),supportsTrial:true,
@@ -2006,8 +2006,7 @@
       const portalJob=!!(data?.ok && !data.role && (data.filesOnly || data.autoSend && !data.trialOnly) &&
         globalThis.GW_SPEED_RECEIPT?.portalInfo?.(document.querySelector('.ContentEditor'),previous.docNo));
       const interrupted=()=>document.hidden && !portalJob?'hidden':!matches(previous,identity())?'changed':!idle()?'interrupted':'';
-      let waitingStart=start;
-      const within=()=>fresh(data.startedAt) && Date.now()-waitingStart>=0 && Date.now()-waitingStart<20000;
+      const within=()=>fresh(data.startedAt);
       let coverStart;
       const state=()=>{
         const reason=interrupted();
@@ -2126,17 +2125,15 @@
           show(true);say(globalThis.GW_EDITION.signStop(receipt.stop)+'。未送出。',true);
           return;
         }
-        waitingStart=Date.now();
       }
       while (data?.ok && within()) {
         const reason=state();
         if(reason){
           receipt.stop=reason;
-          if(reason!=='covered' || Date.now()-coverStart>=15000)return;
+          if(reason!=='covered')return;
           readyAfterCover=false;
           emptyAt=undefined;
         }else if(coverStart!==undefined && !readyAfterCover){
-          if(Date.now()-coverStart>=15000){receipt.stop='covered';return;}
           readyAfterCover=true;
         }else if(controlsReady()){ready=true;break;}
         else if(data.autoSend && !job && Date.now()-start>=650 && waitReason!==receipt.waiting){

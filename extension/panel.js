@@ -224,7 +224,7 @@
         }
         incoming.readWarning=shared.readWarnings[msg.warning]||'';
         incoming.issued=msg.issued||'';
-        const review = showNoticeReview(s, state, msg.startedAt, same, () => { dismiss = null; },setEnd,msg.notice,incoming);
+        const review = showNoticeReview(s, state, same, () => { dismiss = null; },setEnd,msg.notice,incoming);
         dismiss = review.dispose;
         return { ok: true, message: '「' + s.label + '」已試填並核對，預設「有效」。'+shortened+review.summary+'尚未儲存、上傳或發布，請切至校網檢查。' };
       } catch { return partial(); }
@@ -348,7 +348,7 @@
 
   // 選檔器在擴充功能的封閉 shadow root 中，且在校網 form 之外。
   // 試填預選有效，不提交。使用者可按校網新增或小幫手正式發布。
-  function showNoticeReview(s, state, startedAt, same, onClose, setEnd, notice, incoming) {
+  function showNoticeReview(s, state, same, onClose, setEnd, notice, incoming) {
     const shared = globalThis.GW_NOTICE;
     const files = globalThis.GW_NOTICE_FILES;
     const config = globalThis.GW_EDITION.announcement;
@@ -447,7 +447,7 @@
     publish.style.cssText='background:#9b361c;color:white;font-weight:bold;border-color:#76210b';
     let selected = [], originals = [], order;
     let spent = false;
-    const current = () => host.isConnected && shared.fresh(startedAt) && !!globalThis.chrome?.runtime?.id;
+    const current = () => host.isConnected && !!globalThis.chrome?.runtime?.id;
     // 網站原生欄與小幫手補選欄分開核對，網站手動換檔時絕不覆蓋。
     let staged=null, mismatch=false;
     const intact=()=>!mismatch && (!staged || staged.verify());
@@ -646,7 +646,6 @@
     });
     function dispose() {
       observer.disconnect();
-      clearTimeout(timer);
       s.form.removeEventListener('input', changed);
       s.form.removeEventListener('change', changed);
       order?.destroy();
@@ -672,7 +671,6 @@
       state[3]=s.rich.checked;
     }
     const observer = new MutationObserver(changed);
-    const timer = setTimeout(dispose, Math.max(0, 180000 - (Date.now() - startedAt)));
     close.addEventListener('click', dispose);
     document.body.append(host);
     s.form.addEventListener('input', changed);

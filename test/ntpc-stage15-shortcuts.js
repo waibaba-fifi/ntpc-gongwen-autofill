@@ -218,11 +218,11 @@ for (const [reason,waiting,opened,success] of [
   ['已開視窗載入中',[loading,loading],0,true],
   ['另一視窗先就緒再開本案',[loading,missing,missing,loading],1,true],
   ['新開視窗腳本稍後連上',[missing,noReceiver,noReceiver,loading],1,true],
-  ['舊視窗持續無接收器',[noReceiver,noReceiver,noReceiver],0,false],
+  ['舊視窗腳本延後連上',[noReceiver,noReceiver,noReceiver],0,true],
   ['明確禁止讀取',[missing,{ok:false,blocked:true}],1,false],
   ['文號重複',[missing,{ok:false,ambiguous:true}],1,false],
   ['原函不完整，無載入訊號',[missing,{ok:false}],1,false],
-  ['超過等候次數',Array(31).fill(loading),0,false],
+  ['原函慢載只開一次',[missing,...Array(65).fill(loading)],1,true],
 ]) {
   test('校網只等待載入中的原函 · '+reason,async t=>{
     const f=await fixture(t);

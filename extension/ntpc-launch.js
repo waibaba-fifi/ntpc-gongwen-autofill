@@ -249,7 +249,6 @@
     pending=null;
     if(j.batch && !j.delivered && j.batch.phase==='opening')finishBatch(j.batch,'notSent');
     clearTimeout(j.openTimer);
-    clearTimeout(j.claimTimer);
     j.temp?.end();
     // 原函核對失敗或遲遲沒有領案時，立刻解除原列的等待。禁止重點原函或改走其他路線。
     if(!j.filesJob && !j.delivered && (j.started || j.target!=null || j.noWindow)){
@@ -369,7 +368,7 @@
       }catch{}finally{clear(j);}
     };
     const run=async()=>{
-      for(let i=0;i<52 && live(j);i++){
+      while(live(j)){
         const candidate=await findEditor(j);
         if(!live(j))return;
         if(candidate?.multiple)return finish(false,'同文號開了多個視窗，請只保留一個。');
@@ -432,7 +431,6 @@
   }
   function offer(j){
     clearTimeout(j.openTimer);
-    j.claimTimer=setTimeout(()=>clear(j,j.probed?'claim':'loading'),60000);
     j.probe=probe(j).catch(()=>false);
     j.probe.then(ok=>{
       if(!ok)return clear(j,'probe');
@@ -507,7 +505,6 @@
       j.createdTabs.set(tab.id,tab.openerTabId===j.source);
       // 新視窗可能已載入而沒有後續 complete 事件。只補查本次建立的分頁。
       if(!j.discover && j.target==null){
-        let attempts=0;
         const discover=async()=>{
           if(!live(j) || j.target!=null)return;
           try{
@@ -519,7 +516,7 @@
             if(t?.status==='complete' && !t.pendingUrl && !t.discarded && !t.frozen)
               return j.updated(t.id,{status:'complete'},t);
           }catch{ /* 仍可由原生分頁事件接手。 */ }
-          if(live(j) && j.target==null && ++attempts<48)j.discover=setTimeout(discover,400);
+          if(live(j) && j.target==null)j.discover=setTimeout(discover,400);
         };
         j.discover=setTimeout(discover,350);
       }
@@ -568,9 +565,9 @@
       chrome.tabs.onUpdated.addListener(j.updated);
       // 原站有時只把舊視窗移到前景，或被快顯視窗設定擋下，沒有新的文件可領案。
       j.openTimer=setTimeout(()=>{
-        if(live(j) && !j.probe){j.noWindow=true;clear(j,'window');}
+        if(live(j) && !j.probe && !j.createdTabs.size){j.noWindow=true;clear(j,'window');}
       },60000);
-      j.timer=setTimeout(()=>clear(j),ttl);
+      j.timer=setTimeout(()=>clear(j,j.probed?'claim':'loading'),ttl);
       if(!review || manager(data.role) && data.reviewAction){
         const existing=await findEditor(j,true);
         if(!live(j))return deny();

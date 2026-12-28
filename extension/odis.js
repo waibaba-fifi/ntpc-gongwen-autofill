@@ -1892,7 +1892,7 @@
         if(!current())return;
         // 文號只按一次。僅在尚未找到編輯器或仍在載入時等待，已下達開稿要求後不重試。
         let opened=false;
-        for(let i=0;i<30 && (r?.needEditor===true || r?.loading===true);i++){
+        for(let i=0;(i<30 && r?.needEditor===true) || r?.loading===true;i++){
           if(existingOnly && r.needEditor===true)break;
           if(!opened && r.needEditor===true){
             status.textContent='正在開啟原函與轉寄草稿…';
@@ -2432,11 +2432,10 @@
         const request=()=>api.sendMessage({type:'NTPC_READ_NOTICE',nonce,docNo:item.docNo,due:item.date});
         let r=await request();
         // 已開的 SPEED 也可能還在載入。只重查原函，文號和校網試填各執行一次。
-        let openedHere=false, missingReceiver=0;
-        for(let i=0;i<30 && current() && r?.ok===false;i++) {
+        let openedHere=false;
+        for(let i=0;current() && r?.ok===false;i++) {
           if(r.ambiguous || r.blocked || item.filesAbort)break;
           if(r.loading===true) {
-            if(r.code==='noReceiver' && ++missingReceiver>2)break;
             progress.textContent='正在等候 SPEED 載入原函，核對後會自動試填校網。';
           } else if(r.needEditor===true) {
             if(!openedHere){

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.146　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.147　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -162,6 +162,8 @@
 
 **校網公告草稿會顯示在 SPEED 原函上。** 等進度列跑完，就能看到標題、內文與附件。已對應分類會自動切換到校網。想先修改，請在原函進度列按「編輯草稿」。若沒有自動分類，選好類別再按「試填公告」。
 
+試填完成後，校網側欄不再因經過三分鐘而關閉。附件名稱含「限閱」等字樣時只顯示提醒，請自行確認能否公開。
+
 **發布方式擇一即可。** 校網的「新增」或「新增並返回」使用表單上的附件與排程。小幫手的「正式發布」另套用側欄的下架時間。只想試填時，請勿按這三個按鈕。
 
 **寄信或校網都不必先按存檔。** [連結公文資料夾](#設定寄信和公文資料夾)後，優先沿用同案原函和附件，缺件才補，決行後更新歷程。校網只帶入來文附件，不附原函或內部簽辦歷程。
@@ -238,7 +240,7 @@
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .145 升級至 1.9.63.146，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .146 升級至 1.9.63.147，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

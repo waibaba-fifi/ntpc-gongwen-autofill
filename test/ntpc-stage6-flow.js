@@ -238,13 +238,9 @@ test('正式版按鈕與離線表單，不重複確認，僅於本人按發布�
   block.innerHTML=[0,1].map(i=>'<input type=file name=ptaFile_'+i+' id=C11_RightList_ptaFile_'+i+'>').join('');
   const pick=root.querySelector('input[type=file]');
   const publish=[...root.querySelectorAll('button')].find(b=>b.textContent==='正式發布');
-  pick.files=[new w.File(['示範'],'內部意見.pdf')];
+  pick.files=['內部意見.pdf','研習議程.pdf'].map(name=>new w.File(['示範'],name));
   f.run(pick,'change');
-  assert.equal(publish.disabled,true);
-  await f.run(publish,'click');
-  assert.equal(f.at('[name=ptaFile_0]').files.length,0);
-  pick.files=['活動簡章.pdf','研習議程.pdf'].map(name=>new w.File(['示範'],name));
-  f.run(pick,'change');
+  assert.match(root.textContent,/附件第 1 件/);
   assert.equal(root.querySelector('input[type=checkbox]'),null);
   assert.equal(root.querySelectorAll('ol li').length,2);
   assert.equal(publish.disabled,false);
@@ -253,7 +249,7 @@ test('正式版按鈕與離線表單，不重複確認，僅於本人按發布�
   assert.equal(f.at('[name=ptaFile_0]').files.length,0);
   await Promise.all([f.run(publish,'click'),f.run(publish,'click')]);
   assert.deepEqual(f.submissions,[true],root.querySelector('[role=status]').textContent);
-  assert.equal(f.at('[name=ptaFile_0]').files[0].name,'活動簡章.pdf');
+  assert.equal(f.at('[name=ptaFile_0]').files[0].name,'內部意見.pdf');
   assert.equal(f.at('[name=ptaFile_1]').files[0].name,'研習議程.pdf');
   assert.ok(publish.disabled);
 });
@@ -478,7 +474,7 @@ test('另按正式發布才套指定下架時間。保留發佈時間、不附�
   assert.deepEqual(f.submissions,[true]);
   assert.match(root.querySelector('[role=status]').textContent,/排程/);
 });
-test('下架早於發佈或試填超時都不提交',async t=>{
+test('下架早於發佈不提交，修正後面板超過三分鐘仍可手動發布',async t=>{
   const f=await fixture(t,true);
   f.edit();await f.submit();
   const root=f.shadow(), end=root.querySelector('[type=datetime-local]');
@@ -488,10 +484,10 @@ test('下架早於發佈或試填超時都不提交',async t=>{
   await f.run(publish,'click');
   assert.equal(f.at('#pt_acti1').checked,true);
   end.value='2035-06-01T18:40';f.run(end,'input');
-  f.target.Date.now=()=>Date.now()+180001;
-  await f.run(publish,'click');
   assert.deepEqual(f.submissions,[]);
-  assert.equal(f.at('#pt_acti1').checked,true);
+  f.target.Date.now=()=>Date.now()+600000;
+  await f.run(publish,'click');
+  assert.deepEqual(f.submissions,[true]);
 });
 
 test('試填多檔時第二欄按鈕延後出現，只加欄一次並回到基本資料',async t=>{

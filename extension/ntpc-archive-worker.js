@@ -186,6 +186,7 @@
       return true;
     }
     const preview=phase==='preview', consult=preview && a.consult===true, manager=consult && !!a.reviewRole;
+    if(preview && (doc.readyState==='loading' || all(doc,'.k-loading-mask,[aria-busy=true]').length))return {loading:true,waiting:'正在載入原函'};
     if(!cleanPage() || !show(heading) || !show(source))return waiting('請先查看 SPEED 是否仍在載入或有提示。');
     if(!preview && !a.resumeDoc && !action())return waiting('已開同案，未辨識到可用的「核判存查」按鈕。');
     if(preview && !manager && !cleanFields())return stop('原頁有意見，請先核對。');
@@ -757,7 +758,9 @@
       if(peeking)return {ok:false,busy:true};
       const consult=m.consult===true;
       const a=peeking={no:m.docNo,subject:m.subject,start:Date.now(),key:m.key,progress:m.progress,consult,...scope(m)};
-      const valid=()=>peeking===a && Date.now()>=a.start && Date.now()-a.start<20000;
+      // 遇到原站仍在載入，沿用本案的有效時間。沒有開窗或無回應時仍照常收尾。
+      let budget=20000;
+      const valid=()=>peeking===a && Date.now()>=a.start && Date.now()-a.start<budget;
       let check,target,record,reason='原函未開啟，請檢查彈出視窗';
       const failed=message=>{reason=message;return refused(message);};
       const confirm=async(type='GWA_PEEK_CHECK')=>{
@@ -803,9 +806,10 @@
               if(a.fresh && !target.doc)await previewCall(target,'preview',{...a,yieldToArchive:true},1200);
               return failed(current?.busy()?'已優先辦理判存':'清單已變更');
             }
-            const r=await previewCall(target,'preview',a,Math.max(1,Math.min(7500,20000-(Date.now()-a.start))));
+            const r=await previewCall(target,'preview',a,Math.max(1,Math.min(7500,budget-(Date.now()-a.start))));
             if(!r)return failed('原函讀取逾時或已換頁');
             const result=r.result;
+            if(result?.loading)budget=180000;
             if(result?.stop)return failed(result.stop);
             reason=result?.waiting || (m.reviewRole?'未讀到承辦或會辦意見':consult?'未讀到會辦意見':'未讀到核判意見');
             if(result?.subject===a.subject && typeof result.note==='string' && result.note.trim()){

@@ -7,7 +7,7 @@
   const markOf=r=>r.remote?r.href:r.anchor.getAttribute('href');
   const looseName=s=>s.normalize('NFKC').toLowerCase().replace(/[\s_－\-、，,（）()[\]]/g,'');
   function catalogue(source,info){
-    const saved=catalogues.get(source.ownerDocument);
+    const saved=catalogues.get(source?.ownerDocument);
     if(!saved || !info || info.ready || info.invalid || Date.now()<saved.start || Date.now()-saved.start>=180000 ||
        !heading(source.ownerDocument,saved.no))return null;
     return saved;
@@ -1675,13 +1675,14 @@
   // 清單交接前只讀頁面。等待正文、附件和意見區渲染完成，不觸發下載。
   async function readyForMail(doc,no,read,valid){
     let reason='letter',empty=0;
-    for(let i=0;i<50;i++){
+    for(let i=0;i<50 || reason==='loadingLetter';i++){
       if(!valid())return {ok:false,code:'changed'};
       const letter=read(doc);
       if(letter.ok && letter.editor && !busy(doc) && !await preparePortal(letter.editor,no,valid))
         return {ok:false,code:'attachments'};
-      const rows=readRows(doc);
-      if(busy(doc))reason='busy';
+      const rows=letter.editor ? readRows(doc) : null;
+      if(!letter.blocked && (!doc.querySelector('.ContentEditor')?.textContent.trim() || shown(doc,'.k-loading-mask,[aria-busy=true]').length))reason='loadingLetter';
+      else if(busy(doc))reason='busy';
       else if(!letter.ok || !letter.editor?.isConnected || !(letter.body?.trim() || letter.subject?.trim()))reason='letter';
       else if(!rows || rows.some(r=>!attachmentLink(r,no)))reason='attachments';
       else {

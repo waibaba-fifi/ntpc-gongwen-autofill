@@ -5,9 +5,13 @@
   const LIMIT = 50_000_000;
   const allowed = /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i;
   const disguised = /\.(?:di|exe|com|msi|bat|cmd|ps1|scr|js|vbs|hta|html?|svg|lnk|url|docm|xlsm|pptm)(?:\.|$)/i;
-  // 原函、簽核檔不作公告附件。一般檔名保留原樣，不從用字或數字推論檔案內容。
+  // 名稱只供提醒，是否公開由發布者決定。
   const internal = /(?:^|[_-])(?:原函|原文|來函|來文|擬辦|簽核|簽辦|機密|密件|限閱)(?:[.(_-]|$)|簽核歷程|簽辦歷程|個人意見|內部意見|內部簽辦|不公開/;
-  const needsReview = name => /名單|名冊|學號/.test(name.normalize('NFKC').replace(/[\s_()-]/g,''));
+  function needsReview(name) {
+    const compact=name.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+    return !!root.GongwenParser?.isMainDocName?.(compact) || internal.test(compact) ||
+      /名單|名冊|學號|不得公開|內部使用|限閱/.test(compact.replace(/[_()-]/g,''));
+  }
   // 核對提示跟著來源 File，公告副本改名或換序後仍用目前序號，不保留原函的附件說明。
   const flagged = new WeakSet();
   function reviewReminder(files,sources) {
@@ -17,7 +21,7 @@
       if(needsReview(file.name) || needsReview(source.name))flagged.add(source);
       if(flagged.has(source))positions.push(index+1);
     });
-    return positions.length?'附件第 '+positions.join('、')+' 件的名稱含「名單、名冊或學號」，發布前請核對內容能否公開。':'';
+    return positions.length?'附件第 '+positions.join('、')+' 件的檔名可能涉及非公開資料，發布前請核對內容能否公開。':'';
   }
 
   function review(files) {
@@ -25,7 +29,7 @@
     if (!Array.isArray(files)) return fail('請重新選擇可公開的附件。');
     if (!files.length) return { ok: true, message: '無附件。', warnings: [] };
     const parser = root.GongwenParser;
-    if (!root.File || !parser?.checkAttachmentA11y || !parser.isMainDocName) return fail('附件檢查未就緒，請先停止。');
+    if (!root.File || !parser?.checkAttachmentA11y) return fail('附件檢查未就緒，請先停止。');
     const seen = new Set();
     for (const file of files) {
       if (!(file instanceof root.File) || !Number.isSafeInteger(file.size) || file.size <= 0) {
@@ -36,9 +40,6 @@
       if (name !== name.trim() || name.startsWith('.') || /[\\/:*?"<>|\x00-\x1f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(name) ||
           !allowed.test(file.name) || disguised.test(compact) || /html|script|svg|executable|macroenabled|msdownload/i.test(file.type)) {
         return fail('檔名或格式不適合公告，請選擇文件、圖片或壓縮檔。');
-      }
-      if (parser.isMainDocName(compact) || internal.test(compact)) {
-        return fail('請移除原函、簽核或限閱附件後再試。');
       }
       if (seen.has(name)) return fail('附件檔名重複，請確認內容及檔名。');
       seen.add(name);

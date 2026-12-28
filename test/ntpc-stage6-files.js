@@ -75,10 +75,18 @@ test('依校網要求逐份配對六種 Office 副檔名與 ODF，PDF 不能抵�
   assert.equal(check('甲.xlsx','甲.odt').length,1);
 });
 
-test('擋下空檔、重名、危險格式、原函、簽核資料', (t) => {
+test('校網附件檔名只提醒，保留原檔供發布者決定',t=>{
+  const {review,file,reviewReminder}=fixture(t);
+  for(const name of ['示範_print.pdf','原函.pdf','簽核歷程.pdf','擬辦.docx','限閱.pdf','不公開.pdf','個人意見.pdf']){
+    const files=[file(name)];
+    assert.ok(review(files).ok,name);
+    assert.match(reviewReminder(files),/第 1 件/,name);
+  }
+});
+
+test('擋下空檔、重名、危險格式', (t) => {
   const { w, review, file } = fixture(t);
-  for (const name of ['示範_print.pdf', '原函.pdf', '簽核歷程.pdf', '擬辦.docx', '限閱.pdf',
-    '示範.di', '巨集.docm', '簡章.exe.pdf', '../說明.pdf', '圖示.svg']) {
+  for (const name of ['示範.di', '巨集.docm', '簡章.exe.pdf', '../說明.pdf', '圖示.svg']) {
     assert.equal(review([file(name)]).ok, false, name);
   }
   assert.ok(!review([file('海報.pdf'), file('海報.PDF')]).ok);
