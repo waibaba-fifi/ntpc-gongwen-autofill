@@ -20,8 +20,8 @@ function settings() {
 
 test('只允許 storage、downloads、alarms、scripting 、公文主機及按校申請的選用主機，送件腳本限指定流程頁及最上層視窗', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '1.9.63.131');
-  assert.equal(manifest.version_name, '1.9.63.131 新北版');
+  assert.equal(manifest.version, '1.9.63.133');
+  assert.equal(manifest.version_name, '1.9.63.133 新北版');
   assert.match(manifest.name, /新北版/);
   assert.deepEqual(manifest.permissions, ['storage','downloads','alarms','scripting']);
   assert.deepEqual(manifest.host_permissions.sort(), [docHost + '/*'].sort());

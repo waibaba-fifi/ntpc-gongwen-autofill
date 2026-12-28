@@ -777,16 +777,18 @@ test('送校網只讀同案原函並自動試填，保留既有擬辦草稿，�
   q('.gw-ntpc-close').click();
   assert.equal(q('#gw-ntpc-dialog'),null);
 });
-for(const mode of ['loading','heading','body'])test('校網等待同案原函，僅試填一次 '+mode,async t=>{
+for(const mode of ['loading','pending','loadingWithOld','heading','body'])test('校網等待同案原函，僅試填一次 '+mode,async t=>{
   const {q,at,press,tabs,route,messages}=await fixture(t,'post');
   let links=0;
   q('tbody a').onclick=e=>{e.preventDefault();links++;};
-  if(mode==='loading')tabs[2].status='loading';
+  if(mode.startsWith('loading'))tabs[2].status='loading';
+  if(mode==='pending')tabs[2].pendingUrl=tabs[2].url;
+  if(mode==='loadingWithOld')route.tabs.push({id:99,url:tabs[2].url});
   const title=at('.desktop-title'),editor=at('.ContentEditor'),text=title.textContent;
   if(mode==='heading')title.textContent='讀取中';
   if(mode==='body')editor.remove();
   setTimeout(()=>{
-    tabs[2].status='complete';title.textContent=text;
+    tabs[2].status='complete';delete tabs[2].pendingUrl;title.textContent=text;
     if(!editor.isConnected)at('body').append(editor);
   },260);
   await press(q('.gw-ntpc-post'));
@@ -1380,6 +1382,8 @@ async function noticeTransfer(t,mode='ok',sourceName,declaredName){
     const stale=[{id:99,url:editor},{id:98,url:editor,status:'loading'},{id:97,url:editor}];
     const original=route.tabs;
     route.tabs=stale;
+    // 這個舊頁載入後被 Chrome 捨棄，另外兩個舊頁仍然失聯。只在沒有原函後開一次。
+    setTimeout(()=>{stale[1].discarded=true;},260);
     q('tbody a').addEventListener('click',e=>{
       e.preventDefault();route.schoolSteps.push('原函');route.tabs=[...stale,...original];
     });

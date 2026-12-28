@@ -420,6 +420,16 @@ function fixture(t,mode){
           return;
         }
         d.body.insertAdjacentHTML('beforeend','<div class=k-window>確認訊息核判存查作業成功<button type=button>關閉</button></div>');
+        if(mode==='emptyVerifyBatchReload' && no.endsWith('1')){
+          tabs.get(editorId).key+='-after-pin';
+          delete w.GW_ARCHIVE_ACTIVE;
+          d.querySelector('.k-window').innerHTML='<div role="dialog" aria-label="確認訊息"><span>\uf071</span>核判存查作業成功<button type="button" id="close-kendo-modal">關閉</button></div>';
+        }
+        if(mode==='emptyVerifyBatchModal' && no.endsWith('1')){
+          d.querySelector('.desktop-title').remove();
+          d.querySelector('.ContentEditor').remove();
+          d.querySelector('.k-window').innerHTML='<div role="dialog" aria-label="確認訊息"><span>\uf071</span>核判存查作業成功<button type="button" id="close-kendo-modal">關閉</button></div>';
+        }
         if(mode==='emptyVerifyBatchFast' && no.endsWith('1')){
           queueMicrotask(()=>{
             tabs.delete(editorId);api.tabs.onRemoved.fire(editorId);
@@ -752,12 +762,12 @@ for(const mode of ['emptyVerify','emptyVerifyClosed'])test('加簽與憑證視�
   assert.equal(f.progress.filter(x=>x?.includes('親自完成憑證驗證')).length,1);
   assert.deepEqual(f.errors,[]);
 });
-for(const mode of ['emptyVerifyBatchFast','emptyVerifyBatchRefresh'])test(mode,async t=>{
+for(const mode of ['emptyVerifyBatchFast','emptyVerifyBatchRefresh','emptyVerifyBatchModal','emptyVerifyBatchReload'])test(mode,async t=>{
   const f=fixture(t,mode);
   await f.start(true);
   await f.until(()=>f.state?.message.includes('親自完成憑證驗證'));
   f.finishCheck();
-  if(mode==='emptyVerifyBatchFast'){
+  if(mode!=='emptyVerifyBatchRefresh'){
     f.finishCheck();
     await f.until(()=>f.state?.current==='1159900003' && f.state.message.includes('親自完成憑證驗證'),12000);
     f.finishCheck();f.finishCheck();

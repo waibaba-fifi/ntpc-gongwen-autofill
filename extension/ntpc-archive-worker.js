@@ -87,7 +87,22 @@
     }
     if(phase==='identify')return {same:!!same(),missing:!win.GongwenParser?.joinParagraphs ||
       !win.GW_SPEED_READER?.read};
-    if(!sameNumber())return heading && /\d{10}/.test(text(heading))?stop('原函文號不符。'):null;
+    // 加簽後 SPEED 可先清掉抬頭和本文，留下成功窗。只在已送出的同一份文件收尾。
+    let prior=win.GW_ARCHIVE_ACTIVE;
+    // 僅在歸檔註記已確定後讀取結果。若分頁重新載入，只接回相同文號的成功窗。
+    if(phase==='result' && !prior && sameNumber() && notices().length){
+      prior=win.GW_ARCHIVE_ACTIVE={key:a.key,sent:true};
+      prior.end=()=>{if(win.GW_ARCHIVE_ACTIVE===prior)delete win.GW_ARCHIVE_ACTIVE;};
+    }
+    const receiptPhase=['result','close','watchReceipt'].includes(phase);
+    const linked=()=>{
+      if(prior?.key!==a.key || !valid())return false;
+      if(!receiptPhase || !prior.sent)return sameNumber();
+      const titles=[...doc.querySelectorAll('div.noselect.desktop-title')];
+      return !titles.length || (titles.length===1 && (!/\d{10}/.test(clean(text(titles[0]))) ||
+        clean(text(titles[0])).match(/公文文號:?(\d{10})(?!\d)/)?.[1]===a.no));
+    };
+    if(!sameNumber() && !(receiptPhase && linked()))return heading && /\d{10}/.test(text(heading))?stop('原函文號不符。'):null;
     if(phase==='preview' && a.fresh && win.GW_NTPC_PEEK?.key===a.key)win.GW_NTPC_PEEK.identified=true;
     if(phase==='preview' && a.yieldToArchive)return null;
     if(!source && !['result','close','feedback'].includes(phase))return null;
@@ -116,14 +131,12 @@
       if(phase==='editor')hint(message);
       return {waiting:message};
     };
-    const prior=win.GW_ARCHIVE_ACTIVE;
-    // run 已限定這次的 Chrome documentId。核對同案和工作識別碼，不要求 SPEED 保留舊節點或全文。
-    const linked=()=>sameNumber() && prior?.key===a.key;
     if(phase==='watchReceipt'){
       if(!linked() || !prior.sent || prior.watcher || notices().length)return;
       // 原站或使用者可能在下一次輪詢前就關窗。只記錄成功，不操作憑證或按鍵。
       prior.watcher=new MutationObserver(()=>{
         if(!notices().length || !linked() || win.GW_ARCHIVE_ACTIVE!==prior)return;
+        prior.received=true;
         prior.watcher.disconnect();
         win.chrome.runtime.sendMessage({type:'GWA_RECEIPT',key:a.key}).catch(()=>{});
       });
@@ -142,6 +155,7 @@
       if(visible.some(promptBox) || all(doc,'input[type=password]').length)return {pending:'credential'};
       if(visible.some(n=>/加簽處理中/.test(clean(text(n)))))return {pending:'signing'};
       const close=receiptClose();
+      if(!visible.length && prior.received)return {message:'核判存查作業成功',afterConfirm:true};
       if(!close || prior.closed)return visible.length?{pending:'dialog'}:null;
       prior.closed=true;prior.close=close;
       return {message:'核判存查作業成功',afterConfirm:true};
@@ -897,12 +911,15 @@
       }
       async function run(target,func,phase,ctx){
         if(!target || !ctx.valid())return;
-        const t={tabId:target.tabId,...(target.doc?{documentIds:[target.doc]}:{frameIds:[0]})};
+        // 成功訊息可能在同一分頁的新文件。只有讀結果跟著分頁，送件仍綁原文件。
+        const readResult=func===speed && phase==='result' && caseData.confirmed;
+        const t={tabId:target.tabId,...(target.doc&&!readResult?{documentIds:[target.doc]}:{frameIds:[0]})};
         try{
           const result=await scripting.executeScript({target:t,func,
             world:phase==='confirm'?'MAIN':'ISOLATED',args:[phase,caseData.a,caseData.values||null]});
           const r=result?.[0];
-          if(result?.length!==1 || r.frameId!==0 || !r.documentId || (target.doc && r.documentId!==target.doc))return;
+          if(result?.length!==1 || r.frameId!==0 || !r.documentId ||
+             (target.doc && r.documentId!==target.doc && !(readResult && r.result?.afterConfirm)))return;
           if(func===form && phase==='choose')await cacheCatalog(r.result);
           if(r.result && !r.result.changed)target.doc=r.documentId;
           return r.result;

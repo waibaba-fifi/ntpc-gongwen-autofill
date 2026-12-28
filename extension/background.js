@@ -629,7 +629,12 @@ async function editorTabs(source,progress,notice=false) {
   const ids = new Set();
   for (const tab of tabs) {
     if (!atPage(tab.url, EDITOR_PAGE) || !!tab.incognito !== !!source.incognito) continue;
-    if(notice && (tab.discarded || tab.frozen || tab.pendingUrl || tab.status==='loading'))continue;
+    if(notice && (tab.discarded || tab.frozen))continue;
+    // 記下仍在載入的原函，先比對已就緒的分頁。沒有匹配時再等候，避免重開。
+    if(notice && (tab.pendingUrl || tab.status==='loading')){
+      if(progress)progress.loading=true;
+      continue;
+    }
     if(progress && (tab.pendingUrl || tab.status==='loading'))progress.loading=true;
     if (!Number.isSafeInteger(tab.id) || tab.id < 0 || tab.id === source.id || ids.has(tab.id) ||
         tab.discarded || tab.frozen || tab.pendingUrl || tab.status === 'loading') return null;
@@ -656,6 +661,7 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
   const noticeLoading=r=>notice && onlyFields(r,['ok','loading']) && r.ok===false && r.loading===true;
   if (!editorLive(job))return editorStopped();
   if (!candidates)return (mail || decision || notice) && progress.loading?{ok:false,loading:true}:editorStopped();
+  if (notice && !candidates.size && progress.loading)return {ok:false,loading:true};
   if (!candidates.size && (mail || decision || notice)) return {ok:false,needEditor:true};
   if (!candidates.size) return refused('請先開啟這份公文的 SPEED 編輯器，再從承辦清單預覽。');
   // 一律先向各視窗取得自己的識別結果，不把選案文號廣播給其他案件。

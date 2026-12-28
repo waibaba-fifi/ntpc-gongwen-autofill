@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.131　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.133　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 安裝與設定
@@ -147,6 +147,8 @@
 | **寄信** | 自動整理檔案、補缺件，將信件與附件上傳到指定 Gmail 的草稿。 | 確認收件人、內文與附件適合轉寄，最後在 Gmail 自行按「傳送」。 |
 | **校網** | 切到本校 RPage 後台，依原函主旨選分類、試填標題及說明，帶入可取得的來文附件。 | 核對分類、發布身分、內文、下架時間與可公開的附件。試填保持「無效」，按「正式發布」才會附檔並提交，可能立即公開。 |
 
+**按「校網」時，已開啟的原函如果還在載入，小幫手會先等待。** 同案原函就緒後會接續試填，無須再按一次。
+
 **寄信或校網都不必先按存檔。** [連結公文資料夾](#設定寄信和公文資料夾)後，優先沿用同案原函和附件，缺件才補，決行後更新歷程。校網只帶入來文附件，不附原函或內部簽辦歷程。
 
 <details>
@@ -220,7 +222,7 @@
 
 程式放在 `extension/`。使用 Node.js 24，在儲存庫根目錄依序執行 `npm ci`、`npm test`，以虛構資料測試。選用的瀏覽器介面測試需另備 Playwright 和 Chrome。
 
-從 1.9.63.130 升級至 1.9.63.131，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 或 1.9.63.132 升級至 1.9.63.133，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 
