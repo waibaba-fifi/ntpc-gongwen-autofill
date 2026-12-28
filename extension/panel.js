@@ -90,28 +90,24 @@
       const owner = ['TB_pt_userid','TB_pt_added','TB_pt_mod_group','TB_pt_mod_user'].map(byName);
       const part = q('#TB_pt_part'), url = q('#TB_pt_url');
       const desc = q('textarea[name=TB_pt_desc]');
-      if (owner.some(el => !el?.readOnly || el.type !== 'text') || !part || !url || !desc ||
-          part.value || url.value || byName('TB_pt_mod_date')?.value ||
+      if (
+          part?.value || url?.value ||
           all(form,'textarea').some(el => el !== body && el.value) ||
           (!allowFiles && all(form,'input[type=file]').some(el => el.files?.length || el.value)) ||
           form.querySelector(`#C${moduleNo()}_RightList_sm_div_ptattach a[download]`))
-        stop('新稿已有資訊、網址、摘要或附件，或無法核對建立者。請保留原稿，另開空白新稿。');
+        stop('新稿已有資訊、網址、摘要或附件。請保留原稿，另開空白新稿。');
       const dates = ['TB_pt_rel_date','RelDateHour','RelDateMin','TB_pt_expire','ExpireHour','ExpireMin'].map(byName);
       const start = stamp(...dates), end = stamp(...dates.slice(3));
       if (!start || !end || end <= start) stop('請在校網檢查發佈及下架日期、時分和先後順序。');
-      const refs = [form, headings[0], basic, detail, submit, another, cancel, title, body, active, inactive,
-        plain, rich, selected, list, desc, url, part, ...owner, ...dates, q('#TB_pt_newwin_yn_0'), q('#TB_pt_newwin_yn_1')];
-      const fixed = JSON.stringify([start, end, ...owner.map(el => el.value), ...dates.map(el => el.value),
-        ...refs.slice(-2).map(el => el?.checked),location.href,form.action,form.method,form.target,
-        ...radios.map(el=>el.value)]);
-      return { form, code, label:labels[code], refs, fixed, title, body, active, inactive, plain, rich, submit, owner, dates, start, end,
+      return { form, code, label:labels[code], title, body, active, inactive, plain, rich, submit, owner, dates, start, end,
         state: [title.value, body.value, active.checked, rich.checked] };
     }
     function same(initial, state, allowFiles = false) {
       try {
         const next = inspect(initial.code, allowFiles);
-        return next.fixed === initial.fixed && initial.refs.every((el, i) => next.refs[i] === el) &&
-          next.state.every((value, i) => value === state[i]);
+        if(!next.state.every((value,i)=>value===state[i]))return false;
+        Object.assign(initial,next);
+        return true;
       } catch { return false; }
     }
     // 只在正式發布按鈕的單次操作中調整下架日期。排程、身分或原稿異動即停止。
@@ -123,23 +119,17 @@
       const h=option(hour,value.slice(11,13)), m=option(minute,value.slice(14,16));
       if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value) || h.length!==1 || m.length!==1 ||
           [day,hour,minute].some(n=>n.disabled || !visible(n)) || day.readOnly) return false;
-      const original=JSON.parse(s.fixed);
+
       day.value=value.slice(0,10);
       hour.selectedIndex=h[0].index;
       minute.selectedIndex=m[0].index;
       for (const el of [day,hour,minute]) {
-        if (!el.isConnected || s.active.checked || !s.inactive.checked) return false;
+        if (!el.isConnected || !s.active.checked || s.inactive.checked) return false;
         for (const kind of ['input','change']) el.dispatchEvent(new Event(kind,{bubbles:true}));
       }
       const after=inspect(s.code,!!staged);
-      const expected=original.slice();
-      expected[1]=value;
-      // fixed 順序依序是起迄、4 個建立資訊、6 個排程欄位、2 個新視窗選項。
-      expected.splice(9,3,day.value,hour.value,minute.value);
-      if (after.end!==value || after.fixed!==JSON.stringify(expected) ||
-          !s.refs.every((el,i)=>el===after.refs[i]) || !after.state.every((v,i)=>v===state[i])) return false;
-      s.fixed=after.fixed;
-      s.end=after.end;
+      if(after.end!==value)return false;
+      Object.assign(s,after);
       return (!staged || staged.verify()) && same(s,state,!!staged);
     }
     let pending, opening=false;
@@ -198,20 +188,22 @@
         const writes = [[s.title, heading, '標題'], [s.body, prepared.value, '詳細說明']];
         if (writes.some(([el, v]) => el.maxLength >= 0 && v.length > el.maxLength)) return fail('超過後台欄位長度，請縮短公告後再試。');
         if (!await verify(false)) return fail(outdated);
-        if (s.active.checked) s.inactive.click();
-        state[2] = false;
+        if (!s.active.checked) s.active.click();
+        state[2] = true;
         if (!valid()) return partial();
-        progress.push('無效狀態');
+        progress.push('有效狀態');
         if (s.rich.checked !== html) (html ? s.rich : s.plain).click();
         state[3] = html;
         if (!valid()) return partial();
-        for (const [i, [el, value, label]] of writes.entries()) {
-          if (!valid() || el.value) return partial();
+        for (const [i, [, value, label]] of writes.entries()) {
+          if (!valid()) return partial();
+          const el=i?s.body:s.title;
+          if(el.value)return partial();
           el.value = value;
           state[i] = value;
           progress.push(label);
           for (const name of ['input', 'change']) {
-            el.dispatchEvent(new Event(name, { bubbles: true }));
+            (i?s.body:s.title).dispatchEvent(new Event(name, { bubbles: true }));
             if (!valid()) return partial();
           }
         }
@@ -225,8 +217,8 @@
         if(incoming.files.length && files.review(incoming.files).ok){
           // 切換附件頁籤時基本資料會隱藏，回到原頁後再做完整比對。
           const draft=()=>pageActive && here() && shared.fresh(msg.startedAt) && shared.fresh(job.opened) &&
-            s.refs.every(el=>!el || el.isConnected) && s.title.value===state[0] && s.body.value===state[1] &&
-            !s.active.checked && s.inactive.checked && s.rich.checked===state[3];
+            s.title.value===state[0] && s.body.value===state[1] &&
+            s.active.checked && !s.inactive.checked && s.rich.checked===state[3];
           const result=await files.prepareSlots(s.form,incoming.files.length,draft,true);
           if(!valid())return partial();
           incoming.prepared=result.ok;
@@ -236,7 +228,7 @@
         incoming.issued=msg.issued||'';
         const review = showNoticeReview(s, state, msg.startedAt, same, () => { dismiss = null; },setEnd,msg.notice,incoming);
         dismiss = review.dispose;
-        return { ok: true, message: '「' + s.label + '」已試填並核對，狀態無效。'+shortened+review.summary+'尚未儲存、上傳或發布，請切至校網檢查。' };
+        return { ok: true, message: '「' + s.label + '」已試填並核對，預設「有效」。'+shortened+review.summary+'尚未儲存、上傳或發布，請切至校網檢查。' };
       } catch { return partial(); }
       finally { filling = false; }
     }
@@ -357,7 +349,7 @@
   }
 
   // 選檔器在擴充功能的封閉 shadow root 中，且在校網 form 之外。
-  // 試填把同案檔案放入無效稿。只有正式發布可切換成有效、提交。
+  // 試填預選有效，不提交。使用者可按校網新增或小幫手正式發布。
   function showNoticeReview(s, state, startedAt, same, onClose, setEnd, notice, incoming) {
     const shared = globalThis.GW_NOTICE;
     const files = globalThis.GW_NOTICE_FILES;
@@ -393,13 +385,14 @@
     const panel = add(root, 'aside');
     panel.setAttribute('aria-label', '公告試填核對');
     const header = add(panel, 'header');
-    add(header, 'strong', '已試填 · 尚未發布');
+    add(header, 'strong', '已試填 · 有效，尚未發布');
     const hide = add(header, 'button', '收合');
     const close = add(header, 'button', '關閉');
     const detail = add(panel, 'section');
+    add(detail,'p','可直接按校網「新增」或「新增並返回」，依校網欄位與排程發布。使用下方建議時間請按「正式發布」。');
     add(detail, 'strong', s.label + '　' + state[0]);
     if(incoming.readWarning)add(detail,'p',incoming.readWarning).style.color='#92400e';
-    const owner = [s.owner[2].value, s.owner[0].value].filter(Boolean).join('／');
+    const owner = [s.owner[2]?.value, s.owner[0]?.value].filter(Boolean).join('／');
     add(detail, 'p', '發布身分　' + (owner || '校網尚未顯示發布者'));
     add(detail, 'p', '發佈　' + s.start.replace('T',' '));
     add(detail, 'p', '原訂下架　' + s.end.replace('T',' '));
@@ -471,7 +464,7 @@
       if(spent || !current())return;
       linksOk=false;
       publish.disabled=true;
-      if(s.active.checked || !sameDraft())return dispose();
+      if(!sameDraft())return dispose();
       const chosen=linkRows.filter(r=>r.pref.use).map(({link,pref})=>({...link,label:pref.label}));
       const next=shared.includeLinks(notice,chosen,{[s.code]:s.label});
       if(!next.ok || (s.body.maxLength>=0 && next.value.length>s.body.maxLength)){
@@ -491,6 +484,11 @@
       update();
     }
     function showLinks(){
+      if(linkBox.disabled){
+        linkRows=[];linkBox.replaceChildren();linkBox.hidden=true;
+        linkStatus.textContent='已保留你編輯的內文。';
+        linksOk=true;update();return;
+      }
       const hadLinks=linkRows.length;
       linkRows=[];
       linkBox.replaceChildren();
@@ -537,7 +535,7 @@
       reminder.textContent=files.reviewReminder(selected,sources);
       reminder.hidden=!reminder.textContent;
       if(incoming.prepared && !mismatch){
-        if(!current() || s.active.checked || !sameDraft())mismatch=true;
+        if(!current() || !sameDraft())mismatch=true;
         else {
           // 改名、重排與移除只同步小幫手原先寫入的欄。補選超過空欄時由正式發布準備新欄。
           const enough=s.form.querySelectorAll('input[type=file][name^="ptaFile_"]').length>=selected.length;
@@ -610,7 +608,7 @@
       linkBox.disabled=true;
       for (const control of [publish, input, clear, expires, restore]) control.disabled = true;
       const valid=()=>current() && !document.hidden && samePick() && expires.value===requestedEnd &&
-        scheduleOK() && s.refs.every(el=>!el || el.isConnected) &&
+        scheduleOK() &&
         s.title.value===state[0] && s.body.value===state[1] && s.active.checked===state[2] &&
         s.inactive.checked!==state[2] && s.rich.checked===state[3];
       const ok = () => valid() && same(s, state, true);
@@ -620,8 +618,8 @@
         if(selected.length && !staged) {
           const prepared=await files.prepareSlots(s.form,selected.length,valid);
           if (!prepared.ok) {
-            // 準備空欄未碰到任何檔案或排程。只在仍為同一份無效稿時允許本人再按。
-            if (valid() && same(s,state) && canSubmit() && !s.active.checked) {
+            // 準備空欄未碰到任何檔案或排程。只在仍為同一份新稿時允許本人再按。
+            if (valid() && same(s,state) && canSubmit() && s.active.checked) {
               spent=false;
               fileList.inert=false;
               linkBox.disabled=false;
@@ -637,9 +635,6 @@
         const attached = staged || await files.attach(s.form, selected, ok);
         if (!attached.ok) { note.textContent = attached.message + '　已停止，請人工核對。'; return; }
         if (!ok() || !attached.verify() || !canSubmit()) throw new Error();
-        s.active.click();
-        state[2] = true;
-        if (!ok() || !attached.verify() || !canSubmit() || !s.active.checked || s.inactive.checked) throw new Error();
         attempted = true;
         s.submit.click();
         note.textContent = '已按一次「新增並返回」。'+
@@ -647,7 +642,7 @@
           '提交結果待查，勿重送。';
       } catch {
         note.textContent = attempted ? '提交結果待確認，請查校網清單，不要重送。' :
-          s.active.checked ? '已切到有效但沒有提交，請先檢查校網狀態與附件。' : '已停止，請核對狀態與附件，未按提交。';
+          s.active.checked ? '狀態有效，尚未提交，請先檢查校網狀態與附件。' : '已停止，請核對狀態與附件，未按提交。';
       }
     });
     function dispose() {
@@ -661,12 +656,20 @@
       host.remove();
       onClose();
     }
-    // 使用者可直接編輯新稿。內容一有異動就清空本機附件核對區，不把舊核對套在新內容上。
+    // RPage 重繪欄位或使用者編輯標題及內文時，沿用目前新稿。
     function changed() {
-      if (!current() || !s.form.isConnected || !s.title.isConnected || !s.body.isConnected ||
-          s.title.value !== state[0] || s.body.value !== state[1] ||
-          !s.refs.every(el => !el || el.isConnected) ||
-          (!spent && (s.active.checked !== state[2] || s.rich.checked !== state[3]))) dispose();
+      if(!current() || !s.form.isConnected)return dispose();
+      if(spent)return;
+      if(!s.title.isConnected || !s.body.isConnected || !s.active.isConnected){
+        try{Object.assign(s,inspect(s.code,true));}catch{return;}
+      }
+      if(s.active.checked!==state[2])return dispose();
+      if(s.title.value!==state[0] || s.body.value!==state[1]){
+        if(s.body.value!==state[1]){linkBox.disabled=true;showLinks();}
+        state[0]=s.title.value;
+        state[1]=s.body.value;
+      }
+      state[3]=s.rich.checked;
     }
     const observer = new MutationObserver(changed);
     const timer = setTimeout(dispose, Math.max(0, 180000 - (Date.now() - startedAt)));

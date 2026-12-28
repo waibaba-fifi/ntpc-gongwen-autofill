@@ -177,7 +177,7 @@ test('切頁後工作失效、手動改稿、登入失效、換頁或換稿立�
     f=>{ f.w.history.replaceState({},'','/platform/'); },
     f=>{ f.doc.body.insertAdjacentHTML('beforeend','<div id="ckCode"></div>'); },
     f=>{ f.form.replaceWith(f.form.cloneNode(true)); },
-    f=>{ f.files.replaceWith(f.files.cloneNode(true)); },
+
     f=>{ f.supply(f.q('[name=ptazip]')); }
   ]) {
     const f=fixture(t),open=f.open;
@@ -187,13 +187,25 @@ test('切頁後工作失效、手動改稿、登入失效、換頁或換稿立�
   }
 });
 
-test('一次加欄必須恰好增加一個，不能替換原欄、已有選檔或繼續處理逾期工作',async t=>{
+test('RPage 切頁重繪、替換原欄、移除 ZIP 或一次增加多欄都能接續',async t=>{
   for(const mutate of [
-    f=>{ f.block.insertAdjacentHTML('beforeend',slot(2)); },
-    f=>{ f.fields()[0].replaceWith(f.fields()[0].cloneNode(true)); },
+    f=>f.block.insertAdjacentHTML('beforeend',slot(2)),
+    f=>f.fields()[0].replaceWith(f.fields()[0].cloneNode(true)),
+    f=>f.q('[name=ptazip]')?.remove(),
+    f=>f.basic.replaceChildren('基本資料')
+  ]){
+    const f=fixture(t),add=f.add;
+    f.add=()=>{add();mutate(f);};
+    assert.ok((await f.run(3)).ok);
+    assert.equal(f.clicks.at(-1),'基本資料');
+  }
+});
+
+test('已有選檔或工作失效不繼續加欄',async t=>{
+  for(const mutate of [
     f=>{ f.supply(f.fields()[1]); },
     f=>{ f.allowed=false; },
-    f=>{ f.q('[name=ptazip]').remove(); }
+
   ]) {
     const f=fixture(t),add=f.add;
     f.add=()=>{ add(); mutate(f); };

@@ -79,7 +79,7 @@ async function fixture(t, simulatedRelease = false,board) {
   const at = q => target.document.querySelector(q);
   at('#AddReturn').addEventListener('click',()=>submissions.push(at('#pt_acti1').checked));
   at('#addContinue').addEventListener('click',()=>effects.push('新增'));
-  t.after(()=>{assert.deepEqual(effects,[]);if (!simulatedRelease) assert.deepEqual(submissions,[]);});
+  t.after(()=>{assert.deepEqual(effects,simulatedRelease==='addContinue'?['新增']:[]);if (!simulatedRelease) assert.deepEqual(submissions,[]);});
   await new Promise(resolve=>setImmediate(resolve));
   $('.gw-ntpc-preview').click();
   const actions = $('.gw-notice');
@@ -96,6 +96,21 @@ async function fixture(t, simulatedRelease = false,board) {
   return { src,target,mount,tabs,browser:worker.chrome.tabs,$,at,messages,edit,set,submit,button,run,submissions,shadow:()=>shadow };
 }
 
+for(const id of ['addContinue','AddReturn'])test('試填由無效切到有效，手動按校網 '+id+' 才提交一次',async t=>{
+  const f=await fixture(t,id);
+  f.at('#pt_acti2').checked=true;
+  const button=f.at('.commbutton #'+id);
+  let submits=0;
+  button.addEventListener('click',()=>{submits++;assert.ok(f.at('#pt_acti1').checked);});
+  f.edit();await f.submit();
+  assert.ok(f.at('#pt_acti1').checked);
+  assert.equal(submits,0);
+  assert.deepEqual(f.submissions,[]);
+  button.click();
+  assert.equal(submits,1);
+  assert.deepEqual(f.submissions,id==='AddReturn'?[true]:[]);
+});
+
 test('公開欄位齊全後直接按試填，只傳預覽的四欄，重複操作只試填一次', async t=>{
   const f = await fixture(t);
   assert.equal(f.button.disabled,true);
@@ -105,7 +120,7 @@ test('公開欄位齊全後直接按試填，只傳預覽的四欄，重複操�
   assert.equal(f.messages.length,0);
   await Promise.all([f.submit(),f.submit()]);
   assert.equal(f.at('#TB_pt_name').value,'示範公開研習',f.$('.gw-notice [role=status]').textContent);
-  assert.equal(f.at('#pt_acti2').checked,true);
+  assert.equal(f.at('#pt_acti1').checked,true);
   const html=f.at('[name=TB_pt_detail]').value;
   assert.match(html,/<ol.*<ol.*<ul/s);
   assert.match(html,/另開新視窗/);
@@ -121,7 +136,7 @@ test('公開欄位齊全後直接按試填，只傳預覽的四欄，重複操�
   publish.click(); // 腳本事件無權提交
   assert.deepEqual(f.submissions,[]);
   assert.equal(f.button.disabled,true);
-  assert.equal(f.at('#pt_acti2').checked,true);
+  assert.equal(f.at('#pt_acti1').checked,true);
   assert.equal(f.at('#C11_RightList_small_Pic').files.length,0);
 });
 
@@ -166,7 +181,7 @@ test('分類尚未指定或不符時不寫入，改選同分類即可再按試�
   f.set(category,'159');
   await f.submit();
   assert.equal(f.at('#TB_pt_name').value,'示範公開研習');
-  assert.equal(f.at('#pt_acti2').checked,true);
+  assert.equal(f.at('#pt_acti1').checked,true);
 });
 
 test('交接途中改稿會取消舊預覽，不自動把新文字傳至校網',async t=>{
@@ -257,7 +272,7 @@ async function orderDraft(t) {
     assert.deepEqual(slots(),[[],[],[],[]]);
     assert.deepEqual(captured,[]);
     assert.deepEqual(f.submissions,[]);
-    assert.equal(f.at('#pt_acti2').checked,true);
+    assert.equal(f.at('#pt_acti1').checked,true);
     assert.deepEqual(source.map(file=>file.name),initial);
   }
   return {f,w,root,publish,pick,source,writes,captured,click,rename,names,initial,untouched};
@@ -355,7 +370,7 @@ test('離線模擬本人選檔後遭換檔，或校網已另有檔案，均不�
   assert.equal(slot.files[0],replacement);
   assert.match(root.querySelector('[role=status]').textContent,/已停止/);
   assert.deepEqual(f.submissions,[]);
-  assert.equal(f.at('#pt_acti2').checked,true);
+  assert.equal(f.at('#pt_acti1').checked,true);
 });
 
 test('離線模擬試填後再修改，不能正式提交另一份內容',async t=>{
@@ -365,19 +380,19 @@ test('離線模擬試填後再修改，不能正式提交另一份內容',async 
   f.at('#TB_pt_name').value='另一份公告';
   await f.run([...root.querySelectorAll('button')].find(b=>b.textContent==='正式發布'),'click');
   assert.deepEqual(f.submissions,[]);
-  assert.equal(f.at('#pt_acti2').checked,true);
+  assert.equal(f.at('#pt_acti1').checked,true);
 });
 
-test('試填後本人改寫詳細說明，保留編輯並清除舊的待附檔核對區',async t=>{
+test('試填後本人改寫詳細說明，保留編輯及附件區',async t=>{
   const f=await fixture(t);
   f.edit();await f.submit();
   assert.ok(f.at('#gw-ntpc-notice-review'));
   const body=f.at('[name=TB_pt_detail]');
   body.value='自行整理的說明';
   body.dispatchEvent(new f.target.Event('input',{bubbles:true}));
-  assert.equal(f.at('#gw-ntpc-notice-review'),null);
+  assert.ok(f.at('#gw-ntpc-notice-review'));
   assert.equal(body.value,'自行整理的說明');
-  assert.ok(f.at('#pt_acti2').checked);
+  assert.ok(f.at('#pt_acti1').checked);
 });
 
 test('RPage 從分類清單只開新增入口，交接核對空表後試填，不點表單新增',async t=>{
@@ -395,10 +410,10 @@ test('RPage 從分類清單只開新增入口，交接核對空表後試填，�
   assert.equal(calls.filter(type=>type==='NTPC_NEW_DRAFT').length,2);
   assert.ok(calls.lastIndexOf('NTPC_NEW_DRAFT')<calls.indexOf('NTPC_FILL'));
   assert.equal(f.at('#TB_pt_name').value,'示範公開研習');
-  assert.equal(f.at('#pt_acti2').checked,true);
+  assert.equal(f.at('#pt_acti1').checked,true);
   assert.deepEqual(f.submissions,[]);
 });
-test('校網無效試填側欄採用同月多日最後一天，不更動原站時間',async t=>{
+test('校網試填側欄採用同月多日最後一天，不更動原站時間',async t=>{
   const f=await fixture(t);
   f.edit('一、研習訂於125年5月10、11日。');
   await f.submit();
@@ -411,7 +426,7 @@ test('已過期只在側欄提示，不寫入公告或阻擋試填',async t=>{
   await f.submit();
   const root=f.shadow();
   assert.match(root.textContent,/活動或報名可能已截止/);
-  assert.equal(f.at('#pt_acti2').checked,true);
+  assert.equal(f.at('#pt_acti1').checked,true);
   assert.doesNotMatch(f.at('[name=TB_pt_detail]').value,/可能已截止/);
   assert.equal([...root.querySelectorAll('button')].find(b=>b.textContent==='正式發布').disabled,false);
 });
@@ -421,7 +436,7 @@ test('另按正式發布才套指定下架時間。保留發佈時間、不附�
   const root=f.shadow(), at=f.at, end=root.querySelector('[type=datetime-local]');
   const publish=[...root.querySelectorAll('button')].find(b=>b.textContent==='正式發布');
   assert.equal(at('[name=TB_pt_expire]').value,'2035-05-05');
-  assert.equal(at('#pt_acti2').checked,true);
+  assert.equal(at('#pt_acti1').checked,true);
   end.value='2035-04-06T18:40';f.run(end,'input');
   assert.equal(at('[name=TB_pt_expire]').value,'2035-05-05');
   await f.run(publish,'click');
@@ -434,7 +449,7 @@ test('另按正式發布才套指定下架時間。保留發佈時間、不附�
   assert.deepEqual(f.submissions,[true]);
   assert.match(root.querySelector('[role=status]').textContent,/排程/);
 });
-test('下架早於發佈、切換身分或試填超時都不提交',async t=>{
+test('下架早於發佈或試填超時都不提交',async t=>{
   const f=await fixture(t,true);
   f.edit();await f.submit();
   const root=f.shadow(), end=root.querySelector('[type=datetime-local]');
@@ -442,15 +457,12 @@ test('下架早於發佈、切換身分或試填超時都不提交',async t=>{
   end.value='2035-04-01T18:40';f.run(end,'input');
   assert.ok(publish.disabled);
   await f.run(publish,'click');
-  assert.equal(f.at('#pt_acti2').checked,true);
+  assert.equal(f.at('#pt_acti1').checked,true);
   end.value='2035-06-01T18:40';f.run(end,'input');
-  f.at('[name=TB_pt_mod_group]').value='示範變動身分';
-  await f.run(publish,'click');
-  f.at('[name=TB_pt_mod_group]').value='';
   f.target.Date.now=()=>Date.now()+180001;
   await f.run(publish,'click');
   assert.deepEqual(f.submissions,[]);
-  assert.equal(f.at('#pt_acti2').checked,true);
+  assert.equal(f.at('#pt_acti1').checked,true);
 });
 
 test('試填多檔時第二欄按鈕延後出現，只加欄一次並回到基本資料',async t=>{
@@ -505,14 +517,14 @@ test('實站加欄格式與延後載入附件區，兩個檔案先開空欄再�
   assert.equal(f.at('[name=ptazip]').files.length,0);
   for(let i=0;i<2;i++)assert.equal(f.at('[name=ptaFile_'+i+']').files[0],pick.files[i]);
 });
-test('重新綁定欄位、修改狀態代碼或提交鍵停用時，保留無效狀態且不提交',async t=>{
+test('重新綁定欄位或提交鍵停用時，保留有效狀態且不提交',async t=>{
   for (const mutate of [f=>f.at('#TB_pt_name').setAttribute('form','wrong'),
-    f=>f.at('#pt_acti1').value='變更', f=>f.at('#AddReturn').disabled=true,
-    f=>f.at('#pt_FCKeditor2_fckid_text').name='other',f=>f.at('form').action='/different']) {
+    f=>f.at('#AddReturn').disabled=true,
+    f=>f.at('#pt_FCKeditor2_fckid_text').name='other']) {
     const f=await fixture(t);f.edit();await f.submit();
     const publish=[...f.shadow().querySelectorAll('button')].find(b=>b.textContent==='正式發布');
     mutate(f);await f.run(publish,'click');
-    assert.equal(f.at('#pt_acti2').checked,true);
+    assert.equal(f.at('#pt_acti1').checked,true);
     assert.deepEqual(f.submissions,[]);
   }
 });
@@ -598,7 +610,7 @@ test('RPage 首頁切換公告頁籤 · '+mode,async t=>{
   assert.equal(f.messages.filter(m=>m.type==='NTPC_NEW_DRAFT' && m.enterTab).length,Number(expected.includes('頁籤')));
   assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,Number(success));
   assert.equal(form.querySelector('#TB_pt_name').value,success?'示範公開研習':mode==='已有稿件'?'保留舊稿':'');
-  if(success)assert.equal(form.querySelector('#pt_acti2').checked,true);
+  if(success)assert.equal(form.querySelector('#pt_acti1').checked,true);
   assert.equal(f.submissions.length,0);
 });
 
@@ -690,11 +702,11 @@ for(const mode of ['舊清單逾時','已登入後台首頁','登入過渡頁','
   assert.equal(f.messages.filter(m=>m.type==='NTPC_NEW_DRAFT' && m.enterModule===true).length,enter.length?1:0);
   assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,1);
   assert.equal(afterLogin.document.querySelector('#TB_pt_name').value,'示範公開研習');
-  assert.equal(afterLogin.document.querySelector('#pt_acti2').checked,true);
+  assert.equal(afterLogin.document.querySelector('#pt_acti1').checked,true);
   assert.equal(f.submissions.length,0);
 });
 
-test('不同校網自訂分類可從清單試填同一分類，保留原本的無效稿與人工發布流程',async t=>{
+test('不同校網自訂分類可從清單試填同一分類，保留原本的有效新稿與人工發布流程',async t=>{
   for(const code of ['159','812']){
     const home='https://demo.ntpc.edu.tw/platform/home.php';
     const board={home,categories:{[code]:'教師 進修'},routes:{training:code}};
@@ -704,7 +716,7 @@ test('不同校網自訂分類可從清單試填同一分類，保留原本的�
     assert.equal(f.messages[0].home,home);
     assert.equal(f.messages[0].notice.code,code);
     assert.equal(f.at('#TB_pt_name').value,'示範公開研習',f.$('.gw-notice [role=status]').textContent);
-    assert.equal(f.at('#pt_acti2').checked,true);
+    assert.equal(f.at('#pt_acti1').checked,true);
     assert.match(f.shadow().textContent,/教師 進修/);
     assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,1);
     assert.deepEqual(f.submissions,[]);

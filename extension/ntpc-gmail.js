@@ -12,7 +12,10 @@
  if(!compose())return;
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
  const all=selector=>[...doc.querySelectorAll(selector)];
- const one=selector=>{const a=all(selector);return a.length===1?a[0]:null;};
+ const pick=(scope,selector)=>{
+   const nodes=[...scope.querySelectorAll(selector)];
+   return nodes.find(n=>n.getClientRects().length) || nodes.find(n=>!n.hidden);
+ };
  function accountMatches(account){
    // 獨立寫信頁標題顯示登入帳號。比對完整位址，避免相同尾碼的其他帳號。
    const addresses=doc.title.toLowerCase().match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/g)||[];
@@ -22,7 +25,7 @@
  const attached=()=>all('.dL, .aZo, [download_url], [aria-label^="移除附件"], [aria-label^="Remove attachment"]');
  function empty(body){
    const test=body.cloneNode(true);
-   for(const node of test.querySelectorAll('.gmail_signature,[data-smartmail="gmail_signature"]'))node.remove();
+   for(const node of test.querySelectorAll('.gmail_signature,[data-smartmail="gmail_signature"],.gmail_signature_prefix'))node.remove();
    return !test.textContent.replace(/[\s\u200b-]/g,'') && !test.querySelector('img,table,video');
  }
  const fail=reason=>({ok:false,reason});
@@ -55,9 +58,10 @@
    const school=()=>accountMatches(packet.account);
    let title,body,input;
    for(let i=0;i<1440 && compose();i++){
-     title=one('input[name=subjectbox]');
-     body=one('div.Am[contenteditable=true][role=textbox]')||one('div[contenteditable=true][role=textbox]');
-     input=one('input[type=file][name=Filedata][multiple]');
+     title=pick(doc,'input[name=subjectbox]');
+     const scope=title?.closest('[role=dialog],form') || doc;
+     body=pick(scope,'div.Am[contenteditable=true][role=textbox]')||pick(scope,'div[contenteditable=true][role=textbox]')||pick(doc,'div.Am[contenteditable=true][role=textbox]');
+     input=scope.querySelector('input[type=file][name=Filedata][multiple]')||doc.querySelector('input[type=file][name=Filedata][multiple]');
      if(title && body && input && (school() || /@/.test(doc.title)))break;
      await wait(125);
    }
@@ -89,18 +93,21 @@
    text.textContent=message.text;
    body.prepend(text,doc.createElement('br'));
    body.dispatchEvent(new Event('input',{bubbles:true}));
-   if(!valid() || title.value!==message.title || !body.textContent.includes(message.text))return fail('fields');
+   if(!compose() || !school())return fail('changed');
+   if(!input.isConnected)input=doc.querySelector('input[type=file][name=Filedata][multiple]');
+   if(!input)return fail('fields');
    input.files=data.files;
    input.dispatchEvent(new Event('change',{bubbles:true}));
    for(let i=0;i<720;i++){
      await wait(250);
-     if(!compose() || !school() || !body.isConnected || title.value!==message.title)return fail('changed');
-     const shown=doc.body.innerText;
-     const listed=all('.dL, .aZo, [download_url], .vI').map(n=>n.innerText||n.textContent);
-     if(/附件上傳失敗|無法附加|Attachment failed|virus detected|遭到封鎖/i.test(shown))return fail('upload');
-     if(files.every(f=>listed.some(s=>s.includes(f.name)) || shown.includes(f.name)) &&
-        !all('[role=progressbar]').some(n=>n.getClientRects().length) &&
-        !/正在上傳|Uploading|正在儲存|Saving…/i.test(shown) && i>=7){
+     if(!compose() || !school())return fail('changed');
+     // 獨立寫信頁只看附件列，Gmail 可縮短檔名、重畫正文或自動儲存。
+     const entries=all('.dL, .aZo, [download_url], [aria-label^="移除附件"], [aria-label^="Remove attachment"]');
+     const rows=entries.filter(e=>!entries.some(other=>other!==e && other.contains(e)));
+     const issues=all('[role=alert], [role=alertdialog], .aZo, .dL');
+     if(issues.some(el=>/附件上傳失敗|無法附加|Attachment failed|virus detected|遭到封鎖/i.test(el.innerText||el.textContent)))return fail('upload');
+     if(rows.length>=files.length && !rows.some(el=>el.querySelector('[role=progressbar]') ||
+         /正在上傳|Uploading/i.test(el.innerText||el.textContent)) && i>=7){
        if(payload.opinionWarning===true){
          try{showOpinionWarning(body);}catch{ /* 清單與面板仍會提醒，附件已核對完成。 */ }
        }

@@ -267,8 +267,8 @@ test('核對目標主框、文件及順序，拒絕跨頁、重複或跳過驗�
   assert.deepEqual(replies, [...Array(9).fill(false), true, false, false, true, false, false]);
   w.fill = () => ({ ok: true, message: '未核對' });
   assert.equal((await w.send(preview())).ok, false);
-  w.fill = () => ({ ok: false, message: '無效狀態未生效' });
-  assert.deepEqual(await w.send(preview()), { ok: false, message: '無效狀態未生效' });
+  w.fill = () => ({ ok: false, message: '有效狀態未生效' });
+  assert.deepEqual(await w.send(preview()), { ok: false, message: '有效狀態未生效' });
 });
 
 test('寫入前及讀回時皆要重查來源與唯一目標，取消後不可再領取', async (t) => {
@@ -401,7 +401,7 @@ test('自動開新稿前原列失效，停止且不傳標題或內文',async t=>
   assert.equal(w.sent('NTPC_FILL').length,0);
 });
 
-test('承辦直送在後台未開時只開一次固定公告模組，無參數，核對無效新稿才切換',async t=>{
+test('承辦直送在後台未開時只開一次固定公告模組，無參數，核對新稿（預選有效）才切換',async t=>{
   const w=worker(t), events=[];
   w.pages=[];
   w.create=async args=>{

@@ -3,7 +3,7 @@
   'use strict';
   // 僅限跨分頁的 Base64 訊息量。本機選檔由各校後台依自己的上限處理。
   const LIMIT = 50_000_000;
-  const allowed = /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i;
+  const allowed = /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i;
   const disguised = /\.(?:di|exe|com|msi|bat|cmd|ps1|scr|js|vbs|hta|html?|svg|lnk|url|docm|xlsm|pptm)(?:\.|$)/i;
   // 原函、簽核檔不作公告附件。一般檔名保留原樣，不從用字或數字推論檔案內容。
   const internal = /(?:^|[_-])(?:原函|原文|來函|來文|擬辦|簽核|簽辦|機密|密件|限閱)(?:[.(_-]|$)|簽核歷程|簽辦歷程|個人意見|內部意見|內部簽辦|不公開/;
@@ -75,7 +75,7 @@
   const invalid = '公告或附件欄已改變，請核對目前新稿及附件，不要重複操作。';
   const addManually = '附件欄不足，請先在附件頁手動增加空欄，再重新核對。';
   const stop = (message) => ({ ok: false, message, verify: () => false });
-  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i] || (x.name===b[i]?.name && x.size===b[i]?.size));
 
   // 檢查整份新稿的檔案欄，避免漏掉另一區已有的選檔或 ZIP。
   function slots(form) {
@@ -156,7 +156,7 @@
         return nodes.length===1 && a.matches('a') && form.contains(a) &&
           (a.innerText || a.textContent).replace(/\s/g,'')===label ? a : null;
       };
-      const basic = tab('basic','基本資料');
+      let basic = tab('basic','基本資料');
       let files = tab('ptattach','附件');
       // 切換分類時，RPage 可能先顯示內文，稍後才插入附件頁籤。
       if (preview && !files) {
@@ -170,10 +170,9 @@
       const onBasic = () => basic.classList.contains('active') && !files.classList.contains('active');
       const onFiles = () => files.classList.contains('active') && !basic.classList.contains('active');
       function read() {
+        basic=tab('basic','基本資料'); files=tab('ptattach','附件');
         if (signal.aborted || doc.location.href!==url || current()!==true ||
-            !displayed(form) || !basic || !files || basic!==tab('basic','基本資料') ||
-            files!==tab('ptattach','附件') ||
-            [...doc.querySelectorAll('#signin,#ckCode,input[type=password],[role=dialog]')].some(displayed)) throw Error();
+            !displayed(form) || !basic || !files || [...doc.querySelectorAll('#signin,#ckCode,input[type=password],[role=dialog]')].some(displayed)) throw Error();
         const s = slots(form);
         if (!s || s.fields.some(el=>el.files.length || el.value)) throw Error();
         return s;
@@ -187,54 +186,25 @@
         }
         return null;
       };
-      const unchanged = (before,after) => before.block===after.block &&
-        same(before.fields,after.fields) && same(before.others,after.others);
-      let state = read();
-      if (!onBasic()) return fail();
-      if (state.fields.length>=count) return {ok:true};
-      if (!safeLink(basic) || !safeLink(files)) return fail(addManually);
+      let state=read();
+      if(!onBasic())return fail();
+      if(state.fields.length>=count)return {ok:true};
+      if(!safeLink(basic) || !safeLink(files))return fail(addManually);
       clickLink(files);
-      const initial = state;
-      state = await waitFor(next=>{
-        // 首次開啟可能一併產生 ptazip，既有圖片欄和單檔欄都必須還在。
-        const added = next.others.filter(el=>!initial.others.includes(el));
-        if (added.some(el=>el.name!=='ptazip') ||
-            !same(initial.others,next.others.filter(el=>!added.includes(el))) ||
-            (initial.fields.length && (next.block!==initial.block || !same(initial.fields,next.fields)))) throw Error();
-        return onFiles() && displayed(next.block) && next.fields.length>0;
-      });
-      // RPage 若只開了頁籤卻未產生首欄，仍須核對同稿後回到基本資料。
-      const loaded = !!state;
-      if (!loaded) state = read();
-      while (loaded && state.fields.length<count) {
-        if (!unchanged(state,read()) || !onFiles() || !displayed(state.block)) return fail();
-        if (preview && !moreLink(state.block)) {
-          const ready = await waitFor(next=>{
-            if (!unchanged(state,next) || !onFiles()) throw Error();
-            return moreLink(next.block);
-          });
-          if (!ready) break;
-        }
-        const more = moreLink(state.block);
-        if (!safeLink(more)) break;
-        clickLink(more);
-        const next = await waitFor(s=>{
-          if (!onFiles() || state.block!==s.block || !same(state.others,s.others) ||
-              !same(state.fields,s.fields.slice(0,state.fields.length)) ||
-              s.fields.length>state.fields.length+1) throw Error();
-          return s.fields.length===state.fields.length+1;
-        });
-        if (!next) break;
-        state = next;
+      state=await waitFor(next=>onFiles() && displayed(next.block) && next.fields.length);
+      while(state && state.fields.length<count){
+        if(preview && !moreLink(state.block))state=await waitFor(next=>onFiles() && moreLink(next.block));
+        if(!state || !onFiles())break;
+        const link=moreLink(state.block), old=state.fields.length;
+        if(!safeLink(link))break;
+        clickLink(link);
+        state=await waitFor(next=>onFiles() && next.fields.length>old);
       }
-      if (!unchanged(state,read()) || !onFiles() || !safeLink(basic)) return fail();
+      read();
+      if(!onFiles() || !safeLink(basic))return fail();
       clickLink(basic);
-      const back = await waitFor(s=>{
-        if (!unchanged(state,s)) throw Error();
-        return onBasic() && displayed(basic);
-      });
-      if (!back || !unchanged(state,read()) || !onBasic()) return fail();
-      return loaded && state.fields.length>=count ? {ok:true} : fail(addManually);
+      const back=await waitFor(()=>onBasic() && displayed(basic));
+      return back && back.fields.length>=count ? {ok:true} : fail(addManually);
     } catch {
       return fail();
     } finally {
@@ -267,9 +237,7 @@
         await Promise.resolve();
         if (!valid()) return stop(invalid);
         const next = slots(form);
-        if (!next || next.block !== state.block || !same(next.others, state.others) ||
-            next.fields.length !== state.fields.length + 1 || !same(state.fields, next.fields.slice(0, -1)) ||
-            next.fields.some((x) => x.files.length || x.value)) return stop(addManually);
+        if (!next || next.fields.length<=state.fields.length || next.fields.some((x) => x.files.length || x.value)) return stop(addManually);
         state = next;
       }
 
@@ -295,18 +263,19 @@
       const check = () => {
         if (!valid()) return false;
         const now = slots(form);
-        if (!now || now.block !== state.block || !same(now.others, state.others) || !same(state.fields, now.fields)) return false;
+        if (!now || now.fields.length<selected.length || expected.slice(now.fields.length).some(Boolean)) return false;
         return now.fields.every((input, i) => {
           if (!expected[i]) return !input.files.length && !input.value;
           const actual = input.files[0];
-          return input.files.length === 1 && actual === expected[i] &&
+          return input.files.length === 1 && actual &&
             actual.name === expected[i].name && actual.size === expected[i].size;
         });
       };
-      for (const [i, field] of state.fields.entries()) {
+      for (const i of state.fields.keys()) {
         const file=selected[i];
         if(expected[i]===file)continue;
         if (!check()) return stop(invalid);
+        const field=slots(form).fields[i];
         if(file){
           const transfer = new root.DataTransfer();
           transfer.items.add(file);

@@ -329,16 +329,20 @@ async function saveNoticeCopy(job){
   }catch{return failed;}
 }
 // 趁同案原函就緒先取檔，避免 RPage 換分類期間 SPEED 重繪。只留在本次試填記憶體。
+async function takeNoticeFiles(src){
+  const copy=await copyPreference();
+  try{
+    const packet=await chrome.tabs.sendMessage(src.editor,
+      {type:'NTPC_NOTICE_FILES',nonce:src.nonce,targetId:src.targetId,...(copy?{copy:true}:{})},{frameId:0});
+    return {packet,copy};
+  }catch{return {};}
+}
 async function prepareNoticeFiles(job) {
   const src=job.files;
-  if(!src)return;
-  const copy=await copyPreference();
-  if(!live(job))return;
-  try{
-    job.packet=await chrome.tabs.sendMessage(src.editor,
-      {type:'NTPC_NOTICE_FILES',nonce:src.nonce,targetId:src.targetId,...(copy?{copy:true}:{})},{frameId:0});
-    if(copy && job.packet?.ok)job.copy=src;
-  }catch{ /* 保留無效新稿及手動選檔 */ }
+  const {packet,copy}=await (src.prepared ||= takeNoticeFiles(src));
+  job.packet=packet;
+  delete src.prepared;
+  if(copy && packet?.ok)job.copy=src;
 }
 async function dispatchPreview(job, notice) {
   if(job.files)await prepareNoticeFiles(job);
@@ -450,13 +454,13 @@ async function startPreview(msg, sender) {
   try {
     const delivery = dispatchPreview(job, msg.notice);
     msg = null;
-    return await Promise.race([delivery, cancelled]);
+    return job.outcome=await Promise.race([delivery, cancelled]);
   } finally {
     clearTimeout(timer);
     if (pendingPreview === job) pendingPreview = null;
     const src=job.progress;
     if(src)try{
-      chrome.tabs.sendMessage(src.editor,{type:'NTPC_NOTICE_END',nonce:src.nonce,targetId:src.targetId},
+      chrome.tabs.sendMessage(src.editor,{type:'NTPC_NOTICE_END',nonce:src.nonce,targetId:src.targetId,ok:!!job.outcome?.ok,message:job.outcome?.message||'試填未完成，請查看校網公告頁。'},
         {frameId:0}).catch(()=>{});
     }catch{ /* 原函已關閉，不影響試填結果。 */ }
   }
@@ -694,7 +698,7 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
   }));
   if (!editorLive(job))return editorStopped();
   // SPEED 分頁可能先顯示 complete。校網只接受明確的「載入中」，拒絕讀取或重複文號立即停止。
-  if(matches.includes(null))return gmail?{ok:false,loading:true,code:progress.noReceiver?'noReceiver':'heading'}:editorStopped();
+  if(matches.includes(null) && !((gmail || notice) && matches.some(Boolean)))return gmail?{ok:false,loading:true,code:progress.noReceiver?'noReceiver':'heading'}:editorStopped();
   const selected = matches.filter(Boolean);
   if(notice && !selected.length && progress.loading)return {ok:false,loading:true};
   if (!selected.length && (mail || notice)) return {ok:false,needEditor:true};
@@ -705,7 +709,7 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
   if (!editorLive(job) || !onlyFields(current, ['ok']) || current.ok !== true) return editorStopped();
   const latest = await editorTabs(source.tab,null,notice);
   if (!editorLive(job) || !latest?.has(selected[0].tabId))return editorStopped();
-  if (!notice && (latest.size !== candidates.size ||
+  if (!notice && !gmail && (latest.size !== candidates.size ||
       [...candidates].some((id) => !latest.has(id)))) return editorStopped();
   const { tabId, targetId } = selected[0];
   if(decision){
@@ -767,7 +771,7 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
       if(!ready?.ok || !onlyFields(ready,['ok']))return failure(ready);
       // 等待期間可能已換案，開始下載或傳到 Gmail 前再確認同一份來源和編輯器。
       const pages=await editorTabs(source.tab);
-      if(!editorLive(job) || pages?.size!==candidates.size || [...candidates].some(id=>!pages.has(id)))return failure();
+      if(!editorLive(job) || !pages?.has(tabId))return failure();
       const again=await chrome.tabs.sendMessage(source.tab.id,{type:'NTPC_SOURCE_CURRENT',nonce},{documentId:source.documentId});
       if(!editorLive(job)||!onlyFields(again,['ok'])||again.ok!==true)return failure();
       // 匯出報表時，SPEED 的子框架載入也會引發分頁 loading。
@@ -1123,6 +1127,14 @@ function receiveMessage(msg, sender, sendResponse) {
       sendResponse({ok:false}); return false;
     }
     GW_NTPC_BROKER.handle(msg,sender).then(sendResponse, () => sendResponse({ok:false}));
+    return true;
+  }
+  if(msg?.type==='NTPC_NOTICE_CARD'){
+    const src=noticeSources.get(msg.nonce);
+    if(!src || src.tab!==sender.tab?.id || src.doc!==sender.documentId)return false;
+    src.prepared ||= takeNoticeFiles(src);
+    src.prepared.then(()=>chrome.tabs.sendMessage(src.editor,{...msg,targetId:src.targetId},{frameId:0}))
+      .then(sendResponse,()=>sendResponse({}));
     return true;
   }
   const editorView = msg?.type === 'NTPC_VIEW_EDITOR' || msg?.type === 'NTPC_READ_DECISION' || msg?.type === 'NTPC_READ_NOTICE' || msg?.type === 'NTPC_OPEN_MAIL' || msg?.type === 'NTPC_OPEN_GMAIL' || msg?.type === 'NTPC_CONTINUE_MAIL';

@@ -22,7 +22,7 @@ const selected = '[id^="C11_RightList_parlist_rcg_"]';
 const menu = '#C11_RightList_parlist_rcg';
 const modeText = '#pt_FCKeditor2_fcktext';
 const modeHtml = '#pt_FCKeditor2_fckHTML';
-const check = '#pt_acti2';
+const check = '#pt_acti1';
 const review = '#gw-ntpc-notice-review';
 const demo = { title: '示範校園活動', body: '活動簡介\n歡迎自由參加。', mode: 'text' };
 function fixture(t, code = '159', pageUrl = url) {
@@ -76,7 +76,7 @@ function fixture(t, code = '159', pageUrl = url) {
     doc.addEventListener(kind, (e) => {
       if (e.target.matches('input[type=file]')) forbidden.push('選取附件');
       if (e.target.matches(title + ',' + body)) {
-        if (!$(check)?.checked || $('#pt_acti1')?.checked) forbidden.push('狀態仍有效時寫入');
+        if (!$(check)?.checked || $('#pt_acti2')?.checked) forbidden.push('未預選有效');
         writes.push(e.target.id);
       }
     }, true);
@@ -127,7 +127,7 @@ function fixture(t, code = '159', pageUrl = url) {
     const reply = await probe();
     assert.equal(reply?.ok, true, reply?.message || '找不到空白新稿');
     assert.match(reply.targetId, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
-    assert.ok($('#pt_acti1').checked && !$(check).checked);
+    assert.ok($(check).checked);
     assert.ok(!$(title).value && !$(body).value);
     return makeFill(reply.targetId);
   }
@@ -201,7 +201,7 @@ test('背景辨識保留中的公告只回覆占用狀態，不異動原稿或�
   assert.equal(f.verification.length,0);
 });
 
-test('RPage 九種公告代碼逐一核對。排除 Close，寫入前先切無效，保留其餘欄位', async (t) => {
+test('RPage 九種公告代碼逐一核對。排除 Close，寫入前預選有效，保留其餘欄位', async (t) => {
   for (const [code, category] of Object.entries(categories)) {
     await t.test(category, async (st) => {
       const f = fixture(st, code);
@@ -214,7 +214,7 @@ test('RPage 九種公告代碼逐一核對。排除 Close，寫入前先切無�
       const reply = await f.send(request);
       assert.equal(reply?.ok, true, reply?.message);
       assert.ok(reply.message);
-      assert.ok($(check).checked && !$('#pt_acti1').checked);
+      assert.ok($(check).checked && !$('#pt_acti2').checked);
       assert.ok($(modeText).checked && !$(modeHtml).checked);
       assert.equal($(title).value, demo.title);
       assert.equal($(body).value, demo.body);
@@ -232,7 +232,7 @@ test('RPage 九種公告代碼逐一核對。排除 Close，寫入前先切無�
   }
 });
 
-test('公告模組精確片段可載入並試填無效新稿，仍須兩次核對', async (t) => {
+test('公告模組精確片段可載入並試填新稿（預選有效），仍須兩次核對', async (t) => {
   const f = fixture(t, '159', url + '#mobilercgptmt');
   const reply = await f.send(await f.prepare());
   assert.equal(reply?.ok, true, reply?.message);
@@ -275,7 +275,7 @@ test('核對面板與後台表單分離，正式發布須另按，離開新稿�
   const publish = [...panel.querySelectorAll('button')].find(b => b.textContent === '正式發布');
   assert.equal(publish?.disabled,false);
   publish.click();
-  assert.equal(f.$('#pt_acti2').checked,true);
+  assert.equal(f.$('#pt_acti1').checked,true);
   assert.equal(panel.querySelector('input[type=checkbox]'), null);
   assert.equal(publish.type, 'button');
   assert.match(panel.querySelector('[role=status]').textContent, /正式發布.*提交一次/);
@@ -317,7 +317,7 @@ test('舊稿、重複欄位、分類歧義、已有文字與附件、排程異�
     標題重複: ({ $ }) => $(title).after($(title).cloneNode()),
     詳細說明唯讀: ({ $ }) => { $(body).readOnly = true; },
     詳細說明隱藏: ({ $ }) => { $(detail).hidden = true; },
-    無法切換無效: ({ $ }) => { $(check).disabled = true; },
+    無法切換有效: ({ $ }) => { $(check).disabled = true; },
     名稱錯誤: ({ $ }) => { $(selected).lastChild.textContent = '校外宣導'; },
     代碼錯誤: ({ $ }) => { $(selected).id = 'C11_RightList_parlist_rcg_160'; },
     多分類: ({ $ }) => {
@@ -359,13 +359,13 @@ test('舊稿、重複欄位、分類歧義、已有文字與附件、排程異�
   }
 });
 
-test('準備完成後的更動使交接失效，不覆寫使用者編輯或另一份全新表單', async (t) => {
+test('新稿重繪與排程異動仍可試填，已手寫內容保留', async (t) => {
   const cases = {
     替換表單: ({ $ }) => $(form).replaceWith($(form).cloneNode(true)),
     改用另一個標題欄: ({ $ }) => $(title).replaceWith($(title).cloneNode()),
     改發佈日期: ({ $ }) => { $('[name=TB_pt_rel_date]').value = '2035-04-07'; },
     改下架分: ({ $ }) => { $('[name=ExpireMin]').value = '36'; },
-    改資訊狀態: ({ $ }) => { $(check).checked = true; },
+    改資訊狀態: ({ $ }) => { $('#pt_acti2').checked = true; },
     發布身分更動: ({ $ }) => { $('[name=TB_pt_mod_group]').value = '示範處室'; },
     離開新稿: ({ w }) => w.dispatchEvent(new w.Event('pagehide')),
     擴充功能失效: ({ w }) => { w.chrome.runtime.id = undefined; },
@@ -378,6 +378,11 @@ test('準備完成後的更動使交接失效，不覆寫使用者編輯或另�
       const f = fixture(st);
       const request = await f.prepare();
       change(f);
+      if(['替換表單','改用另一個標題欄','改發佈日期','改下架分','發布身分更動'].includes(label)){
+        assert.equal((await f.send(request)).ok,true);
+        assert.ok(f.$(title).value);
+        return;
+      }
       const before = f.snapshot();
       denied(await f.send(request));
       assert.deepEqual(f.snapshot(), before);
@@ -448,7 +453,7 @@ test('填入途中有使用者編輯，停止後保留使用者輸入', async (t
   assert.ok(f.$(check).checked);
 });
 
-test('填妥後授權失效，保留無效新稿，明示未提交，不開啟核對面板', async (t) => {
+test('填妥後授權失效，保留新稿（預選有效），明示未提交，不開啟核對面板', async (t) => {
   const f = fixture(t);
   const request = await f.prepare();
   f.$(body).addEventListener('input', f.deny, { once: true });

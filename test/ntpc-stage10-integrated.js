@@ -190,6 +190,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
     if(decorated){close.href='#';close.className='btn';close.setAttribute('role','button');}
     else close.type='button';
     close.id='close-kendo-modal';close.textContent='關閉';
+    if(noticeMode==='可見但標隱藏')dialog.setAttribute('aria-hidden','true');
     const unmount=mountWindow(dialog,overlay);
     close.onclick=()=>{
       closed.push(message);
@@ -216,7 +217,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
     },40);
     if(noticeMode==='關閉前換窗')main.setTimeout(()=>{
       const other=dialog.cloneNode(true);
-      other.querySelector('a').onclick=()=>closed.push('誤關');
+      other.querySelector('a').onclick=()=>{closed.push(message);other.remove();overlay.remove();};
       dialog.replaceWith(other);
     },40);
     if(noticeMode==='延後遮罩' || noticeMode==='整窗先到'){
@@ -272,7 +273,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
       }
       if(noticeMode==='送後重繪唯讀')d.body.className='editor-read-doc';
     }
-    if(noticeMode==='原函節點'){
+    if(noticeMode==='原函節點'||noticeMode==='回流收尾原函節點'){
       const source=wrapper.querySelector('.ContentEditor');
       source.replaceWith(source.cloneNode(true));
     }
@@ -821,7 +822,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
       await until(()=>bar().includes('尚未確認陳核成功'),9000);
       assert.match(bar(),/勿重送/);
       assert.doesNotMatch(bar(),/未按送出/);
-      const reason=/原函節點已更換/;
+      const reason=/原頁或文號已更換/;
       assert.match(el('.status').textContent,reason);
       assert.equal(sent.length,1);
       assert.equal(reloads+saves+edits+closed.length,0);
@@ -959,7 +960,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
   }
   if(['關閉前換案','關閉前換窗'].includes(noticeMode)){
     assert.equal(sent.length,1);
-    assert.deepEqual(closed,[],'原站已成功，但不能誤關後來的視窗');
+    assert.deepEqual(closed,noticeMode==='關閉前換窗'?['陳核作業成功']:[],'同案重畫後仍關閉，換案不關');
     assert.equal(steps.filter(s=>s==='NTPC_STAT').length,1);
     return;
   }
@@ -1017,6 +1018,9 @@ for(const count of [1,2])test('主任另會 · 承辦會畢後另選本輪人員
 test('主任陳核失敗不回報成功、不關窗',t=>simulate(t,0,false,'audit-auto-submit',false,'未成功'));
 for(const group of ['audit','supervisor'])for(const mode of ['finish','submit']){
   test('主管批次整合 · '+group+' '+mode,{timeout:14000},t=>simulate(t,0,false,group+'-auto-batch-'+mode+'-prior',false,'同案',true));
+}
+for(const group of ['audit','supervisor','review'])for(const mode of ['finish','submit']){
+  test('實機樣式 · '+group+' '+mode,{timeout:16000},t=>simulate(t,0,false,group+'-auto-'+(group==='review'?'':'batch-')+mode,false,'可見但標隱藏',true));
 }
 test('主管批次整合 · 原站未成功不關窗',t=>simulate(t,0,false,'audit-auto-batch-submit',false,'未成功'));
 for(const group of ['audit','supervisor'])for(const mode of group==='audit'?
@@ -1094,7 +1098,7 @@ for(const [i,route] of ['陳核','順會','並會'].entries())
     t=>simulate(t,i,true,'saved',i>0,'同案'));
 test('Kendo 成功時原站重寫意見，照常關閉陳核成功通知',{timeout:12000},
   t=>simulate(t,0,true,null,false,'意見',true));
-for(const resume of [false,true])for(const change of resume?['文號','原函節點']:['文號','意見','原函節點'])
+for(const resume of [false,true])for(const change of resume?['文號']:['文號','意見','原函節點'])
   test('Kendo 遮罩下'+(resume?'送件':'存檔')+'提示出現時更換'+change+'，不能採信或重試',{timeout:12000},
     t=>simulate(t,0,resume,null,false,change,true,!resume));
 for(const [i,route] of ['陳核','順會','並會'].entries())
@@ -1139,8 +1143,8 @@ test('會畢回流 · 同文號遮罩下主旨更新，沿用原稿只陳核一�
 for(const kind of ['hide','cover-number','cover-replaced','cover-stuck'])
   test('會畢回流 · 中止原因回清單、不自動重跑 · '+kind,{timeout:22000},
     t=>simulate(t,0,true,'saved-back-'+kind,false,'同案',true));
-test('會畢回流 · 已觸發送出但原函節點遭替換，標示待查，不重送或關窗',{timeout:16000},
-  t=>simulate(t,0,true,'saved-back-uncertain',false,'原函節點',true));
+test('會畢回流 · 同案原函重建仍辨識成功並關窗一次',{timeout:16000},
+  t=>simulate(t,0,true,'saved-back-end',false,'回流收尾原函節點',true));
 for(const mode of ['重建','唯讀','重畫','重畫訊息','顯示全部','換人','異文','添列','撤欄','改稿','摺疊異文'])
   test('會畢收尾 · 只認本次成功、回報清單、關閉一次 · '+mode,{timeout:16000},
     t=>simulate(t,0,true,'saved-back-end',false,'回流收尾'+mode,true));

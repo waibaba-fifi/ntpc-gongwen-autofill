@@ -250,7 +250,7 @@ test('校網分類和新增依原生監聽器換頁，取消 href 的多餘導�
   assert.deepEqual(f.clicks,['分類','清單新增']);
 });
 
-test('公告模組編號在頁面載入後改為 10 或 23，依目前頁籤選分類並開無效新稿',async t=>{
+test('公告模組編號在頁面載入後改為 10 或 23，依目前頁籤選分類並開新稿（預選有效）',async t=>{
   for(const n of ['10','23']){
     const f=fixture(t);
     for(const base of [f.doc,f.form])for(const el of [base,...base.querySelectorAll('[id]')])

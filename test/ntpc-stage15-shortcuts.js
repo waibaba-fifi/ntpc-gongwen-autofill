@@ -90,8 +90,8 @@ async function fixture(t, role = 'HdlArea', uiButtons = {}) {
     w.close();
     assert.deepEqual(blocked, []);
     assert.equal(listeners.size, 0);
-    assert.ok(messages.every(m => ['NTPC_READ_NOTICE', 'NTPC_DIRECT', 'GWL_FILES', 'GWL_CANCEL'].includes(m.type)),
-      '送校網限試填無效新稿，看範本與存檔不能建立簽辦工作或發布');
+    assert.ok(messages.every(m => ['NTPC_READ_NOTICE', 'NTPC_NOTICE_CARD', 'NTPC_DIRECT', 'GWL_FILES', 'GWL_CANCEL'].includes(m.type)),
+      '送校網限試填新稿（預選有效），看範本與存檔不能建立簽辦工作或發布');
   });
   const list = manifest.content_scripts.find(script => script.matches.includes(url));
   assert.ok(list);
@@ -165,7 +165,7 @@ test('承辦列有送校網、存檔、寄信、簽辦，擬辦預覽移至上�
 });
 
 for (const needEditor of [false,true]) {
-  test('按一次送校網，'+(needEditor?'缺原函時只開文號一次再重讀':'已有原函時直接讀取')+'，核對後只交接一次研習進修無效新稿',async t=>{
+  test('按一次送校網，'+(needEditor?'缺原函時只開文號一次再重讀':'已有原函時直接讀取')+'，核對後只交接一次研習進修新稿（預選有效）',async t=>{
     const f=await fixture(t);
     const post=f.$('.gw-ntpc-post');
     const notice={title:'教師研習',body:'一、示範說明。',code:'159',mode:'html'};
@@ -190,10 +190,11 @@ for (const needEditor of [false,true]) {
     f.press(post);
     await flush();
     const types=needEditor?['NTPC_READ_NOTICE','NTPC_READ_NOTICE','NTPC_DIRECT']:['NTPC_READ_NOTICE','NTPC_DIRECT'];
-    assert.deepEqual(f.messages.map(msg=>msg.type),types);
+    assert.deepEqual(f.messages.filter(m=>m.type!=='NTPC_NOTICE_CARD').map(msg=>msg.type),types);
+    assert.equal(f.messages.at(-2).type,'NTPC_NOTICE_CARD');
     assert.equal(f.opened,needEditor?1:0);
     assert.equal(new Set(f.messages.map(msg=>msg.nonce)).size,types.length);
-    for (const {type,nonce} of f.messages.slice(0,-1)) {
+    for (const {type,nonce} of f.messages.slice(0,-2)) {
       assert.deepEqual(f.messages.find(m=>m.nonce===nonce),{type,nonce,docNo,due});
     }
     const direct=f.messages.at(-1);
@@ -203,10 +204,10 @@ for (const needEditor of [false,true]) {
     assert.equal(fields.querySelector('textarea').value,notice.body);
     assert.equal(fields.querySelector('.gw-notice select').value,notice.code);
     assert.equal(fields.querySelector('.gw-ntpc-trial').disabled,true);
-    assert.match(fields.textContent,/已試填校網無效新稿/);
+    assert.match(fields.textContent,/已試填校網新稿（預選有效）/);
     f.$('.gw-ntpc-close').click();
     await flush();
-    assert.deepEqual(f.messages.map(msg=>msg.type),types);
+    assert.deepEqual(f.messages.filter(msg=>msg.type!=='NTPC_NOTICE_CARD').map(msg=>msg.type),types);
     assert.equal(f.listeners.size,0);
   });
 }
@@ -238,7 +239,7 @@ for (const [reason,waiting,opened,success] of [
     assert.equal(reads,waiting.length+Number(success));
     const expected=Array(reads).fill('NTPC_READ_NOTICE');
     if(success)expected.push('NTPC_DIRECT');
-    assert.deepEqual(f.messages.map(m=>m.type),expected);
+    assert.deepEqual(f.messages.filter(m=>m.type!=='NTPC_NOTICE_CARD').map(m=>m.type),expected);
     assert.equal(new Set(f.messages.map(m=>m.nonce)).size,expected.length);
     if(success)assert.equal(f.messages.at(-1).filesFor,f.messages.at(-2).nonce);
     else assert.equal(f.$('.gw-ntpc-post-fields textarea').value,'');
@@ -434,7 +435,7 @@ test('自校研習對應與臨時選分類都使用本案附件，不沿用別�
     f.press(f.$('.gw-ntpc-post'));await flush();
     const menu=f.$('.gw-notice select');
     if(mode==='manual'){
-      assert.equal(f.messages.length,1);
+      assert.equal(f.messages.at(-1).type,'NTPC_NOTICE_CARD');
       menu.value='731';menu.dispatchEvent(new f.w.Event('change'));
       await f.press(f.$('.gw-ntpc-trial'));await flush();
     }

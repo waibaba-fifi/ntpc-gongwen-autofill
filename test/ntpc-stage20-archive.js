@@ -87,12 +87,18 @@ function fixture(t,mode){
           },95);
         }
         if(phase==='confirm' && mode==='emptyReadConfirmMismatch')
-          r.window.document.querySelector('tr td:nth-child(2)').textContent='1159900009';
+          r.window.document.querySelector('tr td:nth-child(2)').textContent='1159900099';
         if(phase==='editor' && mode==='emptyReadInFlight' && target.tabId===2)await delay(250);
         assert.equal(world,phase==='confirm'?'MAIN':'ISOLATED');
         let result;
         try{result=await r.window.eval('('+func.toString()+')')(...structuredClone(args));}
         catch(e){errors.push(String(e));throw e;}
+        if(mode==='emptyVerifyBatchAria' && phase==='result' && result?.afterConfirm){
+          const old=r.window.document.querySelector('#close-kendo-modal'),fresh=old.cloneNode(true);
+          fresh.onclick=old.onclick;
+          old.onclick=()=>errors.push('點到已被替換的按鈕');
+          old.replaceWith(fresh);
+        }
         if(phase==='preview' && target.tabId===3){
           const d=r.window.document;
           if(mode==='peekLostReply')throw Error('response lost');
@@ -170,7 +176,7 @@ function fixture(t,mode){
       return api.runtime.onMessage.call(structuredClone(m),origin);
     }},storage:{local:storage,onChanged:changes}};
     tabs.set(n,{window:w,key,tab});
-    if(['emptyReadLateOpener','peekLoading'].includes(mode) && link===editor){
+    if((mode==='emptyVerifyBatchAria' && link===annotation) || (['emptyReadLateOpener','peekLoading'].includes(mode) && link===editor)){
       api.tabs.onCreated.fire({...tab,url:'about:blank',openerTabId:undefined});
     }else api.tabs.onCreated.fire(tab);
     return w;
@@ -282,7 +288,7 @@ function fixture(t,mode){
       if(editorId===3 && ['peekIgnored','peekFailed','peekNoBody','peekLostReply','peekHang','peekRetry','peekEdit','peekSwap','peekPin','peekRedirect','peekDialog'].includes(mode)){
         actions.push('原頁未關'+no);
         if(mode==='peekEdit')d.body.insertAdjacentHTML('beforeend','<textarea id="flow-opinion-input">尚未儲存</textarea>');
-        if(mode==='peekSwap')d.querySelector('.desktop-title').textContent='公文文號：1159900009';
+        if(mode==='peekSwap')d.querySelector('.desktop-title').textContent='公文文號：1159900099';
         if(mode==='peekPin')tabs.get(editorId).tab.pinned=true;
         if(mode==='peekRedirect')tabs.get(editorId).key=randomUUID();
         if(mode==='peekDialog')d.body.insertAdjacentHTML('beforeend','<div role="dialog">尚未儲存</div>');
@@ -437,7 +443,14 @@ function fixture(t,mode){
           });
           return;
         }
-        d.querySelector('button').onclick=()=>{
+        if(mode==='emptyVerifyBatchAria'){
+          const box=d.querySelector('.k-window');
+          box.setAttribute('aria-hidden','true');
+          box.classList.add('k-window-formbox');
+          box.innerHTML='<div class="k-window-content" role="dialog"><p>核判存查作業成功！</p><div class="modal-footer"><a role="button" class="btn" id="close-kendo-modal" href="#">關閉</a></div></div>';
+          d.body.insertAdjacentHTML('beforeend','<div class="k-loading-mask"></div><div class="k-window">加簽處理中</div>');
+        }
+        d.querySelector(mode==='emptyVerifyBatchAria'?'#close-kendo-modal':'button').onclick=()=>{
           actions.push('關'+no);d.querySelector('.k-window').remove();
           if(mode==='receiptRedraw'||verifyBatch){
             // 關閉成功提示時原站也會關閉本案並重載原清單，早於背景要求刷新。
@@ -451,7 +464,7 @@ function fixture(t,mode){
     if(reconnect)showForm();
     d.querySelector('.sg-btn a').onclick=()=>{
       actions.push('判'+no);
-      showForm();
+      if(mode!=='emptyReadNoForm')showForm();
     };
     if(editorId===2 && mode==='emptyReadWaiting')d.querySelector('.sg-btn').remove();
   }
@@ -762,7 +775,7 @@ for(const mode of ['emptyVerify','emptyVerifyClosed'])test('加簽與憑證視�
   assert.equal(f.progress.filter(x=>x?.includes('親自完成憑證驗證')).length,1);
   assert.deepEqual(f.errors,[]);
 });
-for(const mode of ['emptyVerifyBatchFast','emptyVerifyBatchRefresh','emptyVerifyBatchModal','emptyVerifyBatchReload'])test(mode,async t=>{
+for(const mode of ['emptyVerifyBatchAria','emptyVerifyBatchFast','emptyVerifyBatchRefresh','emptyVerifyBatchModal','emptyVerifyBatchReload'])test(mode,async t=>{
   const f=fixture(t,mode);
   await f.start(true);
   await f.until(()=>f.state?.message.includes('親自完成憑證驗證'));
@@ -774,6 +787,7 @@ for(const mode of ['emptyVerifyBatchFast','emptyVerifyBatchRefresh','emptyVerify
     await f.until(()=>f.state?.status==='done');
     assert.deepEqual([...f.state.done],['1159900001','1159900003']);
     assert.equal(f.calls.filter(x=>x==='confirm').length,2);
+    if(mode==='emptyVerifyBatchAria')assert.deepEqual(f.actions.filter(x=>x.startsWith('關')),['關1159900001','關1159900003']);
   }else{
     await f.until(()=>f.state?.status==='paused' && f.doc.querySelector('.gw-archive-progress')?.textContent.includes('繼續'));
     assert.deepEqual([...f.state.unknown],['1159900001']);
@@ -1513,3 +1527,14 @@ for(const mode of ['batch','single','receiptRedraw','mixed','onlySelect','mail',
     assert.deepEqual(f.errors,[]);
   });
 }
+
+test('未出現歸檔註記時不重按，不誤報欄位不一致或已送待查',async t=>{
+  const f=fixture(t,'emptyReadNoForm');
+  await f.start(false);
+  await f.until(()=>f.state?.message.includes('未連接到歸檔註記'),26000);
+  assert.match(f.state.message,/尚未按確定/);
+  assert.doesNotMatch(f.state.message,/結果待查|未取得一致/);
+  assert.equal(f.calls.filter(x=>x==='confirm').length,0);
+  assert.equal(f.actions.filter(x=>x.startsWith('判')).length,1);
+  assert.deepEqual(f.errors,[]);
+});

@@ -278,7 +278,7 @@ async function fixture(t, withList = false,decidedPost=false) {
       }
       if(!['post','postCopy'].includes(withList)||!['NTPC_DIRECT','NTPC_FILL'].includes(m.type))
         assert.doesNotMatch(JSON.stringify(m),/示範教師研習|報名/);
-      else assert.deepEqual(m.notice,{title:'示範教師研習',body:route.expectedNoticeBody??'一、請於116年1月4日前報名。\n二、第二項示範。',code:'159',mode:'html'});
+      else assert.deepEqual(m.notice,{title:route.expectedNoticeTitle??'示範教師研習',body:route.expectedNoticeBody??'一、請於116年1月4日前報名。\n二、第二項示範。',code:'159',mode:'html'});
     }
     assert.equal(unit.textContent,'保留單位原稿');
   });
@@ -754,6 +754,62 @@ for (const [name,change] of [
   assert.equal(tools.routes(),0);
 });
 
+test('原函直接選公告類別，再按試填公告才跳轉，原函回報附件與試填結果',async t=>{
+  const {q,press,$,route,messages}=await fixture(t,'post');
+  const board=q('.gw-ntpc-post').ownerDocument.defaultView.GW_SCHOOL;
+  q('.gw-ntpc-post').ownerDocument.defaultView.GW_SCHOOL={...board,categories:{159:'研習進修'},home:'https://www.chshs.ntpc.edu.tw/platform/home.php',routes:{}};
+  await press(q('.gw-ntpc-post'));
+  for(let n=0;n<160&&!$('section select[aria-label="公告類別"]');n++)await delay(25);
+  const select=$('section select[aria-label="公告類別"]');
+  assert.ok(select);
+  const box=select.parentElement;
+  assert.match(box.textContent,/按「試填公告」跳到校網/);
+  assert.match(box.textContent,/已取回 0 件/);
+  assert.equal(messages.filter(m=>m.type==='NTPC_NOTICE_FILES').length,1);
+  assert.equal(messages.filter(m=>m.type==='NTPC_DIRECT').length,0);
+  assert.equal(q('#gw-ntpc-dialog').style.display,'none');
+  box.querySelector('input').value=route.expectedNoticeTitle='測試研習新標題';
+  box.querySelector('textarea').value=route.expectedNoticeBody='測試研習新說明';
+  select.value='159';select.onchange();box.querySelector(':scope > button:last-child').click();
+  for(let n=0;n<160&&!route.focused.length;n++)await delay(25);
+  assert.equal(messages.filter(m=>m.type==='NTPC_DIRECT').length,1);
+  assert.match(box.textContent,/已取回 0 件/);
+  assert.equal(route.focused.length,1);
+  assert.ok(route.school.querySelector('#pt_acti1').checked);
+  assert.equal(route.school.querySelector('#TB_pt_name').value,route.expectedNoticeTitle);
+});
+
+test('校網在原函關閉未試填的草稿，清單不再彈窗也不跳轉',async t=>{
+  const {q,$,press,route,messages}=await fixture(t,'post');
+  await press(q('.gw-ntpc-post'));
+  for(let i=0;i<160&&!$('.gw-transfer-progress button');i++)await delay(10);
+  $('.gw-transfer-progress button').click();
+  for(let i=0;i<180&&!$('.gw-notice-card input');i++)await delay(20);
+  $('.gw-notice-card > button').click();
+  for(let i=0;i<40&&q('#gw-ntpc-dialog');i++)await delay(20);
+  assert.equal(q('#gw-ntpc-dialog'),null);
+  assert.equal($('.gw-notice-card'),null);
+  assert.equal(messages.some(m=>m.type==='NTPC_DIRECT'),false);
+  assert.equal(route.focused.length,0);
+});
+
+test('校網已配對分類仍可在原函進度列選編輯草稿，改完才試填',async t=>{
+  const {q,$,press,route,messages}=await fixture(t,'post');
+  await press(q('.gw-ntpc-post'));
+  for(let i=0;i<160&&!$('.gw-transfer-progress button');i++)await delay(10);
+  $('.gw-transfer-progress button').click();
+  for(let i=0;i<180&&!$('.gw-notice-card input');i++)await delay(20);
+  const box=$('.gw-notice-card');
+  assert.equal(box.querySelector('[aria-label="公告類別"]').value,'159');
+  assert.equal(q('#gw-ntpc-dialog').style.display,'none');
+  assert.equal(messages.some(m=>m.type==='NTPC_DIRECT'),false);
+  box.querySelector('input').value=route.expectedNoticeTitle='編輯後的測試研習';
+  box.querySelector(':scope > button:last-child').click();
+  for(let i=0;i<160&&!route.focused.length;i++)await delay(25);
+  assert.equal(route.school.querySelector('#TB_pt_name').value,route.expectedNoticeTitle);
+  assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
+});
+
 test('送校網只讀同案原函並自動試填，保留既有擬辦草稿，不送件',async t=>{
   const {q,$,press,edit,field,messages,route}=await fixture(t,'post');
   press('.fab-sign');
@@ -762,19 +818,18 @@ test('送校網只讀同案原函並自動試填，保留既有擬辦草稿，�
   assert.equal(q('#gw-ntpc-dialog'),null);
   await press(q('.gw-ntpc-post'));
   for(let i=0;i<100&&!messages.some(m=>m.type==='NTPC_FILL');i++)await delay(30);
-  assert.equal(q('.gw-ntpc-post-fields input').value,'示範教師研習',q('.gw-ntpc-post-fields').textContent);
-  assert.equal(q('.gw-ntpc-post-fields textarea').value,'一、請於116年1月4日前報名。\n二、第二項示範。');
-  assert.equal(q('.gw-ntpc-trial').disabled,true);
+  assert.equal($('.gw-notice-card [aria-label="公開標題"]').textContent,'示範教師研習');
+  assert.equal($('.gw-notice-card [aria-label="內容"]').textContent,'一、請於116年1月4日前報名。\n二、第二項示範。');
   assert.equal(q('.gw-ntpc-editor'),null);
-  assert.deepEqual(messages.slice(0,6).map(m=>m.type),['NTPC_READ_NOTICE','NTPC_IDENTIFY','NTPC_SOURCE_CURRENT','NTPC_NOTICE_TEXT','NTPC_SOURCE_CURRENT','NTPC_DIRECT']);
+  assert.deepEqual(messages.filter(m=>!['NTPC_NOTICE_CARD','NTPC_NOTICE_FILES'].includes(m.type)).slice(0,6).map(m=>m.type),['NTPC_READ_NOTICE','NTPC_IDENTIFY','NTPC_SOURCE_CURRENT','NTPC_NOTICE_TEXT','NTPC_SOURCE_CURRENT','NTPC_DIRECT']);
   assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
   for(let n=0;n<60 && !route.focused.length;n++)await delay(25);
   assert.equal(route.school.querySelector('#TB_pt_name').value,'示範教師研習');
-  assert.equal(route.school.querySelector('#pt_acti2').checked,true);
+  assert.equal(route.school.querySelector('#pt_acti1').checked,true);
   assert.deepEqual(route.focused,[[3,{active:true}]]);
   assert.equal($('textarea').value,'擬辦草稿');
   assert.equal(field.textContent,'');
-  q('.gw-ntpc-close').click();
+  for(let i=0;i<40 && q('#gw-ntpc-dialog');i++)await delay(20);
   assert.equal(q('#gw-ntpc-dialog'),null);
 });
 for(const mode of ['loading','pending','loadingWithOld','heading','body'])test('校網等待同案原函，僅試填一次 '+mode,async t=>{
@@ -796,7 +851,7 @@ for(const mode of ['loading','pending','loadingWithOld','heading','body'])test('
   assert.equal(links,0);
   assert.equal(messages.filter(m=>m.type==='NTPC_DIRECT').length,1);
   assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
-  assert.equal(route.school.querySelector('#pt_acti2').checked,true);
+  assert.equal(route.school.querySelector('#pt_acti1').checked,true);
   assert.deepEqual(route.focused,[[3,{active:true}]]);
 });
 test('送校網遇不同文號只保留清單標題，不讀其他案件，不改原函視窗',async t=>{
@@ -897,12 +952,12 @@ for(const number of ['11','10'])test('承辦按一次送校網，自動開原函
   q('tbody a').addEventListener('click',e=>{e.preventDefault();trace.push('原函');route.tabs=editors;});
   press(q('.gw-ntpc-post'));
   for(let n=0;n<100 && !route.focused.length;n++)await delay(25);
-  assert.deepEqual(trace,['原函','研習進修','新增'],q('.gw-notice [role=status]').textContent);
+  assert.deepEqual(trace,['原函','研習進修','新增'],messages.map(m=>m.type).join(','));
   assert.deepEqual(route.focused,[[3,{active:true}]]);
   assert.equal(at('#TB_pt_name').value,'示範教師研習');
   assert.match(at('[name=TB_pt_detail]').value,/第二項示範/);
-  assert.equal(at('#pt_acti2').checked,true);
-  assert.equal(at('#pt_acti1').checked,false);
+  assert.equal(at('#pt_acti1').checked,true);
+  assert.equal(at('#pt_acti2').checked,false);
   assert.equal(field.textContent,'');
   assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
   assert.ok(!messages.some(m=>/^GW[SL]_/.test(m.type)));
@@ -1437,24 +1492,26 @@ async function noticeTransfer(t,mode='ok',sourceName,declaredName){
   await press(q('.gw-ntpc-post'));
   for(let n=0;n<240&&!route.focused.length;n++)await delay(30);
   const review=shadows.get(school.querySelector('#gw-ntpc-notice-review'));
-  assert.ok(review,JSON.stringify(messages.map(m=>m.type))+' '+q('.gw-ntpc-post-fields').textContent.slice(-95));
+  assert.ok(review,JSON.stringify(messages.map(m=>m.type))+' '+f.$('.gw-notice-card')?.textContent.slice(-95));
   const btn=txt=>[...review.querySelectorAll('button')].find(b=>b.textContent===txt);
   const publish=btn('正式發布');
   assert.ok(publish);
-  assert.equal(school.querySelector('#pt_acti2').checked,true);
+  assert.equal(school.querySelector('#pt_acti1').checked,true);
   assert.equal(clicks,0);
   assert.equal(school.body.textContent.includes(name),false);
   assert.equal(messages.filter(m=>m.type==='NTPC_NOTICE_FILES').length,1);
   assert.ok(messages.every(m=>!JSON.stringify(m).includes('EditorFileIO')));
   for (const call of calls)assert.deepEqual(call,[new URL(editor).origin,'same-origin','error','include','no-store']);
-  return {...f,school,review,publish,received,slots,nativeFiles,btn,calls,name,content,resume,clicks:()=>clicks};
+  const noticeResult=()=>f.$('.gw-notice-card [role=status]')?.textContent||'';
+  for(let i=0;i<100&&noticeResult().includes('正在試填');i++)await delay(50);
+  return {...f,noticeResult,school,review,publish,received,slots,nativeFiles,btn,calls,name,content,resume,clicks:()=>clicks};
 }
 async function checkNative(f,names){
   const read=()=>f.nativeFiles().map(file=>file.name);
   for(let i=0;i<100 && (JSON.stringify(read())!==JSON.stringify(names) || f.publish.disabled);i++)await delay(10);
   assert.deepEqual(read(),names,f.review.textContent);
   assert.deepEqual(f.slots().map(s=>s.files.length),f.slots().map((_,i)=>i<names.length?1:0));
-  assert.equal(f.school.querySelector('#pt_acti2').checked,true);
+  assert.equal(f.school.querySelector('#pt_acti1').checked,true);
   assert.equal(f.clicks(),0);
 }
 test('切換公告分類後附件頁籤比內文晚到，只開稿一次，原生附件欄確實有檔案',async t=>{
@@ -1479,19 +1536,18 @@ test('校網自動帶入首次開啟的原生附件欄，模擬正式發布沿�
   assert.equal(f.received.length,1);
   assert.equal(f.nativeFiles()[0],file);
 });
-test('校網自動帶入後，原生欄位遭同名同大小檔案取代，不覆寫也不提交',async t=>{
+test('校網自動帶入後，原生欄位重建同名同大小檔案，模擬發布沿用現有檔案',async t=>{
   const f=await noticeTransfer(t);
   await checkNative(f,[f.name]);
   const foreign=new f.school.defaultView.File(['x'.repeat(f.content.length)],f.name);
   f.slots()[0].files=[foreign];
   const writes=f.received.length;
   await f.press(f.publish);
-  assert.equal(f.clicks(),0);
-  assert.equal(f.school.querySelector('#pt_acti2').checked,true);
+  assert.equal(f.clicks(),1);
   assert.equal(f.received.length,writes);
   assert.equal(f.nativeFiles()[0],foreign);
 });
-test('已決待歸校網取用同案原函與來文附件，只試填無效稿',async t=>{
+test('已決待歸校網取用同案原函與來文附件，只試填有效新稿',async t=>{
   const f=await noticeTransfer(t,'decided');
   assert.ok(f.q('.gw-ntpc-decided .gw-ntpc-post'));
   assert.equal(f.q('.gw-ntpc-sign'),null);
@@ -1499,7 +1555,7 @@ test('已決待歸校網取用同案原函與來文附件，只試填無效稿',
   assert.equal(f.clicks(),0);
   assert.ok(!f.messages.some(m=>m.type==='GWA_CONTROL'));
 });
-test('承辦送校網 → 讀回無效稿與原生附件欄 → 調整順序 → 模擬正式發布一次',async t=>{
+test('承辦送校網 → 讀回有效新稿與原生附件欄 → 調整順序 → 模擬正式發布一次',async t=>{
   const f=await noticeTransfer(t,'two');
   assert.equal(f.calls.length,2);
   const names=()=>[...f.review.querySelectorAll('.order-name')].map(n=>n.value);
@@ -1563,7 +1619,7 @@ test('校網部分檔案為內部資料，其餘檔案先進原生欄位，未�
   assert.deepEqual(f.nativeFiles().map(file=>file.name),['附件日程.pdf']);
   assert.match(f.review.textContent,/校網附件欄已帶入 1 件/);
   assert.match(f.review.textContent,/有 1 件未自動帶入/);
-  assert.equal(f.school.querySelector('#pt_acti2').checked,true);
+  assert.equal(f.school.querySelector('#pt_acti1').checked,true);
   assert.equal(f.publish.disabled,true);
   assert.equal(f.clicks(),0);
 });
@@ -1598,7 +1654,7 @@ test('校網機關代碼 · 原函說明有個資字眼的空白名冊可帶入�
   assert.equal(f.publish.disabled,false);
   assert.equal(f.clicks(),0);
 });
-test('校網機關代碼 · 附件欄的名冊名稱優先於 PDF 標題並提醒，帶入無效稿且不發布',async t=>{
+test('校網機關代碼 · 附件欄的名冊名稱優先於 PDF 標題並提醒，帶入有效新稿且不發布',async t=>{
   const f=await noticeTransfer(t,'links',agencySerial,'示範講師名冊（'+agencySerial+'）');
   await checkNative(f,['示範講師名冊.pdf']);
   const note=f.review.querySelector('.notice-file-reminder');
@@ -1642,11 +1698,11 @@ test('校網首次開案等待期間同案補載說明，使用最新內文試�
   route.expectedNoticeBody='一、測試活動補充說明。\n二、第二項示範。';
   for(let i=0;i<120 && !route.focused.length;i++)await delay(30);
   assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
-  assert.match(q('.gw-ntpc-post-fields textarea').value,/測試活動補充說明/);
-  assert.equal(route.school.querySelector('#pt_acti2').checked,true);
+  assert.match(messages.find(m=>m.type==='NTPC_FILL').notice.body,/測試活動補充說明/);
+  assert.equal(route.school.querySelector('#pt_acti1').checked,true);
   assert.equal(route.focused.length,1);
 });
-test('校網流水號 · 同案 PDF 讀標題與連結，只將安全副本名帶入無效稿',async t=>{
+test('校網流水號 · 同案 PDF 讀標題與連結，只將安全副本名帶入有效新稿',async t=>{
   const f=await noticeTransfer(t,'links',speedSerial);
   assert.equal(f.calls.length,1);
   const edit=f.review.querySelector('.order-row .order-name');
@@ -1655,7 +1711,7 @@ test('校網流水號 · 同案 PDF 讀標題與連結，只將安全副本名�
   assert.equal(edit.value,'示範校園閱讀研習實施計畫.pdf');
   assert.match(f.school.querySelector('[name=TB_pt_detail]').value,/https:\/\/forms\.gle\/ExampleDemo/);
   assert.equal(f.review.textContent.includes(speedSerial),false);
-  assert.match(f.q('.gw-ntpc-trial').closest('fieldset').querySelector('[role=status]').textContent,/校網附件欄已帶入 1 件/);
+  assert.match(f.noticeResult(),/校網附件欄已帶入 1 件/);
   await checkNative(f,[edit.value]);
   assert.equal(f.review.querySelector('.order-original').disabled,true);
   await checkNative(f,['示範校園閱讀研習實施計畫.pdf']);
@@ -1676,7 +1732,7 @@ for(const [kind,mode,name,fetched] of [
   assert.equal(f.calls.length,fetched);
   assert.equal(f.review.querySelectorAll('.order-row').length,0);
   assert.match(f.review.textContent,/有 1 件未自動帶入/);
-  assert.match(f.q('.gw-ntpc-trial').closest('fieldset').querySelector('[role=status]').textContent,/有 1 件未自動帶入/);
+  assert.match(f.noticeResult(),/有 1 件未自動帶入/);
   assert.equal(f.publish.disabled,true);
   assert.equal(f.received.length+f.clicks(),0);
 });
@@ -1716,16 +1772,17 @@ test('校網自動帶入後移除一件並清空其餘附件，原生欄位同�
   await f.press(f.btn('清空待附檔'));
   await checkNative(f,[]);
 });
-test('試填成功後稿件被修改，保留原生附件但舊核對區不能再提交',async t=>{
+test('試填後修改標題可沿用原生附件模擬發布',async t=>{
   const f=await noticeTransfer(t);
   await checkNative(f,[f.name]);
   const [file]=f.nativeFiles(),writes=f.received.length;
   const title=f.school.querySelector('#TB_pt_name');
   title.value='不同公告';
   title.dispatchEvent(new f.school.defaultView.Event('input',{bubbles:true}));
-  assert.equal(f.school.querySelector('#gw-ntpc-notice-review'),null);
+  assert.ok(f.school.querySelector('#gw-ntpc-notice-review'));
   await f.press(f.publish);
-  assert.equal(f.clicks(),0);
+  assert.equal(f.clicks(),1);
+  assert.equal(title.value,'不同公告');
   assert.equal(f.received.length,writes);
   assert.equal(f.nativeFiles()[0],file);
 });
@@ -2217,10 +2274,9 @@ test('校網原函有承辦單位敘述與活動洽詢電話，保留二層項�
   assert.equal(w.GW_SPEED_READER.readNotice(w.document).body,route.expectedNoticeBody);
   await press(q('.gw-ntpc-post'));
   for(let n=0;n<280&&!route.focused.length;n++)await delay(25);
-  assert.equal(q('.gw-ntpc-post-fields textarea').value,route.expectedNoticeBody,
-    q('.gw-ntpc-post-fields .gw-note[role=status]').textContent+' '+messages.map(m=>m.type).join(','));
-  assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1,q('#gw-ntpc-dialog').textContent.slice(-250));
-  assert.equal(route.school.querySelector('#pt_acti2').checked,true);
+  assert.equal(messages.find(m=>m.type==='NTPC_FILL').notice.body,route.expectedNoticeBody);
+  assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
+  assert.equal(route.school.querySelector('#pt_acti1').checked,true);
   assert.equal(messages.some(m=>/^GW[SL]_START/.test(m.type)),false);
 });
 
@@ -2236,10 +2292,10 @@ test('送校網自動略過純來函依據，保留報名、項次及原函，�
     assert.equal(clean(raw),raw);
   await press(q('.gw-ntpc-post'));
   for(let n=0;n<90&&!route.focused.length;n++)await delay(25);
-  assert.deepEqual(route.focused,[[3,{active:true}]],q('#gw-ntpc-dialog').textContent.slice(-240));
-  assert.equal(q('.gw-ntpc-post-fields textarea').value,'一、請於116年1月4日前報名。\n二、第二項示範。');
+  assert.deepEqual(route.focused,[[3,{active:true}]],messages.map(m=>m.type).join(','));
+  assert.equal(messages.find(m=>m.type==='NTPC_FILL').notice.body,'一、請於116年1月4日前報名。\n二、第二項示範。');
   assert.equal(first.previousElementSibling.textContent,original);
-  assert.equal(route.school.querySelector('#pt_acti2').checked,true);
+  assert.equal(route.school.querySelector('#pt_acti1').checked,true);
   assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
 });
 
@@ -3043,7 +3099,7 @@ for(const count of [0,1,2])for(const resume of [true,false]){
   });
 }
 
-test('附件連結 · 真 PDF 註解自動加到無效稿，去重、改名、移除、復原與模擬提交',async t=>{
+test('附件連結 · 真 PDF 註解自動加到有效新稿，去重、改名、移除、復原與模擬提交',async t=>{
   const f=await noticeTransfer(t,'links');
   const q=selector=>f.review.querySelector(selector);
   const body=f.school.querySelector('[name=TB_pt_detail]');
@@ -3079,7 +3135,7 @@ test('附件連結 · 真 PDF 註解自動加到無效稿，去重、改名、�
   await f.press(q('.order-reset'));
   assert.match(body.value,/研習報名表/);
   assert.equal(count(),1);
-  assert.equal(f.school.querySelector('#pt_acti2').checked,true);
+  assert.equal(f.school.querySelector('#pt_acti1').checked,true);
   await checkNative(f,[q('.order-name').value]);
   assert.equal(f.publish.disabled,false,f.review.textContent);
   const writes=f.received.length;
@@ -3383,7 +3439,7 @@ for(const mode of ['copygif','copybmp','copywebp','copyodg','copyodf','copyDefau
     const off=['copyOff','copyLegacyOff'].includes(mode);
     const saved=!off&&!['copyChanged','copyNoExport'].includes(mode);
     const count=mode==='copyTwo'?2:1;
-    for(let i=0;i<80&&q('.gw-ntpc-trial').closest('fieldset').querySelector('[role=status]').textContent.includes('正在核對');i++)await delay(50);
+    for(let i=0;i<80&&f.noticeResult().includes('正在核對');i++)await delay(50);
     assert.equal(f.calls.length,count);
     assert.equal(route.originals,saved?1:0,JSON.stringify(messages.map(m=>m.type)));
     assert.equal(route.names.length,saved?count+1:0,JSON.stringify(messages.map(m=>m.type)));
@@ -3392,7 +3448,7 @@ for(const mode of ['copygif','copybmp','copywebp','copyodg','copyodf','copyDefau
     assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
     assert.equal(messages.filter(m=>m.type==='NTPC_NOTICE_COPY').length,off?0:1);
     assert.equal(messages.some(m=>['NTPC_MAIL_EML','GWL_START','GWS_START'].includes(m.type)),false);
-    const note=q('.gw-ntpc-trial').closest('fieldset').querySelector('[role=status]').textContent;
+    const note=f.noticeResult();
     if(saved){
       assert.equal(new Set(route.names.map(n=>n.split('/').slice(0,-1).join('/'))).size,1);
       assert.ok(route.names.at(-1).endsWith('/原函.pdf'));
@@ -3427,7 +3483,7 @@ test('校網登入後接續選公告模組、試填主旨說明和附件，存�
 });
 test('校網試填同步存檔後再存檔，原函附件及歷程不再次下載',async t=>{
   const f=await noticeTransfer(t,'copyHistoryThenSave');
-  assert.deepEqual([...f.q('.gw-notice-tools').children].map(el=>el.textContent),['複製內文','複製無障礙 HTML']);
+  assert.deepEqual([...f.$('.gw-notice-card .gw-notice-tools').children].map(el=>el.textContent),['複製內文','複製無障礙 HTML']);
   assert.equal(f.clicks(),0);
   await verifyNoSecondDownload(f);
   assert.equal(f.calls.length,1);
@@ -3440,7 +3496,7 @@ for(const mode of ['copyHistoryReuse','copyHistoryReuseMissing','copyHistoryReus
     const serial=mode.endsWith('Serial');
     const f=await noticeTransfer(t,mode,serial?speedSerial:undefined), {route,messages}=f;
     if(serial)assert.equal(f.review.querySelector('.order-row .order-name')?.value,'附件1.pdf');
-    const note=()=>f.q('.gw-ntpc-trial').closest('fieldset').querySelector('[role=status]').textContent;
+    const note=()=>f.noticeResult();
     for(let i=0;i<100 && note().includes('正在核對');i++)await delay(50);
     const missing=mode.endsWith('Missing');
     assert.equal(route.localReads,missing?2:1,note());
@@ -3449,7 +3505,7 @@ for(const mode of ['copyHistoryReuse','copyHistoryReuseMissing','copyHistoryReus
     assert.equal(route.names.length,missing?1:0,note());
     assert.equal(f.calls.length,1);
     await checkNative(f,[serial?'附件1.pdf':f.name]);
-    assert.equal(f.school.querySelector('#pt_acti2').checked,true);
+    assert.equal(f.school.querySelector('#pt_acti1').checked,true);
     assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
     assert.equal(messages.some(m=>['CH_GMAIL_DRAFT','NTPC_MAIL_EML','GWL_START','GWS_START'].includes(m.type)),false);
     assert.match(note(),mode.endsWith('Conflict')?/內容不同/:missing?/補存 1 件，沿用歷程/:/補存 0 件，沿用歷程/);
@@ -3466,7 +3522,7 @@ test('校網與同步存檔共用附件欄中文名，保留含交通等括號�
 for(const mode of ['copyHistory','copyHistoryWrong','copyHistoryWait','copyHistoryNamed']){
   test('送校網同步存檔 · 原函、歷程僅留本機，僅帶入來文附件 · '+mode,async t=>{
     const f=await noticeTransfer(t,mode);
-    const note=()=>f.q('.gw-ntpc-trial').closest('fieldset').querySelector('[role=status]').textContent;
+    const note=()=>f.noticeResult();
     for(let i=0;i<100&&note().includes('正在核對');i++)await delay(50);
     assert.equal(f.route.originals,1);
     assert.equal(f.route.printed,1,note());
@@ -3475,7 +3531,7 @@ for(const mode of ['copyHistory','copyHistoryWrong','copyHistoryWait','copyHisto
     assert.equal(f.route.names.length,3,note());
     assert.equal(f.calls.length,1);
     await checkNative(f,[f.review.querySelector('.order-row .order-name').value]);
-    assert.equal(f.school.querySelector('#pt_acti2').checked,true);
+    assert.equal(f.school.querySelector('#pt_acti1').checked,true);
     assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,1);
     assert.equal(f.messages.filter(m=>m.type==='NTPC_HISTORY_EXPORT').length,1);
     assert.equal(f.messages.filter(m=>m.type==='NTPC_MAIL_EML').length,0);
@@ -3584,7 +3640,7 @@ for(const kind of ['partial','subject','long','truncated','hidden']){
     for(let n=0;n<60&&!editor.querySelector('.gw-transfer-progress');n++)await delay(10);
     assert.match(editor.querySelector('.gw-transfer-progress')?.textContent||'',/公告與附件/);
     for(let n=0;n<140&&!route.focused.length;n++)await delay(25);
-    const field=q('.gw-ntpc-post-fields');
+    const field=editor.querySelector('.gw-notice-card');
     const fill=messages.filter(m=>m.type==='NTPC_FILL');
     assert.equal(fill.length,1,field.textContent.slice(-350));
     assert.equal(fill[0].warning,kind==='hidden'?'partial':kind);
@@ -3594,8 +3650,8 @@ for(const kind of ['partial','subject','long','truncated','hidden']){
     if(kind==='truncated')assert.equal(body.length,30000);
     if(kind==='subject')assert.equal(body,'示範教師研習');
     assert.doesNotMatch(body,/不應試填|請核對原函|暫用主旨|超過校網試填/);
-    assert.equal(route.school.querySelector('#pt_acti2').checked,true);
-    assert.match(field.textContent,/請核對|暫用主旨/);
+    assert.equal(route.school.querySelector('#pt_acti1').checked,true);
+    assert.match(field.textContent,/公告草稿/);
     assert.equal(route.focused.length,1);
     assert.equal(q('.gw-transfer-progress'),null);
     assert.equal(editor.querySelector('.gw-transfer-progress'),null);

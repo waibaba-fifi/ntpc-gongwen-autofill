@@ -56,7 +56,7 @@ test('可檢核公告用 PDF、ODF、Office、圖片，沿用圖片替代文字�
 
 test('原格式附件可供校網選用',t=>{
   const {review,file}=fixture(t);
-  for(const suffix of ['RTF','txt','csv','zip','rar','7z','odg','odf']){
+  for(const suffix of ['RTF','txt','csv','ics','ppsx','mp4','tiff','zip','rar','7z','odg','odf']){
     const original=file('範例.'+suffix);
     assert.ok(review([original]).ok,suffix);
   }
@@ -120,7 +120,7 @@ test('未開附件頁籤可驗證無附件的新稿，選檔時應請本人先�
   assert.ok(!pending.ok && !pending.verify());
   assert.match(pending.message, /頁籤/);
   section.innerHTML = slot(0) + zip;
-  assert.ok(!empty.verify());
+  assert.ok(empty.verify());
   section.remove();
   assert.ok((await attach(form, [], () => true)).ok);
 });
@@ -149,7 +149,7 @@ test('開過附件頁籤後無附件也要檢查表單，之後若選了 ZIP 就
   assert.ok(!(await attach(form, [], () => true)).ok);
 });
 
-test('正式操作每欄只配置一檔，依序核對，任何檔案更換均停止', async (t) => {
+test('正式操作每欄只配置一檔，依序核對，同名同大小重建可繼續', async (t) => {
   const { attach, form, byIndex, file } = fixture(t);
   const files = [file('議程.pdf'), file('簡章.pdf')];
   const res = await attach(form, files, () => true);
@@ -159,6 +159,8 @@ test('正式操作每欄只配置一檔，依序核對，任何檔案更換均�
     assert.equal(byIndex(i).files[0], files[i]);
   }
   byIndex(0).files = [file('議程.pdf')];
+  assert.ok(res.verify());
+  byIndex(0).files = [file('其他.pdf')];
   assert.ok(!res.verify());
 });
 
@@ -197,7 +199,7 @@ test('加欄入口可能送出、導向外站、名稱不符、位於區外或�
   assert.equal(clicks, 0);
 });
 
-test('一次加欄未恰好增加一個空欄時就停止，不重試、不配置檔案', async (t) => {
+test('一次可加多個空欄，沒有新增或序號錯誤不寫檔', async (t) => {
   const { attach, section, form, file, byIndex } = fixture(t);
   for (const html of ['', slot(1) + slot(2), slot(2)]) {
     section.innerHTML = slot(0) + zip + more.replace('#', 'javascript:void(0);');
@@ -207,9 +209,10 @@ test('一次加欄未恰好增加一個空欄時就停止，不重試、不配�
       section.insertAdjacentHTML('beforeend', html);
     });
     const res = await attach(form, [file('甲.pdf'), file('乙.pdf')], () => true);
-    assert.ok(!res.ok && !res.verify());
+    const added=html===slot(1)+slot(2);
+    assert.equal(res.ok && res.verify(),added);
     assert.equal(clicks, 1);
-    assert.equal(byIndex(0).files.length, 0);
+    assert.equal(byIndex(0).files.length, Number(added));
   }
 });
 

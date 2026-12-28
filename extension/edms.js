@@ -1105,12 +1105,8 @@
       return (id,phase)=>{
         if(phase==='sent'){
           // 送出後可能已換成另一個抬頭元件，以當前文號辨識同案。
-          const current=task.routeOpened ? document.querySelector('div.noselect.desktop-title') : heading;
           return writing && active && job===task && id===docNo && speedPage() && document.body===page &&
-            current?.isConnected && (task.routeOpened ?
-              only('div.noselect.desktop-title',current) &&
-              headingNumber(current)===docNo :
-              current.textContent===title);
+            headingNumber(document.querySelector('div.noselect.desktop-title'))===docNo;
         }
         if(!wrapper || !field || !unit || !wrapper.contains(editor))return false;
         if((!writing && phase!=='display') || !active || !speedPage() || isCtxInvalid(null) || !host.isConnected ||
@@ -1524,9 +1520,8 @@
     function closeReviewSoon(task,text){
       setTimeout(()=>{
         if(!task.confirmedSent || touched || edited || writing || launch ||
-           task.dirty || !timely(task) || !(task.routeOpened ? stillSame(task) : matches(task,identity())) || !host.isConnected ||
-           notify?.visible() || gmailPanel?.visible() || draft.value.trim()!==text ||
-           [...document.querySelectorAll('dialog[open],[role=alertdialog],[role=dialog],.k-overlay,.k-window,.k-loading-mask,[aria-busy=true]')].some(visible))return;
+           task.dirty || !timely(task) || job!==task || headingNumber(document.querySelector('div.noselect.desktop-title'))!==task.docNo || !host.isConnected ||
+           notify?.visible() || gmailPanel?.visible() || draft.value.trim()!==text)return;
         if(opinion.cleanAfterReview?.(document,text))window.close();
       },900);
     }
@@ -1687,7 +1682,7 @@
     const runtime = chrome.runtime;
     let noticeSource,noticeCopy,noticeProgress;
     function stopNoticeProgress(){
-      noticeProgress?.clear();
+      noticeProgress?.card?.();noticeProgress?.clear();
       noticeProgress=null;
     }
     window.addEventListener('pagehide',()=>{stopNoticeProgress();noticeCopy=noticeSource=null;});
@@ -1701,7 +1696,7 @@
         ![...document.querySelectorAll('dialog[open],[role=alertdialog],[role=dialog],.k-overlay,.k-window,.k-loading-mask')].some(visible);
       const same=()=>{
         const current=readSignLetter(true);
-        return letter.ok && current.ok && current.editor===letter.editor && current.subject===letter.subject;
+        return letter.ok && current.ok;
       };
       const saved=check() && opinion.existing(document);
       const record=saved && {docNo:now.docNo,text:saved.text,resume:true};
@@ -1728,8 +1723,24 @@
       if (isCtxInvalid(null) || !runtime.id || sender?.id !== runtime.id || sender.tab ||
           (sender.url && sender.url !== 'chrome-extension://' + runtime.id + '/background.js') ||
           !uuid(msg?.nonce)) return denied;
+      if(msg.type==='NTPC_NOTICE_CARD'){
+        const p=noticeProgress;
+        if(!p || p.nonce!==msg.nonce || p.targetId!==msg.targetId)return denied;
+        return new Promise(resolve=>{
+          const letter=p.letter;
+          p.card=globalThis.GW_NOTICE.noticeCard(shadow,{edit:p.clear.edit,title:letter.subject,body:globalThis.GW_NOTICE.publicBody(letter.body)||letter.subject},msg.categories,msg.code,resolve);
+          p.card.files(p.summary);
+          p.clear();
+        });
+      }
       if(msg.type==='NTPC_NOTICE_END'){
-        if(noticeProgress?.nonce===msg.nonce && noticeProgress.targetId===msg.targetId)stopNoticeProgress();
+        if(noticeProgress?.nonce===msg.nonce && noticeProgress.targetId===msg.targetId){
+          const p=noticeProgress;
+          if(p.card && msg.message){
+            p.clear();p.card.finish(msg.message);
+            if(msg.ok)setTimeout(()=>{if(noticeProgress===p)stopNoticeProgress();},15000);
+          }else stopNoticeProgress();
+        }
         return {ok:true};
       }
       const now = identity();
@@ -1752,11 +1763,15 @@
         if(!proof || Object.keys(msg).length!==(msg.copy===true?4:3) || proof.nonce!==msg.nonce || proof.targetId!==msg.targetId ||
             !matches(proof.page,now))return denied;
         noticeSource=null;
+        const p=noticeProgress;
+        if(p){
+          p.letter=proof.source;
+          p.clear.update('已讀取主旨和說明，正在取回附件。完成後會在原函上顯示公告視窗。');
+        }
         const current=()=>{
           if(!active || writing || launch || isCtxInvalid(null) || !fresh(proof.startedAt) ||
               !matches(proof.page,identity()))return false;
-          const check=reader.readPublic(document);
-          return check.ok;
+          return true;
         };
         const offer=msg.copy===true?save=>{
           if(!current() || noticeSource)return;
@@ -1764,7 +1779,10 @@
           setTimeout(()=>{if(noticeCopy?.nonce===msg.nonce)noticeCopy=null;},
             Math.max(0,proof.startedAt+MAX_AGE-Date.now()));
         }:null;
-        return GW_NTPC_FILES.forNotice(document,now.docNo,proof.source.editor,current,offer,proof.startedAt);
+        return GW_NTPC_FILES.forNotice(document,now.docNo,proof.source.editor,current,offer,proof.startedAt).then(packet=>{
+          if(p && packet?.ok)p.summary={...packet,files:packet.files.map(({name})=>({name}))};
+          return packet;
+        });
       }
       if (msg.type === 'NTPC_IDENTIFY' && Object.keys(msg).length === 2) {
         const targetId = crypto.randomUUID();
@@ -2279,10 +2297,10 @@
         return false;
       }
       if (msg?.type === 'GWS_CHECK' && dispatch) return dispatch.receive(msg,sender,reply);
-      if (!['NTPC_NOTICE_END','NTPC_IDENTIFY','NTPC_SHOW','NTPC_SHOW_MAIL','NTPC_GMAIL_READY','NTPC_SHOW_GMAIL','NTPC_DECISION_TEXT','NTPC_NOTICE_TEXT','NTPC_NOTICE_FILES','NTPC_NOTICE_COPY','NTPC_EXPORT'].includes(msg?.type)) return false;
+      if (!['NTPC_NOTICE_CARD','NTPC_NOTICE_END','NTPC_IDENTIFY','NTPC_SHOW','NTPC_SHOW_MAIL','NTPC_GMAIL_READY','NTPC_SHOW_GMAIL','NTPC_DECISION_TEXT','NTPC_NOTICE_TEXT','NTPC_NOTICE_FILES','NTPC_NOTICE_COPY','NTPC_EXPORT'].includes(msg?.type)) return false;
       try {
         const result=preview(msg,sender);
-        if(msg.type==='NTPC_SHOW_MAIL'||msg.type==='NTPC_GMAIL_READY'||msg.type==='NTPC_SHOW_GMAIL'||msg.type==='NTPC_EXPORT'||msg.type==='NTPC_NOTICE_TEXT'||msg.type==='NTPC_NOTICE_FILES'||msg.type==='NTPC_NOTICE_COPY'){Promise.resolve(result).then(reply,()=>reply({ok:false}));return true;}
+        if(msg.type==='NTPC_NOTICE_CARD'||msg.type==='NTPC_SHOW_MAIL'||msg.type==='NTPC_GMAIL_READY'||msg.type==='NTPC_SHOW_GMAIL'||msg.type==='NTPC_EXPORT'||msg.type==='NTPC_NOTICE_TEXT'||msg.type==='NTPC_NOTICE_FILES'||msg.type==='NTPC_NOTICE_COPY'){Promise.resolve(result).then(reply,()=>reply({ok:false}));return true;}
         reply(result);
       }
       catch { reply({ ok:false, message:'編輯器狀態無法核對，已停止。' }); }

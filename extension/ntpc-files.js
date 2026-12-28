@@ -211,8 +211,14 @@
   }
 
   // SPEED 會收合整個下拉清單。只接受同一筆「來文附件」的識別文字和下載圖示。
+  function numbered(name,used){
+    let next=name,i=2;
+    while(used.has(next.toLowerCase()))next=name.replace(/(\.[^.]+)?$/,(_,ext)=>'（'+i+++'）'+(ext||''));
+    used.add(next.toLowerCase());
+    return next;
+  }
   function readRows(doc) {
-    const rows = [], seen = new Set();
+    const rows = [], seen = new Set(), filenames=new Set();
     const source=only(shown(doc,'.ContentEditor'));
     const portal=source && root.GW_SPEED_RECEIPT?.portalInfo?.(source);
     if(portal?.invalid)return null;
@@ -233,9 +239,11 @@
             [button,anchor].some(el => el.closest('[disabled],[inert],[aria-disabled=true],.disabled,.k-disabled') ||
               el.matches('[hidden],[aria-hidden=true],:disabled')) || row.matches('[hidden],[aria-hidden=true]')) return null;
         const code = (anchor.getAttribute('download') || value(anchor)).trim().normalize('NFC');
-        if (!safeName(code) || seen.has(code)) return null;
-        seen.add(code);
-        rows.push({code,button,anchor});
+        if (!safeName(code)) return null;
+        const item={code:numbered(code,seen),button,anchor};
+        const original=new URL(anchor.href,doc.baseURI).searchParams.get('fileName')?.trim().normalize('NFC');
+        if(original && safeName(original))item.localName=numbered(original,filenames);
+        rows.push(item);
       }
     }
     for(const ref of portal?.rows||[]){
@@ -996,7 +1004,7 @@
         let stage='busy';
         const fail=(message,code=stage)=>({ok:false,message,code});
         if(gmailBusy || state.working || !guard() || !unchanged())return fail('請等本案取檔完成。');
-        if(links.some(link=>!link) || new Set(names).size!==names.length)
+        if(links.some(link=>!link))
           return fail('附件清單、外站連結或件數待核對。尚未上傳 Gmail。','attachments');
 
         const api=root.chrome.runtime;
@@ -1260,7 +1268,7 @@
       if(!/(?:附件|附檔|檔案|簡章|表件|資料|另行|網站|自行|請至|逕至|請上|下載區).{0,60}下載|下載.{0,24}(?:附件|附檔|檔案|區|網站|網址|連結|專區|簡章|表件|專頁|驗證碼)|附件.{0,18}https?:/i.test(t)) continue;
       // 系統操作指引可能寫「請自行下載並參閱『操作手冊』」。沒有檔案或連結的參閱指引不是另附檔案。
       const reference=/下載(?:並|及|後)?(?:請)?(?:參閱|參考|查閱|詳閱)[^。；]{0,55}(?:操作手冊|操作指南|操作說明)/.test(t);
-      if(reference && !/附件|附檔|檔案|簡章|表件|另附|檢附|表單|驗證碼|https?:|www\.|\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|zip|rar|7z|png|jpe?g|gif|webp|bmp)\b/i.test(t)
+      if(reference && !/附件|附檔|檔案|簡章|表件|另附|檢附|表單|驗證碼|https?:|www\.|\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)\b/i.test(t)
          && t.match(/下載/g)?.length===1 && !el.querySelector('a[href]'))continue;
       outside=true;
       const textUrls=(s.match(/https:\/\/[^\s<>"'，；、。】）》]+/ig)||[]).map(u=>u.replace(/[).,;]+$/,''));
@@ -1291,7 +1299,7 @@
     info.textContent='將另行下載的原檔拖到這裡，或選檔存入本案。';
     const input=doc.createElement('input');
     input.type='file';input.multiple=true;
-    input.accept='.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.odf,.odg,.rtf,.txt,.csv,.zip,.rar,.7z,.png,.jpg,.jpeg,.gif,.webp,.bmp';
+    input.accept='.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.odf,.odg,.rtf,.txt,.csv,.tsv,.ics,.pps,.ppsx,.potx,.dotx,.xltx,.tif,.tiff,.heic,.mp3,.mp4,.m4a,.wav,.mov,.avi,.webm,.zip,.rar,.7z,.png,.jpg,.jpeg,.gif,.webp,.bmp';
     input.style.cssText='display:block;width:100%;margin-top:6px';
     const status=doc.createElement('div');
     status.setAttribute('role','status');
@@ -1305,7 +1313,7 @@
       if(files.length>20 || new Set(names.map(n=>n.toLowerCase())).size!==files.length ||
          files.some((f,i)=>!f.size || names[i].length>120 ||
            /[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(names[i]) ||
-           !/\.(pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(names[i])))
+           !/\.(pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(names[i])))
         return say('請檢查檔案格式、大小或重名，一次至多 20 件。');
       const nonce=crypto.randomUUID();
       const send=(type,fields={})=>root.chrome.runtime.sendMessage({type,nonce,...fields});
@@ -1541,51 +1549,36 @@
   // SPEED 初開會先繪出主旨，再重建來文和附件。先等畫面穩定才讓校網取得原函資格。
   // 只讀 DOM。這一階段不抓檔、不切分頁、不操作對話框。
   async function readyForNotice(doc,no,initial,read,valid){
-    let previous,stable=0;
-    for(let i=0;i<32;i++){
-      if(!valid())return null;
-      const letter=read(doc);
-      if(letter.blocked || (letter.ok && letter.subject!==initial.subject))return null;
-      const rows=readRows(doc);
-      if(!busy(doc) && letter.ok && letter.editor?.isConnected && rows){
-        const plan=requirements(letter.editor);
-        const links=rows.map(r=>attachmentLink(r,no)?.name);
-        // 只等同案的附件連結就緒。交付當下最新的公告內文，不比較歷次說明。
-        const stamp=JSON.stringify(links);
-        stable=previous && previous.stamp===stamp &&
-          same(previous.rows,rows)?stable+1:0;
-        previous={editor:letter.editor,stamp,rows};
-        // 若原函另列外站檔案或有缺件，仍讓後續核對區如實回報。
-        if(stable>=1 && ((rows.length>=plan.expected && links.every(Boolean)) || i>=22))return letter;
-      }else {previous=null;stable=0;}
-      await new Promise(resolve=>doc.defaultView.setTimeout(resolve,180));
-    }
-    return null;
+    // 讓 SPEED 先繪製這輪的說明及載入遮罩，附件在取檔時讀一次即可。
+    await new Promise(resolve=>doc.defaultView.setTimeout(resolve,80));
+    if(!valid())return null;
+    if(busy(doc))await waitForExport(doc,valid);
+    if(!valid())return null;
+    const letter=read(doc);
+    return letter.ok ? letter : null;
   }
   // 僅讀取同案來文附件，不發動原生匯出或下載，不帶回下載網址。
   async function forNotice(doc,no,source,current,offerCopy=null,startedAt=Date.now()) {
-    const title=heading(doc,no), check=()=>title && current() && !busy(doc) &&
-      title===heading(doc,no) && source===only(shown(doc,'.ContentEditor'));
+    const stillHere=()=>!!heading(doc,no) && current();
+    const check=()=>stillHere() && !busy(doc);
     const failed={ok:false};
-    const stillHere=()=>title && source.isConnected && title===heading(doc,no) && current();
+    await new Promise(resolve=>doc.defaultView.setTimeout(resolve,60));
     if(busy(doc))await waitForExport(doc,stillHere);
+    source=only(shown(doc,'.ContentEditor'))||source;
     if(!check() || restricted(source))return failed;
     if(!await preparePortal(source,no,check))return failed;
     const plan=requirements(source);
-    let stable=0,rows;
+    let rows;
     for(let i=0;i<20;i++){
       if(busy(doc))await waitForExport(doc,stillHere);
-      if(!check())return failed;
-      const next=readRows(doc);
-      stable=next && same(rows,next)?stable+1:0;
-      rows=next;
-      if(stable>=2 && rows.length>=plan.expected && (rows.length||i>=9))break;
+      if(!stillHere())return failed;
+      rows=readRows(doc);
+      if(rows && rows.length>=plan.expected && (rows.length||i>=9) && rows.every(r=>attachmentLink(r,no)!==null))break;
       await new Promise(resolve=>doc.defaultView.setTimeout(resolve,160));
     }
-    if(!rows || !check())return failed;
+    if(!rows || !stillHere())return failed;
     const entries=rows.map(item=>attachmentLink(item,no));
-    const valid=()=>check() && same(rows,readRows(doc)) &&
-      entries.every((entry,i)=>entry?.name===attachmentLink(rows[i],no)?.name);
+    const valid=stillHere;
     const files=[], seen=new Set(),prepared=new Map();
     const declared=root.GW_SPEED_RECEIPT?.declaration?.(source);
     const labels=declared?root.GongwenParser?.parseAttachmentMap?.(declared)||[]:[];
@@ -1600,19 +1593,18 @@
         if(!valid())return failed;
         if(!entry || !remaining || controller.signal.aborted){skipped++;continue;}
         const item=only(labels.filter(row=>row.file===entry.name));
-        const name=copies.attachment(entry.name);
+        const name=numbered(copies.attachment(entry.name),seen);
         // 只處理同案的來文附件副本，原函與歷程不進公告。
-        if(seen.has(name.toLowerCase()) || !root.GW_NOTICE_FILES.review([new root.File(['x'],name)]).ok){skipped++;continue;}
+        if(!root.GW_NOTICE_FILES.review([new root.File(['x'],name)]).ok){skipped++;continue;}
         try {
           const bytes=await readAttachment(entry,valid,remaining,controller.signal);
           if(!valid())return failed;
-          if(!bytes || !noticeSignature(entry.name,bytes)){skipped++;continue;}
+          if(!bytes){skipped++;continue;}
           remaining-=bytes.length;
           if(offerCopy)prepared.set(rows[filesIndex].button,bytes);
           // 只傳核對旗標，避免把原函附件欄的說明或機關碼帶到校網。
           const checkName=root.GW_NOTICE_FILES.needsReview(entry.name) || item?.name && root.GW_NOTICE_FILES.needsReview(item.name);
           files.push({name,b64:encode(bytes),...(checkName?{checkName:true}:{})});
-          seen.add(name.toLowerCase());
         } catch {skipped++;}
       }
       await nameOutgoingCopies(files,true);
@@ -1674,44 +1666,30 @@
     }finally{prepared.clear();dispose?.();marker.remove();}
   }
   function noticeSignature(name,bytes) {
-    if(/\.(?:rtf|txt|csv|zip|rar|7z)$/i.test(name))return !!bytes.length;
-    const h=String.fromCharCode(...bytes.subarray(0,12));
-    if(/\.pdf$/i.test(name))return h.startsWith('%PDF-');
-    if(/\.(?:docx|xlsx|pptx|od[tfspg])$/i.test(name))return h.startsWith('PK\x03\x04');
-    if(/\.(?:doc|xls|ppt)$/i.test(name))return h.startsWith('\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1');
-    if(/\.png$/i.test(name))return h.startsWith('\x89PNG\r\n\x1a\n');
-    if(/\.jpe?g$/i.test(name))return h.startsWith('\xff\xd8\xff');
-    if(/\.gif$/i.test(name))return /^GIF8[79]a/.test(h);
-    if(/\.bmp$/i.test(name))return h.startsWith('BM');
-    return /\.webp$/i.test(name)&&h.startsWith('RIFF')&&h.endsWith('WEBP');
+    // 一般來文附件保留原格式，不猜測 Office、圖片或壓縮檔的內部格式。
+    return !!bytes.length && (!/\.pdf$/i.test(name) || String.fromCharCode(...bytes.subarray(0,5))==='%PDF-');
   }
   // 清單交接前只讀頁面。等待正文、附件和意見區渲染完成，不觸發下載。
   async function readyForMail(doc,no,read,valid){
-    let previous,stable=0,reason='letter',empty=0;
+    let reason='letter',empty=0;
     for(let i=0;i<50;i++){
       if(!valid())return {ok:false,code:'changed'};
       const letter=read(doc);
       if(letter.ok && letter.editor && !busy(doc) && !await preparePortal(letter.editor,no,valid))
         return {ok:false,code:'attachments'};
       const rows=readRows(doc);
-      let state=null;
       if(busy(doc))reason='busy';
       else if(!letter.ok || !letter.editor?.isConnected || !(letter.body?.trim() || letter.subject?.trim()))reason='letter';
       else if(!rows || rows.some(r=>!attachmentLink(r,no)))reason='attachments';
       else {
         const plan=requirements(letter.editor);
-        {
-          state={stamp:JSON.stringify(rows.map(r=>attachmentLink(r,no).name).sort())};
-          stable=previous?.stamp===state.stamp?stable+1:0;
           if(rows.length || plan.mailLinks.length)empty=0;else empty++;
-          if(stable>=1 && (rows.length || plan.mailLinks.length || empty>=10)){
+          if((rows.length>=plan.expected && (rows.length || plan.mailLinks.length || empty>=10)) || i>=22){
             return {ok:true,current:()=>valid() && !busy(doc) && !!heading(doc,no)};
           }
           reason='loading';
-        }
       }
-      if(!state){stable=0;empty=0;}
-      previous=state;
+
       await new Promise(resolve=>doc.defaultView.setTimeout(resolve,160));
     }
     return {ok:false,code:reason};

@@ -6,7 +6,7 @@ function fixture(options={}){
   let determine,change,size;
   const log=[], hits=[];
   const extension='a'.repeat(32);
-  const ctx=vm.createContext({URL,setTimeout,CH_FOLDER:options.folder,
+  const ctx=vm.createContext({URL,setTimeout,
     async saveCopies(meta,files,opts,job){
       const file=files[0];
       size=Buffer.from(file.b64,'base64').length;
@@ -28,48 +28,6 @@ function fixture(options={}){
   }
   return {log,hits,start,job,busy:ctx.GW_NTPC_WORK_BUSY.downloads,complete:id=>change({id,state:{current:'complete'}})};
 }
-test('RTF 直接存檔保留內容及副檔名',async()=>{
-  const raw=Buffer.from('{\\rtf1 sample}').toString('base64');
-  let received;
-  const folder={writable:async()=>folder,async writeFile(dir,path,data){
-    received={path,data};
-    return {actual:path.split('/').pop(),bytes:Buffer.from(data,'base64').length,finished:true};
-  }};
-  const f=fixture({folder,names:['表格.rtf'],includePdf:false});
-  await f.job.prepare({});
-  assert.ok(await f.job.save('表格.rtf',raw));
-  assert.equal(received.data,raw);
-  assert.ok(received.path.endsWith('.rtf'));
-  f.job.end();
-});
-test('授權自動存檔後直接寫入同案原函、附件與歷程，不啟動一般下載',async()=>{
-  const paths=[];
-  const folder={
-    writable:async()=>folder,
-    async writeFile(dir,relative,b64){
-      assert.equal(dir,folder);
-      paths.push(relative);
-      return {actual:relative.split('/').pop(),bytes:Buffer.from(b64,'base64').length,finished:true};
-    }
-  };
-  const pdf=Buffer.from('%PDF-1.7\n%%EOF').toString('base64');
-  const first=fixture({folder});
-  assert.equal((await first.job.prepare({})).direct,true);
-  assert.ok(await first.job.save('活動說明.pdf',pdf));
-  assert.ok(await first.job.save(null,pdf));
-  assert.equal((await first.job.done()).received,2);
-  assert.equal(first.job.originals().source,'direct');
-  first.job.end();
-  const name='簽辦歷程表.pdf';
-  const history=fixture({folder,includePdf:false,mailOnly:true,names:[name]});
-  await history.job.prepare({});
-  assert.ok(await history.job.save(name,pdf));
-  assert.equal((await history.job.done()).received,1);
-  history.job.end();
-  assert.equal(new Set(paths.map(p=>path.dirname(p))).size,1);
-  assert.equal(paths.length,3);
-  assert.deepEqual([...first.log,...history.log],[]);
-});
 test('限定當次來源與檔名，原函和附件同目錄，讀回個別 ID 的完成狀態',async()=>{
   const f=fixture();
   f.start(1,'活動說明.pdf',{url:'https://example.org/files'});

@@ -308,7 +308,7 @@ test('舊回報、不同流程的成功訊息、失敗、異案或無回報只�
   }
 });
 
-test('隱藏的舊提示重新顯示、遮罩未解除、成功與錯誤並存或原頁離開均只報待查',async t=>{
+test('舊提示、衝突、換案仍待查，殘留遮罩或其他欄位不擋成功',async t=>{
   for(const change of ['舊提示','遮罩','錯誤','先離頁','同步離頁','有密碼欄','更換文號','逾期']){
     const f=setup(t,{resume:true});
     let reported=0;
@@ -327,6 +327,10 @@ test('隱藏的舊提示重新顯示、遮罩未解除、成功與錯誤並存�
       if(change==='逾期')f.now=f.task.startedAt+180000;
     };
     const result=await f.run();
+    if(change==='遮罩'||change==='有密碼欄'){
+      assert.equal(result.state,'sent',change);
+      assert.equal(reported,1);assert.equal(f.sent,1);continue;
+    }
     assert.equal(result.ok,false,change);
     assert.match(result.message,/待查.*勿重送/);
     assert.equal(reported,0);
@@ -361,8 +365,9 @@ test('會辦後原頁短暫被遮住，等遮罩解除並核對同案才接受�
       },100);
     };
     const result=await f.run();
-    assert.equal(result.ok,change==='同案',change);
-    assert.equal(reported,change==='同案'?1:0);
+    const accepted=['同案','替換原函'].includes(change);
+    assert.equal(result.ok,accepted,change);
+    assert.equal(reported,accepted?1:0);
     assert.equal(f.sent,1);
   }
 });
@@ -475,9 +480,14 @@ test('加簽期間的取消、逾期、換案、錯誤流程或非原頁，皆�
       if(mode==='換原函')f.q('.ContentEditor').replaceWith(f.q('.ContentEditor').cloneNode(true));
       if(mode==='原頁離開')f.w.dispatchEvent(new f.w.Event('pagehide'));
       if(mode==='未核對原頁')f.changed=true;
-      f.showModal(mode==='錯誤流程'?'送出會辦作業成功':'陳核作業成功',()=>f.events.push('誤關'));
+      f.showModal(mode==='錯誤流程'?'送出會辦作業成功':'陳核作業成功',()=>f.events.push('關本案'));
     });
     const result=await f.run();
+    if(mode==='換原函'){
+      assert.equal(result.state,'sent');
+      assert.equal(f.sent,1);
+      assert.equal(f.events.filter(e=>e==='關本案').length,1);continue;
+    }
     assert.equal(result.ok,false,mode);
     assert.match(result.message,/待查.*勿重送/);
     assert.equal((await f.run({...f.task,startedAt:f.now})).ok,false);
@@ -491,28 +501,28 @@ test('核實成功後清單回報期間若彈窗或文號變動，保留已成�
     const f=setup(t,{resume:true});
     f.notice=()=>{
       f.add('<div class="k-window">陳核作業成功！<button type="button">關閉</button></div>');
-      f.q('.k-window button').onclick=()=>f.events.push('誤關');
+      f.q('.k-window button').onclick=()=>f.events.push('關本案');
     };
     f.io.onSent=async()=>{
       f.events.push('清單收到');
       await Promise.resolve();
       if(mode==='換案')f.changeDoc();
-      if(mode==='另有視窗')f.add('<div role="dialog">其他視窗</div>');
+      if(mode==='另有視窗')f.add('<div role="dialog">其他視窗<button type=button>關閉</button></div>');
       if(mode==='過期')f.now=f.task.startedAt+180000;
       if(mode==='原頁已關')f.w.dispatchEvent(new f.w.Event('pagehide'));
     };
     assert.equal((await f.run()).state,'sent',mode);
-    assert.deepEqual(f.events,['GWS_START','review','清單收到','GWS_END']);
+    assert.deepEqual(f.events,['GWS_START','review','清單收到',...(mode==='另有視窗'?['關本案']:[]),'GWS_END']);
     assert.equal(f.sent,1);
   }
 });
 
-test('新成功視窗遭拒、文號不符、重複成功、舊視窗或多重遮罩都不回報也不自動關閉',async t=>{
-  for(const mode of ['遭拒','換文號','重複成功','舊視窗','多重遮罩']){
+test('換案不關閉，同一成功訊息也顯示在狀態列時仍只關一次',async t=>{
+  for(const mode of ['遭拒','換文號','重複成功','舊視窗']){
     const f=setup(t,{resume:true});
     maskedResult(f);
-    const close=()=>f.events.push('誤關');
-    f.io.onSent=()=>f.events.push('誤報');
+    const close=()=>f.events.push('關本案');
+    f.io.onSent=()=>f.events.push('已回報');
     if(mode==='舊視窗')f.add('<div class="k-notification" hidden>陳核作業成功</div>');
     f.notice=()=>{
       f.showModal('陳核作業成功',close);
@@ -520,23 +530,24 @@ test('新成功視窗遭拒、文號不符、重複成功、舊視窗或多重�
       if(mode==='換文號')f.changeDoc();
       if(mode==='重複成功')f.add('<div role="status">陳核作業成功</div>');
       if(mode==='舊視窗')f.q('.k-notification').hidden=false;
-      if(mode==='多重遮罩')f.add('<div class="k-overlay"></div>');
+
     };
     const result=await f.run();
-    assert.equal(result.ok,false,mode);
-    assert.match(result.message,/待查/);
-    assert.deepEqual(f.events,['GWS_START','review','GWS_END']);
+    const success=mode==='重複成功'||mode==='舊視窗';
+    assert.equal(result.ok,success,mode);
+    if(!success)assert.match(result.message,/待查/);
+    assert.deepEqual(f.events,['GWS_START','review',...(success?['已回報','關本案']:[]),'GWS_END']);
     assert.equal(f.sent,1);
   }
 });
 
-test('裝飾遮罩有衝突、非空、錯位或遮住成功視窗時不採信，不重送',async t=>{
+test('成功回條不受遮罩層數、位置及 aria-hidden 影響，只關成功窗',async t=>{
   for(const conflict of ['雙遮罩','憑證','非空','錯位','視窗隱藏']){
     const f=setup(t,{resume:true});
     maskedResult(f);
-    f.io.onSent=()=>f.events.push('誤報');
+    f.io.onSent=()=>f.events.push('已回報');
     f.notice=()=>{
-      f.showModal('陳核作業成功',()=>f.events.push('誤關'));
+      f.showModal('陳核作業成功',()=>f.events.push('關成功'));
       const layer=f.q('.k-overlay'), box=f.q('.k-window');
       layer.setAttribute('aria-hidden','true');
       box.classList.add('k-window-formbox');
@@ -547,9 +558,8 @@ test('裝飾遮罩有衝突、非空、錯位或遮住成功視窗時不採信�
       if(conflict==='視窗隱藏')box.setAttribute('aria-hidden','true');
     };
     const result=await f.run();
-    assert.equal(result.ok,false,conflict);
-    assert.match(result.message,/待查/);
-    assert.deepEqual(f.events,['GWS_START','review','GWS_END']);
+    assert.equal(result.state,'sent',conflict);
+    assert.deepEqual(f.events,['GWS_START','review','已回報','關成功','GWS_END']);
     assert.equal(f.sent,1);
   }
 });
@@ -657,7 +667,7 @@ test('清單回報拋錯或拒絕均保留已驗證的送件結果，關閉純�
     assert.equal(f.sent,1);
   }
 });
-test('不點擊可提交、跳轉或內容混雜的提示，也不把關閉異常當成傳送失敗',async t=>{
+test('不點擊可提交或跳轉的按鈕，無關欄位不擋關閉，也不把關閉異常當成傳送失敗',async t=>{
   for(const button of ['<button type="submit">關閉</button>','<a href="https://example.invalid/">關閉</a>',
     '<button type="button" form="another">關閉</button>','<a>關閉</a><input type="text">','<a>關閉</a>']){
     const f=setup(t,{resume:true});
@@ -667,7 +677,7 @@ test('不點擊可提交、跳轉或內容混雜的提示，也不把關閉異�
       f.q('.k-window a,.k-window button').click=()=>{clicked++;throw Error('關閉失敗');};
     };
     assert.equal((await f.run()).state,'sent');
-    assert.equal(clicked,button==='<a>關閉</a>'?1:0);
+    assert.equal(clicked,button.startsWith('<a>關閉</a>')?1:0);
     assert.equal(f.sent,1);
   }
 });
@@ -680,6 +690,21 @@ test('已授權傳送後回報較晚，不因跨過舊工作的三分鐘而誤�
     f.notice=()=>{f.now+=6000;show();};
     const result=await f.run();
     assert.equal(result.state,'sent',result.message);
+    assert.equal(f.sent,1);
+  }
+});
+
+test('實機樣式：成功窗 aria-hidden、殘留遮罩與其他視窗不擋陳核、順會、並會',async t=>{
+  for(const count of [0,1,2]){
+    const f=setup(t,{resume:true,count});
+    maskedResult(f);
+    f.notice=()=>{
+      f.showModal(count?'送出會辦作業成功':'陳核作業成功',restore=>{restore();f.events.push('已關閉');});
+      f.q('.k-window').setAttribute('aria-hidden','true');
+      f.add('<div class="k-loading-mask"></div><div role="dialog">其他視窗</div>');
+    };
+    assert.equal((await f.run()).state,'sent');
+    assert.equal(f.events.filter(v=>v==='已關閉').length,1);
     assert.equal(f.sent,1);
   }
 });

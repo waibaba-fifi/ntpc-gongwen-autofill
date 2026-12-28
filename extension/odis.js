@@ -1974,7 +1974,7 @@
           wrap.append(b);
           return b;
         };
-        const post=(main || role==='DeciWaitFill') && shortcut('post','校網','自動讀取同案原函，試填無效新稿，依設定同步存檔，不發布');
+        const post=(main || role==='DeciWaitFill') && shortcut('post','校網','自動讀取同案原函，試填新稿（預選有效），依設定同步存檔，不發布');
         if(post)post.setAttribute('aria-haspopup','dialog');
         const save=shortcut('save','存檔','下載原函與來文附件，有簽核意見時自動核對並存入簽辦歷程 PDF');
         const gmail=clerk && (main || role==='InArea' || role==='DeciWaitFill') && shortcut('gmail','寄信','沿用同案檔案、補齊缺件並核對最新歷程，開啟學校 Gmail 草稿，不寄出');
@@ -2422,7 +2422,9 @@
         return false;
       };
       pull.disabled=true;
-      const clearProgress=shared.showProgress(box,'notice');
+      dialog.style.display='none';
+      const clearProgress=shared.showProgress(dialog.ownerDocument.body,'notice',true);
+      let onEditor=false;
       progress.textContent='正在核對已開啟的同案原函…';
       const fallback='無法核對同案原函，未試填校網。請確認 SPEED 文號後重讀。';
       try {
@@ -2472,23 +2474,50 @@
         const topic=globalThis.GW_EDITION.schoolTopic(r.subject,school.rules);
         if(category)category.value=school.routes[topic] || school.routes.general || '';
         body.dispatchEvent(new Event('input',{bubbles:true}));
+        if(category){
+          const prompt='請先選擇公告類別，再按「試填公告」跳到校網公告頁。';
+          if(!category.value){
+            trialCleanup?.awaitCategory?.(nonce);
+            progress.textContent=prompt;
+            progress.setAttribute('role','alert');
+            progress.style.cssText='background:#fff0d4;color:#8c3000;font-weight:bold;font-size:18px;padding:10px';
+            category.style.outline='3px solid #bc4d00';
+            category.addEventListener('change',()=>{category.style.outline='';progress.style.cssText='';progress.textContent='請按「試填公告」跳到校網公告頁。';},{once:true});
+          }
+          const card=api.sendMessage({type:'NTPC_NOTICE_CARD',nonce,categories:school.categories,code:category.value});
+          const chosen=await card.catch(()=>null);
+          if(edited || closed)return;
+          if(chosen?.cancelled){dialog.querySelector('.gw-ntpc-close').click();return;}
+          if(chosen?.code){
+            onEditor=true;
+            category.value=chosen.code;
+            if(chosen.mode){
+              title.value=chosen.title;
+              body.value=chosen.body;
+              box.querySelectorAll('.gw-notice select')[1].value=chosen.mode;
+            }
+            category.dispatchEvent(new Event('input',{bubbles:true}));
+            progress.style.cssText='';category.style.outline='';
+          }
+        }
         if(!category?.value){
           trialCleanup?.awaitCategory?.(nonce);
           progress.textContent=Object.keys(school.categories).length?'已讀取原函。請選擇公告分類，再按「試填公告」。':'請先到「我的設定 → 校網公告」讀取自校分類並儲存，再按「校網」。';
           return;
         }
-        progress.textContent=(warning||'已帶入同案主旨和說明。')+'將試填無效新稿，依設定同步存檔，不會發布。';
-        if (!closed && !edited && isCurrent() && shared.fresh(started) &&
-            title.value===r.subject && body.value===publicText.replace(/\r\n?/g,'\n')) {
+        progress.textContent=(warning||'已帶入同案主旨和說明。')+'將試填新稿（預選有效），依設定同步存檔，不會發布。';
+        if (!closed && !edited && isCurrent() && shared.fresh(started)) {
           const result=await trialCleanup?.direct?.(nonce);
           if(result?.ok && dialog.isConnected && !closed)
-            progress.textContent=warning+(cleaned?'已略過來函依據行。':'')+'已試填校網無效新稿。若未自動切換，請切到校網公告分頁核對分類、內容和附件。';
+            progress.textContent=warning+(cleaned?'已略過來函依據行。':'')+'已試填校網新稿（預選有效）。若未自動切換，請切到校網公告分頁核對分類、內容和附件。';
           else if(dialog.isConnected && !closed)
             progress.textContent=warning+(cleaned?'已略過來函依據行。':'')+'原函已讀取，校網試填未完成。'+(result?.message||'請查看下方公告檢查結果。');
         }
       } catch { if (!closed && !edited) progress.textContent=fallback; }
       finally {
         clearProgress();
+        if(!onEditor)dialog.style.display='';
+        else if(!closed)dialog.querySelector('.gw-ntpc-close').click();
         try { api.onMessage.removeListener(verify); } catch {}
         pull.disabled=closed || edited || !!body.value || title.value!==initial;
         if (body.value && !edited) pull.hidden=true;
@@ -2522,7 +2551,7 @@
     const trial = add(field, 'button', '試填公告', 'gw-ntpc-trial');
     const status = add(field, 'p', '', 'gw-note');
     status.setAttribute('role', 'status');
-    add(field, 'p', '試填會將同案附件放進無效新稿的附件欄。按「正式發布」才會切為有效並提交。', 'gw-note');
+    add(field, 'p', '試填預選「有效」並帶入同案附件。按校網「新增」或小幫手「正式發布」才會提交。', 'gw-note');
     const read = () => ({ title: title.value.trim(), body: body.value.trim(), code: category.value, mode: mode.value });
     let job = null;
     let rendered = '';

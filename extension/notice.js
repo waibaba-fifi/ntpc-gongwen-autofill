@@ -230,10 +230,95 @@
       '稍後會切到校網公告頁。若未切換，請手動切到校網分頁，依提示登入或查看試填稿。';
     detail.style.cssText='font-size:14px;color:#e3f5ef';
     bar.append(title,detail);
+    if(floating && kind==='notice'){
+      const edit=doc.createElement('button');
+      edit.type='button';edit.textContent='編輯草稿';
+      edit.style.cssText='pointer-events:auto;margin-top:6px;padding:5px 12px;border-radius:6px;border:none;color:#104b43;background:white';
+      edit.onclick=()=>{clear.edit=true;edit.disabled=true;detail.textContent='讀取完成後會在原函開啟草稿，按「試填公告」再跳轉。';};
+      bar.append(edit);
+    }
     parent.prepend(bar);
     const clear=()=>bar.remove();
     clear.update=message=>{detail.textContent=message;};
     return clear;
+  }
+  // 原函顯示公告草稿。手選分類或要求編輯時才等候試填。
+  function noticeCard(parent,notice,categories,code,done){
+    const doc=parent.ownerDocument, box=doc.createElement('section');
+    box.style.cssText='position:fixed;z-index:2147483647;top:16px;left:16px;width:min(580px,90vw);box-sizing:border-box;max-height:calc(100vh - 40px);overflow:auto;background:white;color:#153934;border:2px solid #126353;border-radius:14px;padding:16px;box-shadow:0 6px 26px #0003;font:16px/1.55 system-ui;text-align:left';
+    const add=(tag,text)=>{const el=doc.createElement(tag);el.textContent=text;box.append(el);return el;};
+    box.className='gw-notice-card';
+    const heading=add('strong','校網 · 公告草稿');heading.style.fontSize='21px';
+    const close=add('button','收合');
+    close.type='button';close.style.cssText='float:right;padding:3px 10px';
+    close.onclick=()=>{box.remove();done({cancelled:true});};
+    const manual=notice.edit || !categories[code];
+    const field=(label,tag,value)=>{
+      const caption=add('div',label);caption.style.cssText='font-weight:bold;margin-top:12px';
+      const el=add(manual?tag:'div','');
+      el.setAttribute('aria-label',label);
+      if(manual)el.value=value;else el.textContent=value;
+      el.style.cssText='display:block;width:100%;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto;font:16px/1.55 system-ui;border:1px solid #afc9c3;border-radius:7px;padding:7px';
+      if(tag==='textarea')el.rows=7;
+      return el;
+    };
+    const title=field('公開標題','input',notice.title);
+    const body=field('內容','textarea',notice.body);
+    const tools=add('div','');tools.className='gw-notice-tools';
+    const copied=add('div','');
+    for(const [index,label] of ['複製內文','複製無障礙 HTML'].entries()){
+      const btn=doc.createElement('button');btn.type='button';btn.textContent=label;tools.append(btn);
+      btn.style.cssText='padding:6px;margin:6px 6px 0 0;color:#104b43';
+      btn.onclick=async()=>{
+        const content=manual?body.value:notice.body;
+        const data=index?prepare({title:manual?title.value:notice.title,body:content,mode:'html',code:code||Object.keys(categories)[0]},categories):null;
+        if(index&&!data.ok){copied.textContent=data.message;return;}
+        const text=index?data.html:content;
+        try{await navigator.clipboard.writeText(text);copied.textContent='已'+label;}
+        catch{copied.textContent=text;}
+      };
+    }
+    add('small','試填預選「有效」，不會自動發布。');
+    const files=add('p',categories[code]?'正在取回附件…':'選好類別並按「試填公告」後，自動取回附件。');
+    files.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;background:#eff7f5;padding:9px';
+    const result=add('div','');
+    result.setAttribute('role','status');
+    if(!manual){
+      heading.textContent+=' · '+categories[code];
+      result.textContent='正在試填，稍後會切到校網。未發布。';
+      done({code});
+    }else{
+      const mode=add('select','');mode.setAttribute('aria-label','詳細說明格式');for(const [id,text] of [['html','無障礙 HTML'],['text','純文字']]){const o=doc.createElement('option');o.value=id;o.textContent=text;mode.append(o);}
+      const alert=add('p',categories[code]?'編輯後按「試填公告」跳到校網公告頁。':'請選擇公告類別，再按「試填公告」跳到校網公告頁。');
+      alert.setAttribute('role','alert');
+      alert.style.cssText='background:#fff0d4;color:#8c3000;padding:10px;font-size:18px;font-weight:bold';
+      const select=add('select','');
+      select.setAttribute('aria-label','公告類別');
+      select.style.cssText='font-size:16px;max-width:65%;padding:7px;border:2px solid #b64100';
+      for(const [id,label] of [['','請選擇公告類別'],...Object.entries(categories)]){
+        const option=doc.createElement('option');option.value=id;option.textContent=label;select.append(option);
+      }
+      const go=add('button','試填公告');
+      go.type='button';select.value=code||'';go.disabled=!select.value;go.style.cssText='padding:9px;background:#10594c;color:white;margin-left:8px';
+      select.onchange=()=>{go.disabled=!select.value;};
+      go.onclick=()=>{
+        const draft={code:select.value,title:title.value.trim(),body:body.value.trim(),mode:mode.value};
+        const prepared=prepare(draft,categories);
+        if(!prepared.ok){alert.textContent=prepared.message;return;}
+        title.readOnly=body.readOnly=mode.disabled=true;
+        code=select.value;select.remove();go.remove();alert.remove();heading.textContent+=' · '+categories[code];result.textContent='準備跳到校網，未發布。';done(draft);};
+    }
+    parent.prepend(box);
+    const dispose=()=>{box.remove();done({cancelled:true});};
+    dispose.files=packet=>{
+      files.textContent=packet?.ok ? ['已取回 '+packet.files.length+' 件，尚未上傳。',...packet.files.map(f=>f.name),
+        packet.skipped?'未帶入 '+packet.skipped+' 件，請在校網補選。':'',packet.outside?'另有外站附件，請核對。':''].filter(Boolean).join('\n'):'未取得附件，請在校網核對或補選。';
+    };
+    dispose.finish=message=>{
+      result.textContent=message;
+      result.style.cssText='font-weight:bold;background:#fff1d4;color:#753400;padding:10px';
+    };
+    return dispose;
   }
   const readWarnings=Object.freeze({
     subject:'未讀到說明，內文暫用主旨，請補上公告內容。',
@@ -241,5 +326,5 @@
     long:'說明超過 16,000 字，已完整帶入，請核對排版。',
     truncated:'說明超過校網試填上限，只帶入前 30,000 字，請核對及刪修。'
   });
-  root.GW_NOTICE = Object.freeze({showProgress, readWarnings, categories, fresh, uuid, background, prepare, calendar,publicBody,attachmentLink,includeLinks,urlKey,rpageTitle });
+  root.GW_NOTICE = Object.freeze({noticeCard,showProgress, readWarnings, categories, fresh, uuid, background, prepare, calendar,publicBody,attachmentLink,includeLinks,urlKey,rpageTitle });
 })(globalThis);

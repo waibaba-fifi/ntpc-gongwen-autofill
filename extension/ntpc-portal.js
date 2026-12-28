@@ -5,7 +5,7 @@
   const here=url=>{try{const u=new URL(url);return u.origin==='https://doc2-attach.ntpc.gov.tw' &&
     !u.username && !u.password && u.pathname.toLowerCase().startsWith('/ntpc_sodatt/');}catch{return false;}};
   const allowed=name=>typeof name==='string' && name.length<=220 && !/[/\\:*?"<>|\x00-\x1f]|\.\./.test(name) &&
-    /^[^.].*\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name);
+    /^[^.].*\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name);
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const fail={ok:false};
   function broker(tabs,editor,session=root.chrome?.storage?.session){

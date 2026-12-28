@@ -211,7 +211,7 @@ for(const [account,login,warn] of [
   ['','demo@mail2.chshs.ntpc.edu.tw',false],
   ['','demo@mail2.chshs.ntpc.edu.tw',true],
   ['demo+work@another.example.invalid','Demo+Work@Another.Example.Invalid',false],
-  ['test@example.org','test@example.org',true]
+  ['test@gmail.com','test@gmail.com',true]
 ])test('模擬 Gmail 寫信頁 · '+(account?'指定信箱':'沿用舊版')+'，三份附檔及乾淨正文，'+(warn?'另顯示差異提醒':'沒有差異提醒'),async t=>{
  const {JSDOM}=require('jsdom');
  const w=new JSDOM('<title>撰寫 - '+login+' - Gmail</title><input name="subjectbox">'+
@@ -228,8 +228,13 @@ for(const [account,login,warn] of [
  w.DataTransfer=class {files=[];items={add:f=>this.files.push(f)};};
  Object.defineProperty(doc.body,'innerText',{get(){return this.textContent;}});
  Object.defineProperty(input,'files',{value:[],writable:true});
- input.onchange=()=>{for(const file of input.files){
-   const el=doc.createElement('span');el.className='aZo';el.textContent=file.name;doc.body.append(el);
+ input.onchange=()=>{
+   if(warn){
+     doc.querySelector('[name=subjectbox]').value='自行編輯';
+     doc.body.append('正在儲存…');
+   }
+   for(const file of input.files){
+   const el=doc.createElement('span');el.className='aZo';el.textContent=warn?'附件…':file.name;doc.body.append(el);
  }};
  doc.querySelector('button').onclick=()=>sent++;
  w.chrome={runtime:{id:'demo',onMessage:{addListener(fn){listener=fn;}},sendMessage:async m=>{
@@ -241,7 +246,7 @@ for(const [account,login,warn] of [
  assert.ok(response.ok,response.reason);
  assert.equal(response.count,3);
  assert.deepEqual(input.files.map(f=>f.name),files.map(f=>f.name));
- assert.equal(doc.querySelector('[name=subjectbox]').value,message.title);
+ assert.equal(doc.querySelector('[name=subjectbox]').value,warn?'自行編輯':message.title);
  assert.equal(editor.textContent,message.text);
  const aside=doc.querySelector('aside');
  assert.equal(!!aside,warn);

@@ -48,28 +48,21 @@
       .filter(n=>clean(text(n))==='核判存查' && !n.closest('.ContentEditor,.comment-list,[disabled],.disabled,.k-disabled,[aria-disabled=true]') &&
         !n.matches('[download],[target],[formaction],button:not([type=button]),:disabled') &&
         /^(?:#|javascript:void\(0\);?)?$/i.test(n.getAttribute('href')||'')));
-    const success=/^(?:確認訊息)?\uf071?核判存查作業成功[。!！]?(?:關閉)?$/;
+    // 原站 PIN 後的可見成功窗也會標 aria-hidden。讀取結果與關閉鍵分開。
+    const success=/^(?:確認訊息)?核判存查(?:作業)?(?:成功|完成)(?:關閉)?$/;
+    const rendered=n=>n.getClientRects().length && !n.closest('[hidden],[inert]') &&
+      getComputedStyle(n).visibility==='visible';
     const boxes=()=>all(doc,'.k-window,.k-dialog,[role=dialog],[role=alertdialog]');
-    const notices=()=>boxes().filter(n=>!n.querySelector('input,textarea,select,[contenteditable=true]') && success.test(clean(text(n))));
+    const notices=()=>[...doc.querySelectorAll('.k-window,.k-dialog,.k-window-content,[role=dialog],[role=alertdialog],.k-notification,[role=alert],[role=status]')]
+      .filter(n=>rendered(n) && success.test(clean(text(n)).replace(/[\uf071。!.,:、]+/g,'')));
     // SPEED 在「加簽處理中」上面疊出 PinCode。只辨識可見標籤及遮罩，不取得輸入值。
     const promptBox=box=>!!box && (all(box,'input[type=password]').length>0 ||
       all(box,'.modal-body,.k-window-title').some(n=>/PinCode|憑證密碼|PIN碼/i.test(clean(text(n)))));
-    const receiptClose=()=>{
-      const matches=notices(),box=one(matches.filter(n=>!matches.some(m=>m!==n && m.contains(n))));
-      if(!box || box.querySelector('input,textarea,select') ||
-         all(doc,'input[type=password],dialog[open],.k-loading-mask,[aria-busy=true]').length)return null;
-      if(all(doc,'.k-window,.k-dialog,[role=dialog],[role=alertdialog]').some(n=>!box.contains(n)&&!n.contains(box)))return null;
-      return one(all(box,'button,a,[role=button]').filter(b=>{
-        // SPEED 的成功窗實際使用 <a role="button">，可位於 ASP.NET 的表單內。
-        const native=b.matches('a#close-kendo-modal[role=button].btn') && b.closest('.modal-footer') &&
-          b.closest('.k-window.k-window-formbox');
-        const href=(b.getAttribute('href')||'').trim();
-        return clean(text(b))==='關閉' && !b.closest('.disabled,.k-disabled,[aria-disabled=true]') &&
-          !b.matches(':disabled,[download],[target],[ping],[form],[formaction],button[type=submit],button[type=reset]') &&
-          (!b.closest('form') || native || b.matches('button#close-kendo-modal[type=button]')) &&
-          (/^(?:#|javascript:void\(0\);?)?$/i.test(href) || native && /^javascript:;?$/i.test(href));
-      }));
-    };
+    const receiptClose=()=>notices().flatMap(box=>[...box.querySelectorAll('button,a,[role=button],input[type=button]')])
+      .find(b=>rendered(b) && clean(b.matches('input[type=button]')?b.value:text(b))==='關閉' &&
+        !b.matches(':disabled,[download],[target],[ping],[form],[formaction],button[type=submit],button[type=reset],[aria-disabled=true]') &&
+        !(b.tagName==='BUTTON' && b.form && b.type==='submit') &&
+        /^(?:#|javascript:(?:void\(0\))?;?)?$/i.test((b.getAttribute('href')||'').trim()));
     // 讀取與收尾分開。無批示、原函沒載完或同案重畫都可收尾，不要求原 DOM 節點仍存在。
     if(phase==='release' || phase==='releaseCheck'){
       const guard=win.GW_NTPC_PEEK;
@@ -151,23 +144,25 @@
         clearTimeout(prior.timer);
         prior.timer=setTimeout(prior.end,180000);
       }
+      if(prior.received || notices().length){
+        prior.received=true;
+        return {message:'核判存查作業成功',afterConfirm:true};
+      }
       const visible=boxes();
       if(visible.some(promptBox) || all(doc,'input[type=password]').length)return {pending:'credential'};
       if(visible.some(n=>/加簽處理中/.test(clean(text(n)))))return {pending:'signing'};
-      const close=receiptClose();
-      if(!visible.length && prior.received)return {message:'核判存查作業成功',afterConfirm:true};
-      if(!close || prior.closed)return visible.length?{pending:'dialog'}:null;
-      prior.closed=true;prior.close=close;
-      return {message:'核判存查作業成功',afterConfirm:true};
+      return visible.length?{pending:'dialog'}:null;
     }
     if(phase==='close'){
-      if(!linked() || !prior.closed || prior.closing)return;
-      const close=prior.close;
-      if(!close?.isConnected || receiptClose()!==close)return;
+      if(!linked() || !prior.received || prior.closing)return;
       prior.closing=true;
-      close.click();
+      for(let i=0;i<30 && linked() && notices().length;i++){
+        const close=receiptClose();
+        if(close){close.click();break;}
+        await wait(100);
+      }
       if(a.fresh)setTimeout(()=>{
-        if(linked() && cleanPage() && !prior.changed && !all(doc,'input[type=file]').some(n=>n.files.length) &&
+        if(linked() && !notices().length && !prior.changed && !all(doc,'input[type=file]').some(n=>n.files.length) &&
           cleanFields())window.close();
       },750);
       return true;
@@ -1035,7 +1030,7 @@
             pending=async()=>({tabId:c.resume.tabId,...(!c.changed?{doc:c.resume.doc}:{})});
           }else{
             if(existingPage)return stop('已有歸檔註記，不重按核判存查。');
-            pending=watch(c.editor.tabId,isForm);
+            pending=watch(c.editor.tabId,isForm,new Set((await tabs.query({url:['https://doc2-4.ntpc.gov.tw/*']})).map(t=>t.id)));
           }
           const r=await run(c.editor,speed,c.resume?'attach':'prepare',ctx);
           if(!r?.ok)return r||stop('無法核對核判存查入口。');
@@ -1043,12 +1038,13 @@
         }
         if(phase==='form'){
           phaseInfo('核對歸檔註記的分類、案次及保存年限。');
-          let chosen=false;
+          let chosen=false,foundForm=false;
           const result=await until(async()=>{
             if(c.editorGone)return stop('原函已關閉，尚未自動按歸檔註記的確定。');
             const target=await pending();
             if(!target || target.stop)return target;
             if(c.form && c.form.tabId!==target.tabId)return stop('歸檔視窗已更換。');
+            foundForm=true;
             const r=await run(target,form,chosen?'read':'choose',ctx);
             if(r?.stop)return r;
             if(r?.changed){c.changed=chosen=true;return;}
@@ -1057,7 +1053,10 @@
             c.form=target;c.values=r;return r;
           },ctx);
           forget();
-          return result?{...base,...result}:stop('未取得一致的歸檔註記，請保留原頁。尚未自動按確定。');
+          if(result)return {...base,...result};
+          const reason=chosen?'已選分類，仍在等待原站帶出案次、保存年限或確定鍵。':
+            foundForm?'已開啟歸檔註記，未取得完整欄位或確定鍵。':'未連接到歸檔註記視窗，請查看原站是否已開啟。';
+          return {stop:reason+'小幫手尚未按確定。',unsubmitted:true};
         }
         if(phase==='confirm'){
           c.releaseNotice=await watchNotice();
