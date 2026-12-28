@@ -19,6 +19,35 @@
     const title=Array.from(part(!legacy && root.GW_EDITION?.archiveNames?.(no,subject).topic || subject)).slice(0,40).join('').replace(/[. ]+$/g,'');
     return root.caseFolder?.({docNo:no,subject:title},title) || '公文/'+month+'/'+no+(title?'_'+title:'');
   }
+  // 有些 SPEED 版本會對未插入頁面的下載連結呼叫 click 或 dispatchEvent。
+  // 只在匯出原函期間轉交該連結。隔離世界未接手時照常下載。
+  function bridge(){
+    const start=()=>{
+      const proto=HTMLAnchorElement.prototype, undo=[];
+      const stop=()=>{
+        clearTimeout(timer);
+        document.removeEventListener('gw-pdf-end',stop);
+        for(const fn of undo)fn();
+      };
+      const timer=setTimeout(stop,18000);
+      document.addEventListener('gw-pdf-end',stop,{once:true});
+      for(const key of ['click','dispatchEvent']){
+        const old=proto[key],descriptor=Object.getOwnPropertyDescriptor(proto,key);
+        function relay(...args){
+          if(!this.isConnected && (key==='click'||args[0]?.type==='click') &&
+             /^\d{3}[a-z]\d{6,10}\.pdf$/i.test(this.download)){
+            const event=new CustomEvent('gw-pdf-export',{cancelable:true,detail:JSON.stringify([this.href,this.download])});
+            if(!document.dispatchEvent(event)){stop();return key==='click'?undefined:false;}
+          }
+          return old.apply(this,args);
+        }
+        proto[key]=relay;
+        undo.push(()=>{if(proto[key]===relay){if(descriptor)Object.defineProperty(proto,key,descriptor);else delete proto[key];}});
+      }
+    };
+    document.addEventListener('gw-pdf-start',start,{once:true});
+    setTimeout(()=>document.removeEventListener('gw-pdf-start',start),180000);
+  }
   function begin({no,subject,names,count,incognito,includePdf=true,mailOnly=false,mainName,renames,priorFolder},live){
     if(current || !/^\d{10}$/.test(no)||typeof subject!=='string'||
        !Number.isSafeInteger(count)||count<0||!Array.isArray(names)||
@@ -46,6 +75,17 @@
     const total=count+Number(includePdf);
     const j=current={no,live,folder,rename,sourceNames,mainName:mainName||labels?.original||keyName,mailOnly,pdfReady:includePdf&&!mailOnly,names:new Set(names.map(n=>n.toLowerCase())),count,incognito,
       ids:new Map(),web:new Map(),used:new Set(),opened:Date.now(),pdf:false,stopped:false};
+    async function prepare(sender){
+      if(!incognito && root.CH_FOLDER?.writable){
+        try{j.dir=await root.CH_FOLDER.writable();}catch{return {};}
+        if(j.dir && includePdf){
+          try{await root.chrome.scripting.executeScript({world:'MAIN',target:{tabId:sender.tab.id,documentIds:[sender.documentId]},func:bridge});}
+          catch{ /* 一般的頁內連結仍由隔離世界接手。 */ }
+          return {direct:true};
+        }
+      }
+      return {};
+    }
     function end(){
       if(current===j)current=null;
       j.stopped=true;
@@ -97,6 +137,10 @@
       try{
         await publicPdf(file,row);
         if(current!==j || !live())return false;
+        if(j.dir && row.payload){
+          Object.assign(row,await root.CH_FOLDER.writeFile(j.dir,row.relative,row.payload.split(',')[1]));
+          return true;
+        }
         const id=await api.download({url:row.payload||file.url,filename:row.relative,conflictAction:'uniquify',saveAs:false});
         if(!Number.isSafeInteger(id) || id<0 || (row.id!=null && row.id!==id))throw Error();
         row.id=id;
@@ -121,6 +165,11 @@
       return {ok:false,matched:j.ids.size,listed:j.names.size,reason:j.reason||'',received:[...j.ids.values()].filter(v=>v.finished).length};
     }
     async function save(name,b64,draft=false){
+      if(name===null && !draft && j.dir && j.pdfReady && !j.pdf && current===j && live() &&
+         typeof b64==='string' && b64.startsWith('JVBERi0')){
+        j.pdf=true;
+        return direct(j.mainName,b64,true);
+      }
       if(draft && (!mailOnly || count!==1 || includePdf || ![no+'_核准通知.eml',no+'_一般轉寄.eml'].includes(name) ||
           typeof b64!=='string' || !b64.startsWith('WC1VbnNlbnQ6IDE')))return false;
       if(current!==j || !live() || !good(name) || typeof b64!=='string' || !b64.length ||
@@ -142,6 +191,7 @@
       const type=draft?'message/rfc822':pdf?'application/pdf':'application/octet-stream';
       const size=b64.length/4*3-(b64.endsWith('==')?2:b64.endsWith('=')?1:0);
       name=rename(name);
+      if(j.dir && !draft)return direct(name,b64,false);
       const own={url:'data:'+type+';base64,'+b64,relative:folder+'/'+name,size};
       (j.own??=new Set()).add(own);
       const result=await root.saveCopies({docNo:no,subject},[{name,b64,type}],{},{
@@ -154,6 +204,12 @@
         }
       });
       return result.saved===1;
+    }
+    async function direct(name,b64,native){
+      const relative=folder+'/'+name;
+      const file=await root.CH_FOLDER.writeFile(j.dir,relative,b64);
+      j.ids.set(Symbol(),{...file,relative,native,source:native?'direct':null});
+      return true;
     }
     function arm(){
       if(!mailOnly || !includePdf || j.pdfReady || j.used.size!==count || current!==j || !live())return false;
@@ -179,7 +235,7 @@
         packet.publicFiles=web.map(r=>({url:r.url,name:root.GW_EDITION.publicAttachment(r.url)?.name||r.actual,size:r.size,b64:r.payload.slice(r.payload.indexOf(',')+1)}));
       return packet;
     }
-    return {end,done,save,arm,receipt,originals,publicFile};
+    return {end,done,save,arm,receipt,originals,publicFile,prepare};
   }
   // 比對 Chrome 完成回報。只能證明下載及路徑，不把外站檔案當成已補附的來文附件。
   function webSource(row,f){

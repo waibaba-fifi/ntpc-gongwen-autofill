@@ -1,8 +1,9 @@
 <!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>寄信設定｜新北版公文小幫手</title>
 <style>body{max-width:680px;margin:7vh auto;padding:24px;color:#153d36;background:#f4f7f5;font:17px/1.7 system-ui}section{background:white;border:1px solid #ccdcd5;border-radius:16px;padding:24px;margin:16px 0}h2{margin:0;font-size:20px}button{font:inherit;background:#075b51;border:0;color:white;border-radius:8px;padding:8px 18px;cursor:pointer;margin:4px}button:disabled{opacity:.6}#forget{background:#526464}output{display:block;margin-top:14px;white-space:pre-wrap}</style>
 <h1>寄信設定</h1><section><h2>沿用已存的原函與附件</h2>
-<p>請選取 Chrome 下載位置內的「公文」資料夾。小幫手只讀取同案檔案，不改動舊檔。按「寄信」會補存缺件、核對最新完整歷程，再把信件及附件上傳到指定的 Gmail 草稿，保留最後寄出給你操作。</p>
-<button id="pick">選擇公文資料夾</button><button hidden id="renew">重新允許讀取</button><button hidden id="forget">忘記目錄</button><output id="state"></output></section>
+<p>建議選取 Chrome 下載位置內的「公文」資料夾。小幫手會讀取同案檔案，不改動舊檔。按「寄信」會補存缺件、核對最新完整歷程，再把信件及附件上傳到指定的 Gmail 草稿，保留最後寄出給你操作。</p>
+<p>想保留 Chrome 每次詢問下載位置的設定，請按「允許自動存檔」，選取或建立「公文」資料夾，允許編輯。只有小幫手會直接存入年月與案件子資料夾。同名檔會加編號。若授權失效，請重新允許。</p>
+<button id="auto">允許自動存檔</button><button id="pick">選擇資料夾（唯讀）</button><button hidden id="renew">重新允許讀取</button><button hidden id="forget">忘記目錄</button><output id="state"></output></section>
 <section><h2>測試 Gmail 附檔</h2><p>請先在「我的設定 → 寄信與群組」儲存完整信箱，並將該信箱登入為第一個 Gmail 帳戶。留空沿用中和高中校務信箱規則。測試只建立一封沒有收件人的草稿，附上三份虛構 PDF，不讀取公文。</p>
 <button id="test">測試 Gmail 附檔（不寄出）</button><output id="result"></output></section>
 <script src="ntpc-draft-store.js"></script><script src="demo-pdf.js"></script><script src="mail-setup.js"></script></html>

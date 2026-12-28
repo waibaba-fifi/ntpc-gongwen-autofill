@@ -1,7 +1,7 @@
 // 僅保存使用者選取的公文目錄控制代碼。檔案內容不寫入資料庫。
 (function(root){
  'use strict';
- async function handle(value){
+ async function handle(value,write=false){
    const db=await new Promise((ok,bad)=>{
      const req=indexedDB.open('chshs-mail-folder',1);
      req.onupgradeneeded=()=>req.result.createObjectStore('folders');
@@ -10,7 +10,8 @@
    try{return await new Promise((ok,bad)=>{
      const tx=db.transaction('folders',value===undefined?'readonly':'readwrite');
      const store=tx.objectStore('folders');
-     const op=value===undefined?store.get('root'):value===null?store.delete('root'):store.put(value,'root');
+     if(value!==undefined)store.put(write?value:null,'autoSave');
+     const op=value===undefined?store.get(write?'autoSave':'root'):value===null?store.delete('root'):store.put(value,'root');
      tx.oncomplete=()=>ok(op.result);
      tx.onabort=tx.onerror=()=>bad(tx.error);
    });}finally{db.close();}
@@ -114,5 +115,32 @@
    }
    return {ok:true,files,reusePath,...(history?{history}:{})};
  }
- root.CH_FOLDER={handle,read,encode,good};
+ async function writable(){
+   const dir=await handle(undefined,true);
+   if(dir?.name==='公文' &&
+      await dir.queryPermission({mode:'readwrite'})==='granted')return dir;
+ }
+ async function writeFile(dir,relative,b64){
+   const [base,month,folder,name,...rest]=relative.split('/');
+   if(dir.name!=='公文'||base!=='公文'||rest.length||!/^\d{2,3}年\d{2}月$/.test(month)||
+      !/^\d{10}(_|$)/.test(folder)||!name)throw Error('無法建立公文路徑');
+   const parent=await dir.getDirectoryHandle(month,{create:true});
+   const target=await parent.getDirectoryHandle(folder,{create:true});
+   const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+   for(let i=0;;i++){
+     const actual=i?name.replace(/(\.[^.]+)$/, ' ('+i+')$1'):name;
+     try{await target.getFileHandle(actual);continue;}
+     catch(e){if(e.name!=='NotFoundError')throw e;}
+     const file=await target.getFileHandle(actual,{create:true});
+     const stream=await file.createWritable({mode:'exclusive'});
+     try{
+       if((await file.getFile()).size){await stream.abort();continue;}
+       await stream.write(bytes);
+       await stream.close();
+     }catch(e){await stream.abort().catch(()=>{});throw e;}
+     if((await file.getFile()).size!==bytes.length)throw Error('寫入未完成');
+     return {actual,bytes:bytes.length,finished:true};
+   }
+ }
+ root.CH_FOLDER={handle,read,encode,good,writable,writeFile};
 })(globalThis);

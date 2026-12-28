@@ -881,7 +881,7 @@ async function mailFiles(msg,sender){
     mailDownload=j;
     j.end=()=>{clearTimeout(j.timer);j.download.end();if(mailDownload===j)mailDownload=null;};
     j.timer=setTimeout(j.end,PREVIEW_TTL);
-    return {ok:true};
+    return {ok:true,...await j.download.prepare?.(sender)};
   }
   if(!j?.live() || j.nonce!==msg.nonce || j.tab!==sender.tab.id || j.doc!==sender.documentId || j.busy)return fail;
   j.busy=true;

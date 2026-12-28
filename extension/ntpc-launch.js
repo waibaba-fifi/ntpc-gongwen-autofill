@@ -704,7 +704,7 @@
       j.expected=m.count+1;
       j.download=root.GW_NTPC_DOWNLOADS.begin({no:j.data.docNo,subject:m.subject,names:m.names,
         count:m.count,incognito:j.incognito,renames:m.renames,...(m.mainName===undefined?{}:{mainName:m.mainName})},()=>live(j));
-      return {ok:!!j.download};
+      return {ok:!!j.download,...await j.download?.prepare?.(s)};
     }
     if(m.type==='GWL_CANCEL' && exact(m,['type','nonce']) && m.nonce===j.nonce &&
         fromList(s,j.page) && s.tab.id===j.source && s.frameId===j.frame && s.documentId===j.document &&

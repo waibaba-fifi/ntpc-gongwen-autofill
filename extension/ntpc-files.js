@@ -111,28 +111,51 @@
   }
   // 只在使用者要求同案存檔或本機草稿期間讀取 SPEED 產生的暫時 PDF。
   // 若原生程式立即撤銷 Blob，在下載連結被點選時就取得回應，稍後仍須由 Chrome 下載紀錄核對。
-  function originalCapture(doc){
-    let seen,pending;
+  function originalCapture(doc,direct=false){
+    let seen,pending,finish,timer;
+    const end=()=>{
+      if(!finish)return;
+      clearTimeout(timer);
+      doc.removeEventListener('gw-pdf-export',detached);
+      doc.dispatchEvent(new CustomEvent('gw-pdf-end'));
+      finish(null);
+      finish=null;
+    };
     const isLocal=url=>/^blob:https:\/\/doc2-4\.ntpc\.gov\.tw\/[\da-f-]{36}$/i.test(url)||
       /^data:application\/pdf;base64,JVBERi0/i.test(url);
     async function obtain(url){
       try{
         if(typeof url!=='string'||!isLocal(url)||url.length>33554500)return;
         const r=await root.fetch(url,{credentials:'omit',redirect:'error',cache:'no-store',signal:root.AbortSignal.timeout(10000)});
-        if(!r.ok || r.redirected || Number(r.headers.get('content-length'))>root.GW_NTPC_EML.limit)return;
+        const limit=direct?Infinity:root.GW_NTPC_EML.limit;
+        if(!r.ok || r.redirected || Number(r.headers.get('content-length'))>limit)return;
         const bytes=new Uint8Array(await r.arrayBuffer());
-        if(bytes.length<=root.GW_NTPC_EML.limit)return bytes;
+        if(bytes.length<=limit)return bytes;
       }catch{ /* 不改用網路重抓，也不碰其他下載。 */ }
     }
-    const clicked=e=>{
-      const a=e.target?.closest?.('a[download]');
-      if(!a || pending || !isLocal(a.href)||!/^\d{3}[a-z]\d{6,10}\.pdf$/i.test(a.download))return;
+    const accept=(e,a)=>{
+      if(!a || pending || (direct && (!finish || e.isTrusted)) || !isLocal(a.href)||!/^\d{3}[a-z]\d{6,10}\.pdf$/i.test(a.download))return;
       seen=a.href;pending=obtain(seen);
+      if(finish && e.cancelable && !e.isTrusted){
+        e.preventDefault();
+        finish(pending);
+        end();
+      }
+    };
+    const clicked=e=>accept(e,e.target?.closest?.('a[download]'));
+    const detached=e=>{
+      try{const [href,download]=JSON.parse(e.detail);accept(e,{href,download});}catch{}
     };
     doc.addEventListener('click',clicked,true);
     return {
-      fetch:url=>url===seen?pending:obtain(url),
-      close:()=>doc.removeEventListener('click',clicked,true)
+      start:direct?()=>new Promise(resolve=>{
+        finish=resolve;
+        doc.addEventListener('gw-pdf-export',detached);
+        timer=setTimeout(end,18000);
+        doc.dispatchEvent(new CustomEvent('gw-pdf-start'));
+      }):null,
+      fetch:url=>url==='direct'||url===seen?pending:obtain(url),
+      close:()=>{end();doc.removeEventListener('click',clicked,true);}
     };
   }
   function encode(bytes){
@@ -322,7 +345,7 @@
       });
       return btn;
     }
-    async function exportPDF() {
+    async function exportPDF(capture,send) {
       let top = menu(doc);
       // 新編輯器的原函有時比原生工具列先到。只等載入，不重試按鈕。
       for (let i=0; automatic && !top && i<30; i++) {
@@ -342,8 +365,16 @@
       if (!link) return say('選單中未找到唯一可用的「匯出PDF」，未要求匯出。');
       if (!live() || busy(doc) || menu(doc) !== top || pdfLink(top) !== link || state.pdf) return say(stopped);
       state.pdf = true;
+      const original=capture?.start?.();
       link.click();
-      say('已要求系統匯出 PDF。請查看原生選項或下載紀錄，核對匯出範圍及是否含內部意見。');
+      if(original){
+        const bytes=await original;
+        if(!bytes || !(await send({name:null,b64:encode(bytes)}))?.ok){
+          say('原函尚未存妥，請確認公文資料夾的編輯權限。');
+          return false;
+        }
+      }
+      say(original?'原函 PDF 已存入已授權的公文資料夾。':'已要求系統匯出 PDF。請查看原生選項或下載紀錄，核對匯出範圍及是否含內部意見。');
       return true;
     }
     async function verify() {
@@ -394,7 +425,7 @@
       say('本次已要求下載 ' + requested + ' 件。請查看 Chrome 下載紀錄，確認是否有遭封鎖、取消或未完成的檔案。');
     }
     // 僅供隔離世界接手清單工作。一般面板按鈕和網頁事件均不能啟動整批動作。
-    function requestAll(guard, filesFirst=false, transfer=null) {
+    function requestAll(guard, filesFirst=false, transfer=null, capture=null, nonce=null) {
       if (typeof guard !== 'function' || !bound() || state.automatic || state.working ||
           state.pdf || state.files.size) return;
       state.automatic = true;
@@ -422,7 +453,7 @@
             for(let i=0;i<30 && busy(doc);i++)await pause(100);
             if(!unchanged() || busy(doc))return say(stopped);
           }
-          await exportPDF();
+          await exportPDF(capture,fields=>root.chrome.runtime.sendMessage({type:'GWL_FILE_BYTES',nonce,...fields}));
           return;
         }
         say('正在核對原函及匯出選單，尚未要求下載附件。');
@@ -625,7 +656,9 @@
         let result;
         await perform(async()=>{
           const prefs=await namingPlan;
-          if(!valid() || !(await send('NTPC_MAIL_PLAN',{docNo,subject,pdf,...prefs,names:picked.map(i=>links[i].name)}))?.ok)return;
+          if(!valid())return;
+          const ready=await send('NTPC_MAIL_PLAN',{docNo,subject,pdf,...prefs,names:picked.map(i=>links[i].name)});
+          if(!ready?.ok)return;
           let done=false,capture,kept=0;
           try{
             for(const i of picked){
@@ -639,8 +672,9 @@
               state.files.add(rows[i].code);
             }
             if(pdf){
-              if(compose)capture=originalCapture(doc);
-              if(!valid() || !(await send('NTPC_MAIL_PDF',compose?{compose:true}:{}))?.ok || !valid() || !await exportPDF())return;
+              if(compose || ready.direct)capture=originalCapture(doc,ready.direct);
+              if(!valid() || !(await send('NTPC_MAIL_PDF',compose?{compose:true}:{}))?.ok || !valid() ||
+                 !await exportPDF(capture,fields=>send('NTPC_MAIL_BYTES',fields)))return;
             }
             result=await send('NTPC_MAIL_DONE');
             done=true;
@@ -1344,7 +1378,7 @@
       dispose=mount(doc,holder,{docNo,source,current:check});
       const before=dispose.report();
       const requestedBefore=before.pdf || before.count;
-      let transfer,subject,planned=false;
+      let transfer,subject,planned=false,direct=false;
       const requested=new Set();
       const stillHere=()=>check() && !busy(doc) && !restricted(source);
       if(nonce && root.chrome?.runtime?.sendMessage){
@@ -1385,6 +1419,7 @@
         const ready=await root.chrome.runtime.sendMessage({type:'GWL_FILE_PLAN',nonce,subject,...prefs,
           names:listed,count:rows.length});
         planned=ready?.ok===true;
+        direct=!!ready?.direct;
         if(entries.size){
           if(!ready?.ok)return {ok:false,note:'Chrome 下載分案未啟用，請核對小幫手的下載權限。'};
           transfer={entries,nonce};
@@ -1411,9 +1446,10 @@
           if(size<=root.GW_NTPC_EML.limit)extras.push(file);
           else extras.length=0;
         };
-        capture=originalCapture(doc);
+        capture=originalCapture(doc,direct);
       }
-      await dispose.requestAll(check,true,transfer);
+      if(direct && !capture)capture=originalCapture(doc,true);
+      await dispose.requestAll(check,true,transfer,capture,nonce);
       const report=dispose.report();
       // 沿用轉寄面板的原生報表與 PDF 核對，只帶回狀態，歷程不進入公告或清單。
       if(planned && report.pdf && report.count===rows.length){
