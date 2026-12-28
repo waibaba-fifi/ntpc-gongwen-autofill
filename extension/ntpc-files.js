@@ -241,7 +241,10 @@
         const code = (anchor.getAttribute('download') || value(anchor)).trim().normalize('NFC');
         if (!safeName(code)) return null;
         const item={code:numbered(code,seen),button,anchor};
-        const original=new URL(anchor.href,doc.baseURI).searchParams.get('fileName')?.trim().normalize('NFC');
+        const href=anchor.getAttribute('href');
+        let original;
+        if(href)try{original=new URL(href,doc.baseURI).searchParams.get('fileName')?.trim().normalize('NFC');}
+        catch{ /* 無可用網址時沿用下載名稱。 */ }
         if(original && safeName(original))item.localName=numbered(original,filenames);
         rows.push(item);
       }

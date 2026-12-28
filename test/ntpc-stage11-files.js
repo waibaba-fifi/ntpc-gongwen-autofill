@@ -197,8 +197,8 @@ test('逐件讀回來源與代碼，中途換案不補按',async t=>{
   }
 });
 
-test('空列、同名、未存檔、預設表單提交或歧義按鈕不產生下載動作',t=>{
-  for (const side of ['',row(key1)+row(key1),row(''),row('待存檔'),row('目錄/檔名'),row(key1).replace('type="button"',''),
+test('空列、未存檔、預設表單提交或歧義按鈕不產生下載動作',t=>{
+  for (const side of ['',row(''),row('待存檔'),row('目錄/檔名'),row(key1).replace('type="button"',''),
     row(key1).replace('type="button"','type="submit"'),row(key1).replace('type="button"','disabled'),
     row(key1).replace('</button>','</button><button type="button" class="icon-download"></button>')]) {
     const f=setup(t,{side});
@@ -315,12 +315,13 @@ test('自動下載途中核對案號、清單、時效與使用者操作，附�
   }
 });
 
-test('無附件與代碼重複分開提示，不對不確定清單發出任何下載',async t=>{
+test('無附件僅匯出原函，同名附件按各自的下載按鈕各一次',async t=>{
   for (const side of ['',row(key1)+row(key1)]) {
     const f=setup(t,{side});
     await f.dispose.requestAll(()=>true);
-    assert.deepEqual(f.clicked,['files','files-pdf']);
-    assert.match(f.status(),side?/附件清單有變動或無法辨識/:/側欄未列出來文附件/);
+    assert.deepEqual(f.clicked,side?['files','files-pdf',key1,key1]:['files','files-pdf']);
+    if(side)assert.match(f.container.textContent,/示範甲檔（2）/);
+    else assert.match(f.status(),/側欄未列出來文附件/);
   }
 });
 
