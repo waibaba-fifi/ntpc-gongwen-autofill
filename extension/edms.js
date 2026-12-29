@@ -1733,11 +1733,12 @@
           p.clear();
         });
       }
-      if(msg.type==='NTPC_NOTICE_END'){
+      if(msg.type==='NTPC_NOTICE_PROGRESS' || msg.type==='NTPC_NOTICE_END'){
         if(noticeProgress?.nonce===msg.nonce && noticeProgress.targetId===msg.targetId){
           const p=noticeProgress;
+          if(msg.type==='NTPC_NOTICE_PROGRESS'){p.card?.progress(msg.stage);return {ok:true};}
           if(p.card && msg.message){
-            p.clear();p.card.finish(msg.message);
+            p.clear();p.card.finish(msg.message,msg.ok,msg.fillStarted);
             if(msg.ok)setTimeout(()=>{if(noticeProgress===p)stopNoticeProgress();},15000);
           }else stopNoticeProgress();
         }
@@ -1858,7 +1859,7 @@
           fresh(msg.startedAt) && matches(now,identity());
         stopNoticeProgress();
         const waiting=noticeProgress={nonce:msg.nonce,targetId:msg.targetId,clear:globalThis.GW_NOTICE.showProgress(shadow,'notice',true)};
-        setTimeout(()=>{if(waiting===noticeProgress)stopNoticeProgress();},MAX_AGE);
+        setTimeout(()=>{if(waiting===noticeProgress && !waiting.card)stopNoticeProgress();},MAX_AGE);
         return GW_NTPC_FILES.readyForNotice(document,now.docNo,source,reader.readPublic,valid).then(letter=>{
           if(!valid())return denied;
           if(!letter)return {ok:false,code:'unstable'};
@@ -2299,7 +2300,7 @@
         return false;
       }
       if (msg?.type === 'GWS_CHECK' && dispatch) return dispatch.receive(msg,sender,reply);
-      if (!['NTPC_NOTICE_CARD','NTPC_NOTICE_END','NTPC_IDENTIFY','NTPC_SHOW','NTPC_SHOW_MAIL','NTPC_GMAIL_READY','NTPC_SHOW_GMAIL','NTPC_DECISION_TEXT','NTPC_NOTICE_TEXT','NTPC_NOTICE_FILES','NTPC_NOTICE_COPY','NTPC_EXPORT'].includes(msg?.type)) return false;
+      if (!['NTPC_NOTICE_CARD','NTPC_NOTICE_PROGRESS','NTPC_NOTICE_END','NTPC_IDENTIFY','NTPC_SHOW','NTPC_SHOW_MAIL','NTPC_GMAIL_READY','NTPC_SHOW_GMAIL','NTPC_DECISION_TEXT','NTPC_NOTICE_TEXT','NTPC_NOTICE_FILES','NTPC_NOTICE_COPY','NTPC_EXPORT'].includes(msg?.type)) return false;
       try {
         const result=preview(msg,sender);
         if(msg.type==='NTPC_NOTICE_CARD'||msg.type==='NTPC_SHOW_MAIL'||msg.type==='NTPC_GMAIL_READY'||msg.type==='NTPC_SHOW_GMAIL'||msg.type==='NTPC_EXPORT'||msg.type==='NTPC_NOTICE_TEXT'||msg.type==='NTPC_NOTICE_FILES'||msg.type==='NTPC_NOTICE_COPY'){Promise.resolve(result).then(reply,()=>reply({ok:false}));return true;}

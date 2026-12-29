@@ -299,9 +299,22 @@
     files.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;background:#eff7f5;padding:9px';
     const result=add('div','');
     result.setAttribute('role','status');
+    result.dataset.stage='pending';
+    const tabHint='請只保留一個校網後台分頁，並停在「公告模組」頁面。';
+    const showStatus=(title,detail,color='#104b43',background='#e3f5ef')=>{
+      result.replaceChildren();
+      const label=doc.createElement('strong');
+      label.textContent=title;
+      label.style.display='block';
+      result.append(label,doc.createTextNode(detail));
+      result.style.cssText='position:sticky;top:0;z-index:1;margin:12px 0;padding:10px 12px;border-radius:8px;line-height:1.55;color:'+color+';background:'+background;
+      box.scrollTop=0;
+    };
+    box.insertBefore(result,reminder);
+    const starting=()=>showStatus('正在試填公告，請稍候',tabHint+'若未自動切換，請切到校網分頁登入或查看試填稿。未發布。');
     if(!manual){
       heading.textContent+=' · '+categories[code];
-      result.textContent='正在試填，稍後會切到校網。未發布。';
+      starting();
       done({code});
     }else{
       const mode=add('select','');mode.setAttribute('aria-label','詳細說明格式');for(const [id,text] of [['html','無障礙 HTML'],['text','純文字']]){const o=doc.createElement('option');o.value=id;o.textContent=text;mode.append(o);}
@@ -322,7 +335,7 @@
         const prepared=prepare(draft,categories);
         if(!prepared.ok){alert.textContent=prepared.message;return;}
         title.readOnly=body.readOnly=mode.disabled=true;
-        code=select.value;select.remove();go.remove();alert.remove();heading.textContent+=' · '+categories[code];result.textContent='準備跳到校網，未發布。';done(draft);};
+        code=select.value;select.remove();go.remove();alert.remove();heading.textContent+=' · '+categories[code];starting();done(draft);};
     }
     parent.prepend(box);
     const dispose=()=>{box.remove();done({cancelled:true});};
@@ -330,9 +343,16 @@
       files.textContent=packet?.ok ? ['已取回 '+packet.files.length+' 件，尚未上傳。',...packet.files.map(f=>f.name),
         packet.skipped?'未帶入 '+packet.skipped+' 件，請在校網補選。':'',packet.outside?'另有外站附件，請核對。':''].filter(Boolean).join('\n'):'未取得附件，請在校網核對或補選。';
     };
-    dispose.finish=message=>{
-      result.textContent=message;
-      result.style.cssText='font-weight:bold;background:#fff1d4;color:#753400;padding:10px';
+    dispose.progress=stage=>{
+      if(stage==='login')showStatus('校網尚未登入','請切到校網分頁登入，登入後會自動接續試填。'+tabHint,'#753400','#fff1d4');
+      if(stage==='resume')showStatus('已登入，正在接續試填',tabHint+'請稍候，不必再按「校網」。');
+      if(stage==='copy')showStatus('公告已試填，正在同步存檔','未發布。若未自動切換，請切到校網公告分頁核對分類、內容和附件。');
+    };
+    dispose.finish=(message,ok,fillStarted)=>{
+      result.dataset.stage='finished';
+      if(ok)showStatus('已完成試填，尚未發布','若未自動切換，請切到校網公告分頁核對分類、內容和附件。'+message);
+      else if(fillStarted)showStatus('請先查看校網新稿','請手動切到校網公告分頁，查看是否已填入，先不要重按。「'+message+'」','#892d13','#ffebe3');
+      else showStatus('校網試填未完成',tabHint+'若沒有新增公告草稿，請回公文清單再按一次「校網」。原因：'+message,'#892d13','#ffebe3');
     };
     return dispose;
   }

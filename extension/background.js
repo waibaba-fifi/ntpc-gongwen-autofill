@@ -204,11 +204,21 @@ async function waitingForLogin(job){
   }
   return false;
 }
+// 通知原函浮窗即可，不等待回覆，也不影響校網接續。
+function noticeProgressToEditor(job,stage){
+  const src=job.progress;
+  if(!src)return;
+  try{
+    chrome.tabs.sendMessage(src.editor,{type:'NTPC_NOTICE_PROGRESS',nonce:src.nonce,targetId:src.targetId,stage},
+      {frameId:0}).catch(()=>{});
+  }catch{/* 原函已關閉，繼續試填。 */}
+}
 async function resumeAfterLogin(job){
   if(!job.direct || job.resumed || !live(job) || job.phase!=='probing' || job.targetId ||
      job.targetTab===job.sourceTab || !await stillCurrent(job))return false;
   job.resumed=true;
   job.phase='login';
+  noticeProgressToEditor(job,'login');
   const loginId=job.targetTab;
   await showNoticeTab(job);
   if(!live(job))return false;
@@ -247,6 +257,7 @@ async function resumeAfterLogin(job){
       job.tabChecked=false;
       job.newTab=true;
       job.phase='probing';
+      noticeProgressToEditor(job,'resume');
       return true;
     }
     await new Promise(resolve=>setTimeout(resolve,500));
@@ -391,6 +402,7 @@ async function dispatchPreview(job, notice) {
 
   // 只送一次。工作紀錄只含路由資訊、時效及驗證進度，絕不暫存正文。
   job.phase = 'ready';
+  job.startedFill=true;
   const fill = chrome.tabs.sendMessage(job.targetTab,
     { type: 'NTPC_FILL', nonce, notice, targetId: job.targetId, startedAt:job.resumed?Date.now():job.startedAt, ...(job.files?.warning?{warning:job.files.warning}:{}),
       ...(job.files?.issued?{issued:job.files.issued}:{}) }, { frameId: 0 });
@@ -400,6 +412,7 @@ async function dispatchPreview(job, notice) {
   if (!live(job) || typeof result?.ok !== 'boolean' || typeof result.message !== 'string' ||
       (result.ok && job.phase !== 'consumed')) return refused('試填結果無法核對，請直接檢查校網新稿。');
   // 匯出歷程會開新視窗。待本機工作回報後再切到試填稿，方便直接核稿。
+  if(result.ok && job.copy)noticeProgressToEditor(job,'copy');
   const copy=result.ok && job.copy ? await saveNoticeCopy(job) : '';
   if (result.ok) {
     globalThis.GW_NTPC_STATS?.bump('post');
@@ -460,7 +473,7 @@ async function startPreview(msg, sender) {
     if (pendingPreview === job) pendingPreview = null;
     const src=job.progress;
     if(src)try{
-      chrome.tabs.sendMessage(src.editor,{type:'NTPC_NOTICE_END',nonce:src.nonce,targetId:src.targetId,ok:!!job.outcome?.ok,message:job.outcome?.message||'試填未完成，請查看校網公告頁。'},
+      chrome.tabs.sendMessage(src.editor,{type:'NTPC_NOTICE_END',nonce:src.nonce,targetId:src.targetId,fillStarted:job.startedFill===true,ok:!!job.outcome?.ok,message:job.outcome?.message||'試填未完成，請查看校網公告頁。'},
         {frameId:0}).catch(()=>{});
     }catch{ /* 原函已關閉，不影響試填結果。 */ }
   }

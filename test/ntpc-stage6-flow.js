@@ -789,3 +789,23 @@ for(const id of ['AddReturn','addContinue'])test('校網原生 '+id+' 敏感附�
   assert.equal(asks,1);
   assert.deepEqual(f.submissions,id==='AddReturn'?[true]:[]);
 });
+
+test('原函浮窗在標題欄前顯示登入及接續指引，保留附件，不重複試填',async t=>{
+  const f=await fixture(t);
+  const parent=f.src.document.createElement('div'), calls=[];
+  const card=f.src.GW_NOTICE.noticeCard(parent,{title:'示範',body:'說明'},{'155':'公告'},'155',x=>calls.push(x));
+  const note=parent.querySelector('[role=status]');
+  assert.ok(note.compareDocumentPosition(parent.querySelector('[aria-label=公開標題]')) & 4);
+  card.files({ok:true,files:[{name:'簡章.pdf'}]});
+  card.progress('login');
+  assert.match(note.textContent,/尚未登入.*自動接續.*只保留一個校網後台分頁.*公告模組/);
+  card.progress('resume');
+  assert.match(note.textContent,/已登入.*不必再按/);
+  card.finish('未找到公告入口',false,false);
+  assert.match(note.textContent,/只保留一個校網後台分頁.*公告模組.*沒有新增公告草稿.*回公文清單.*未找到公告入口/);
+  card.finish('未收到回應',false,true);
+  assert.match(note.textContent,/先不要重按/);
+  assert.doesNotMatch(note.textContent,/再按一次/);
+  assert.match(parent.textContent,/簡章.pdf/);
+  assert.equal(calls.length,1);
+});

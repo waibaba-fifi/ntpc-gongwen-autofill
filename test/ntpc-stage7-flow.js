@@ -1505,7 +1505,7 @@ async function noticeTransfer(t,mode='ok',sourceName,declaredName){
   assert.ok(messages.every(m=>!JSON.stringify(m).includes('EditorFileIO')));
   for (const call of calls)assert.deepEqual(call,[new URL(editor).origin,'same-origin','error','include','no-store']);
   const noticeResult=()=>f.$('.gw-notice-card [role=status]')?.textContent||'';
-  for(let i=0;i<100&&noticeResult().includes('正在試填');i++)await delay(50);
+  for(let i=0;i<100&&f.$('.gw-notice-card [role=status]')?.dataset.stage==='pending';i++)await delay(50);
   return {...f,noticeResult,school,review,publish,received,slots,nativeFiles,btn,calls,name,content,resume,clicks:()=>clicks};
 }
 async function checkNative(f,names){
@@ -3505,6 +3505,8 @@ async function verifyNoSecondDownload({q,press,route,messages}){
 }
 test('校網登入後接續選公告模組、試填主旨說明和附件，存檔後回到校網',async t=>{
   const f=await noticeTransfer(t,'copyHistoryLogin');
+  assert.deepEqual(f.messages.filter(m=>m.type==='NTPC_NOTICE_PROGRESS').map(m=>m.stage),['login','resume','copy']);
+  assert.match(f.noticeResult(),/已完成試填.*若未自動切換.*校網公告分頁/);
   assert.deepEqual(f.route.schoolSteps,['登入','回到校網','公告模組','新增','回到校網']);
   assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,1);
   assert.equal(f.messages.filter(m=>m.waitingLogin).length,1);
