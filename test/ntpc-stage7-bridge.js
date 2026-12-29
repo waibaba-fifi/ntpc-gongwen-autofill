@@ -189,15 +189,15 @@ test('來源換案、來源失效、候選分頁變動或切頁，即刻停止',
   assert.equal(w.shows(), 0);
 });
 
-test('逾時、時鐘倒退及三分鐘邊界均不可重試', async (t) => {
+test('時鐘倒退仍可開啟一次，三分鐘到期不可重試', async (t) => {
   for (const age of [179999, 180000, 1, -1]) {
     const w = worker(t), m = request();
     const start = w.now;
     w.identify = () => { w.now += 10; return { ok: true, docNo: sample, targetId: w.target }; };
     w.current = () => { w.now = start + age; return { ok: true }; };
-    assert.equal((await w.send(m)).ok, age === 179999);
+    assert.equal((await w.send(m)).ok, age < 180000);
     assert.equal((await w.send(m)).ok, false);
-    assert.equal(w.shows(), age === 179999 ? 1 : 0);
+    assert.equal(w.shows(), age < 180000 ? 1 : 0);
   }
 });
 

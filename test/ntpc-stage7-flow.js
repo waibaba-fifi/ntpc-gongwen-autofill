@@ -1046,6 +1046,7 @@ async function signFromRow(t, {partial=false,send=false,late=false,secret=false,
     assert.ok(!reuse,'已開原函不得重點文號');
     e.preventDefault();route.tabs=[tabs[2]];
     if(reload){
+      if(reload==='hidden')Object.defineProperty(f.w.document,'hidden',{value:true,configurable:true});
       Object.defineProperty(f.w.performance,'timeOrigin',{value:Date.now()-(reload==='old'?60000:0)});
       route.events.onUpdated.emit(2,{status:'loading'},{...tabs[2],status:'loading'});
     }else route.events.onCreated.emit(tabs[2]);
@@ -1151,7 +1152,7 @@ test('承辦列選取含時間範本，SPEED 展開混用時制的內文，未�
   assert.equal(f.messages.filter(m=>m.type==='GWL_START').length,1);
   assert.equal(f.messages.some(m=>m.type.startsWith('GWS_')),false);
 });
-for(const [name,opts] of [['一般原函',{}],['說明格式不同的原函',{partial:true}],['新視窗建立時已載入',{late:true}],['原視窗重新載入',{reload:true}],['建立時間較早仍接手同案',{reload:'old'}]]){
+for(const [name,opts] of [['一般原函',{}],['說明格式不同的原函',{partial:true}],['新視窗建立時已載入',{late:true}],['原視窗重新載入',{reload:true}],['原函退到背景',{reload:'hidden'}],['建立時間較早仍接手同案',{reload:'old'}]]){
   test('從承辦列點簽辦及範本，跨背景交付且只填一次：'+name,async t=>{
     const f=await signFromRow(t,opts);
     const types=f.messages.map(m=>m.type);
@@ -1271,6 +1272,11 @@ async function noticeTransfer(t,mode='ok',sourceName,declaredName){
     if(mode==='copyOff')route.settings.gwConfig={saveCopy:false};
     if(mode==='copyLegacyOff')route.settings.saveCopy=false;
     if(mode==='copyOn')route.settings={saveCopy:false,gwConfig:{saveCopy:true}};
+    // 無報表的案例直接模擬報表無回覆，完整 PDF 另由 copyHistory 組實測。
+    if(!mode.startsWith('copyHistory')){
+      const send=w.chrome.runtime.sendMessage;
+      w.chrome.runtime.sendMessage=m=>m.type==='NTPC_HISTORY_EXPORT'?Promise.resolve({ok:false,message:'未收到歷程 PDF。'}):send(m);
+    }
     route.printed=0;
     route.originals=0;
     at('body').insertAdjacentHTML('afterbegin','<ul class="nav-list">'+
@@ -1580,10 +1586,10 @@ test('承辦送校網 → 讀回有效新稿與原生附件欄 → 調整順序 
   const read=async file=>new Promise(resolve=>{const r=new f.school.defaultView.FileReader();r.onload=()=>resolve(r.result);r.readAsText(file);});
   for(const file of f.nativeFiles())assert.equal(await read(file),f.content);
 });
-for(const [mode,label] of Object.entries({different:'不同文號',private:'內部檔案',wrong:'偽裝 PDF',truncated:'檔案不完整',swap:'讀取期間換案',outside:'另有網站下載'}))
+for(const [mode,label] of Object.entries({different:'不同文號',wrong:'偽裝 PDF',truncated:'檔案不完整',swap:'讀取期間換案',outside:'另有網站下載'}))
   test('送校網不漏報缺件 · '+label,async t=>{
     const f=await noticeTransfer(t,mode);
-    assert.equal(f.calls.length,['different','private'].includes(mode)?0:1);
+    assert.equal(f.calls.length,mode==='different'?0:1);
     assert.equal(f.publish.disabled,true);
     assert.equal(f.review.querySelectorAll('.order-name').length,mode==='outside'?1:0);
     assert.equal(f.nativeFiles().length,mode==='outside'?1:0);
@@ -1618,16 +1624,21 @@ test('校網文號檔名與議程兩份都進原生附件欄，秘字第並非�
   assert.equal(f.publish.disabled,false);
   const w=f.school.defaultView;
   for(const prefix of ['機密_','內部簽辦','簽核歷程','限閱_'])
-    assert.equal(w.GW_NOTICE_FILES.review([new w.File(['x'],prefix+name)]).ok,false,prefix);
+    assert.equal(w.GW_NOTICE_FILES.review([new w.File(['x'],prefix+name)]).ok,true,prefix);
 });
-test('校網部分檔案為內部資料，其餘檔案先進原生欄位，未補齊不提交',async t=>{
-  const f=await noticeTransfer(t,'two','內部簽辦資料.pdf');
+test('校網內部簽辦檔名仍能試填',async t=>{
+  const f=await noticeTransfer(t,'private');
   assert.equal(f.calls.length,1);
-  assert.deepEqual(f.nativeFiles().map(file=>file.name),['附件日程.pdf']);
-  assert.match(f.review.textContent,/校網附件欄已帶入 1 件/);
-  assert.match(f.review.textContent,/有 1 件未自動帶入/);
-  assert.equal(f.school.querySelector('#pt_acti1').checked,true);
-  assert.equal(f.publish.disabled,true);
+  assert.equal(f.nativeFiles().length,1);
+  assert.equal(f.clicks(),0);
+});
+test('校網機密檔名仍試填，取消發布提示不提交',async t=>{
+  const f=await noticeTransfer(t,'two','機密_示範資料.pdf');
+  await checkNative(f,['機密_示範資料.pdf','附件日程.pdf']);
+  let asked=0;
+  f.school.defaultView.confirm=()=>{asked++;return false;};
+  await f.press(f.publish);
+  assert.equal(asked,1);
   assert.equal(f.clicks(),0);
 });
 test('校網機關代碼 · 發文字號不同於收文號，同案原函與 PDF 相符即帶入，免先存檔',async t=>{

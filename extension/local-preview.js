@@ -131,7 +131,7 @@
     if (!check.ok) { say('practiceStatus',check.message,true); return; }
     const result = await api.fill(document,check,'示範擬辦\n擬轉知相關教師參閱。',()=>{
       const age = Date.now()-started;
-      return token === fileRevision && sample && age >= 0 && age < 180000 && !document.hidden;
+      return token === fileRevision && sample && age < 180000;
     });
     if (token !== fileRevision) return;
     const ok = result.ok && $('unit-opinion-input').textContent === '示範原稿';
@@ -168,7 +168,7 @@
     say('simulationStatus','');
   }
   async function simulate(event, item) {
-    if (!event.isTrusted || !sample || running || $('practice').hidden || document.hidden) return;
+    if (!event.isTrusted || !sample || running || $('practice').hidden) return;
     resetSimulation();
     const source = sample;
     const flow = globalThis.GW_SPEED_FLOW;
@@ -178,7 +178,7 @@
     running = task;
     for (const option of simulations) $(option.id).disabled = true;
     $(item.id).classList.add('chosen');
-    const current = () => running === task && source === sample && !$('practice').hidden && !document.hidden &&
+    const current = () => running === task && source === sample && !$('practice').hidden &&
       $('subject').textContent === source.subject && $('original').textContent === source.body ? source.docNo : '';
     // 動態提示只在本頁顯示。換檔、關頁或清空後，先前的工作不得再更新畫面。
     async function step(index, perform) {

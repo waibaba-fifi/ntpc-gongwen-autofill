@@ -557,7 +557,7 @@
         // 主辦和受會都可接手同清單重載的新文件。受會不承接主辦流向。
         if(change.status!=='loading' || tab.openerTabId!==j.source ||
             !parentOK(tab,j) || !at(tab.pendingUrl||change.url||tab.url,editor) ||
-            tab.frozen || tab.discarded || j.last-j.startedAt>10000)return;
+            tab.frozen || tab.discarded)return;
         j.reloaded.add(tabId);
         j.created(tab);
         return;

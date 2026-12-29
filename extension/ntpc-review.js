@@ -76,7 +76,7 @@
         (item.role == null || item.role === role) &&
         /^\d{10}$/.test(docNo) && link.textContent.trim() === docNo &&
         !link.closest('[hidden],[inert],[disabled],[aria-hidden=true],[aria-disabled=true],.disabled,.k-disabled') &&
-        link.getClientRects().length > 0 && style.visibility === 'visible' && style.pointerEvents !== 'none';
+        link.getClientRects().length > 0 && style.visibility === 'visible';
     } catch {return false;}
   }
 
@@ -298,7 +298,7 @@
     }
     function current() {
       return !dead && sameRow(item,expected,isCurrent) && !dead && host.isConnected &&
-        host.parentNode === wrap && numberCell.contains(wrap) && link.ownerDocument === doc;
+        item.numberCell.contains(host) && item.link.ownerDocument === doc;
     }
     function valid(s) {
       if (s !== session || !s.box.isConnected) return false;

@@ -25,7 +25,7 @@
   function parse(url) {
     try {
       const u = new URL(url);
-      if (u.origin !== host || u.username || u.password || u.hash) return null;
+      if (u.origin !== host || u.username || u.password) return null;
       if (u.pathname === editor) return {path:editor};
       if (u.pathname !== co && u.pathname !== review) return null;
       const fields = u.searchParams.getAll(u.pathname === co ? 'CNO_CODE' : 'ACT_DATA');

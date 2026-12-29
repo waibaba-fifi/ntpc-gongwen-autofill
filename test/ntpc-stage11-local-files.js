@@ -140,19 +140,27 @@ test('SPEED 大小未列或經過四捨五入仍可選取非空附件',t=>{
   }
 });
 
-test('缺件、多餘、同名、改名、空檔，不開資料夾',async t=>{
+test('手動另存允許部分、多選、同名和改名，僅空選或空檔不寫入',async t=>{
   const f=setup(t);
   const [a,b]=sources();
-  for (const list of [[],[a],[a,b,b],[a,a],[a,b,data('額外.pdf',1)],[a,data('虛構表格 (1).odt',4)],
-    [a,data(first,0)]]) {
+  for(const list of [[a],[a,b,b],[a,a],[a,b,data('額外.pdf',1)],[a,data('虛構表格 (1).odt',4)]]){
+    f.select(list);assert.equal(f.button.disabled,false);assert.match(f.status(),/按所選/);
+  }
+  for(const list of [[],[a,data(first,0)]]){
     f.select(list);
     assert.ok(f.button.disabled);
     await f.save();
   }
   assert.equal(f.pickers.length,0);
 });
-test('不接受無效文號、空清單、重名或可能越出目標資料夾的檔名',t=>{
-  const invalid = [[],[metadata[0],metadata[0]],[metadata[0],{name:first.toUpperCase(),size:4}],
+test('同名附件分別另存並讀回，保留兩份',async t=>{
+  const f=setup(t,[metadata[0],metadata[0]]);
+  const a=data(first,4);
+  f.select([a,a]);await f.save();
+  assert.equal(new Set(f.created).size,2);
+});
+test('不接受無效文號、空清單或可能越出目標資料夾的檔名',t=>{
+  const invalid = [[],
     ...['../附件','.', '..', '資料夾\\檔案.pdf','簡…章.pdf','附件:資料','頁尾.','CON.pdf','nul',' 空白'].map(name=>[{name,size:4}])];
   for (const list of invalid) {
     const f=setup(t,list);

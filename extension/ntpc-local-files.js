@@ -24,7 +24,7 @@
   function sizeWarning(entries,queue) {
     const issues=[];
     for(const [i,{name,file}] of queue.entries()){
-      const label=String(entries[i].size??'').normalize('NFKC').trim();
+      const label=String(entries[queue[i].index??i]?.size??'').normalize('NFKC').trim();
       const match=/^(\d+(?:\.\d+)?)\s*(K|M|G)?(?:i?B|位元組|Bytes?)?$/i.exec(label.replace(/,/g,''));
       if(!match)continue;
       const unit=1024 ** ['','K','M','G'].indexOf((match[2]||'').toUpperCase());
@@ -37,28 +37,28 @@
   }
   function expected(files) {
     if (!Array.isArray(files) || !files.length) stop(invalid);
-    const seen = new Set();
     return Array.from(files, item => {
-      const name = filename(item?.name), key = name.toUpperCase();
-      if (seen.has(key)) stop('系統清單有同名附件，請先核對原頁。');
-      seen.add(key);
+      const name = filename(item?.name);
       return {name, original:item.name, size:item.size};
     });
   }
   function pair(list, selected) {
-    const found = new Map();
-    for (const file of selected) {
-      const name = filename(file.name);
-      if (found.has(name)) stop('選取的檔案有重名，請重新選擇。');
-      if (!Number.isSafeInteger(file.size) || file.size <= 0) stop('附件為空或大小不明，請重新下載。');
-      found.set(name, file);
+    if(!selected.length)stop('請選擇要另存的附件。');
+    const pool=selected.slice(),used=new Set(),queue=[];
+    function append(file,index){
+      if(!Number.isSafeInteger(file.size)||file.size<=0)stop('附件為空或大小不明，請重新下載。');
+      const base=filename(file.name),dot=base.lastIndexOf('.');
+      let name=base,n=1;
+      while(used.has(name.toUpperCase()))name=(dot>0?base.slice(0,dot):base)+' ('+(++n)+')'+(dot>0?base.slice(dot):'');
+      used.add(name.toUpperCase());
+      queue.push({name,file,index});
     }
-    if (found.size !== list.length) stop('件數不符，請選滿清單上的 ' + list.length + ' 件附件，不要多選。');
-    return list.map(({name}) => {
-      const file = found.get(name);
-      if (!file) stop('檔名與系統清單不符。請檢查是否缺件或下載時被改名。');
-      return {name, file};
+    list.forEach(({name},i)=>{
+      const p=pool.findIndex(f=>filename(f.name)===name);
+      if(p>=0)append(pool.splice(p,1)[0],i);
     });
+    for(const file of pool)append(file,-1);
+    return queue;
   }
 
   async function absent(dir, name) {
@@ -117,11 +117,11 @@
       return el;
     };
     const box = make('section', 'ntpc-local-files');
-    const hint = make('p','local-hint','請選擇這次下載的全部來文附件。只比對檔名與另存內容，無法驗證下載來源。');
+    const hint = make('p','local-hint','可只選要另存的附件。同名自動編號，無法驗證下載來源。');
     const input = make('input','local-select');
     input.type = 'file';
     input.multiple = true;
-    input.setAttribute('aria-label','選擇本次下載的全部來文附件');
+    input.setAttribute('aria-label','選擇要另存的附件');
     const button = make('button','em-btn local-save','選資料夾並另存附件');
     button.type = 'button';
     const note = make('div','local-status');
@@ -167,9 +167,11 @@
       try {
         selected = Array.from(input.files);
         check();
-        const warning=sizeWarning(entries,pair(entries, selected));
+        const queue=pair(entries,selected);
+        const warning=sizeWarning(entries,queue);
+        const matched=queue.length===entries.length && queue.every(x=>x.index>=0);
         button.disabled = !supported;
-        say('已選 ' + selected.length + ' 件，檔名相符。' +
+        say('已選 ' + selected.length + (matched?' 件，檔名相符。':' 件，檔名或件數不同，將按所選檔案另存。') +
           (supported ? '將另存至 ' + month() + '/' + docNo + '/，不覆蓋已有檔案。' : '目前僅能核對，無法選取資料夾。')+warning);
       } catch (error) {
         selected = null;

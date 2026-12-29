@@ -52,10 +52,10 @@
     const heading=findHeading();
     const source=one([...doc.querySelectorAll('.ContentEditor')]);
     const sameNumber=()=>{
-      const current=phase==='preview'?findHeading():heading;
+      const current=findHeading();
       return valid() && current?.isConnected && clean(text(current)).match(/公文文號:?(\d{10})(?!\d)/)?.[1]===a.no;
     };
-    const same=()=>sameNumber() && source?.isConnected;
+    const same=()=>sameNumber() && !!doc.querySelector('.ContentEditor');
     const cleanFields=()=>![...doc.querySelectorAll('#flow-opinion-input,#unit-opinion-input')].some(n=>
       n.matches('textarea,input[type=text]')?n.value.trim():text(n));
     const noFiles=()=>![...doc.querySelectorAll('input[type=file]')].some(n=>n.files.length);
@@ -626,7 +626,7 @@
           if(!r?.consult && !r?.details)continue; // 舊版快取只有批示，更新後補讀一次
           if(!/^\d{10}$/.test(r?.docNo) || typeof r.subject!=='string' || !r.subject.trim() ||
              typeof r.note!=='string' || !r.note.trim() ||
-             !Number.isSafeInteger(r.time) || r.time>Date.now() || Date.now()-r.time>=previewLifetime)continue;
+             !Number.isSafeInteger(r.time) || Date.now()-r.time>=previewLifetime)continue;
           const key=peekKey(s,r);
           if(!decisions.has(key))remember(key,r.subject,{ok:true,docNo:r.docNo,subject:r.subject,note:r.note,decision:r.decision,details:r.details,...scope(r)},r.time);
         }
@@ -636,7 +636,7 @@
       if(!sessionStore || s.tab.incognito)return;
       const rows=[];
       for(const [key,{time,result,expires}] of decisions){
-        if(!key.startsWith(s.tab.id+'/') || !result.ok || expires<=Date.now() || time>Date.now())continue;
+        if(!key.startsWith(s.tab.id+'/') || !result.ok || expires<=Date.now())continue;
         const {docNo,subject,note,decision}=result;
         rows.push({docNo,subject,note,...(decision?{decision,directorsRead:true}:{}),...(result.details?{details:result.details}:{}),time,...scope(result)});
       }
@@ -689,7 +689,7 @@
     }
     function cached(m,s){
       const old=decisions.get(peekKey(s,m));
-      if(!old || old.subject!==m.subject || Date.now()<old.time || Date.now()>=old.expires)return;
+      if(!old || old.subject!==m.subject || Date.now()>=old.expires)return;
       const result={...old.result,expires:old.expires};
       if(old.reopen && old.frame===s.frameId && old.doc!==s.documentId && Date.now()-old.time<15000){
         result.reopen=old.reopen;
@@ -809,8 +809,14 @@
           if(!target){
             const open=await listEditors(s);
             if(!open.length && current?.busy() && Date.now()-a.start>500)return failed('已優先辦理判存');
-            if(open.length>1)return failed('同時開啟多份原函');
-            const t=open[0];
+            const own=open.filter(t=>children.has(t.id) && t.openerTabId===s.tab.id);
+            if(own.length>1){
+              target=(await existing(s,a)).target;
+              if(!target){await pause(150);continue;}
+              const child=own.find(t=>t.id===target.tabId);
+              if(child && !child.pinned)Object.assign(target,{fresh:true,windowId:child.windowId});
+            }
+            const t=own.length===1?own[0]:null;
             // 已進 Editor 就開始監看。外部資源卡住時，不能等到 complete 才取得預覽視窗。
             if(t && isEditor(t.url) && !t.pendingUrl && !t.discarded && !t.frozen &&
                children.has(t.id) && t.openerTabId===s.tab.id && !t.pinned)target={tabId:t.id,windowId:t.windowId,fresh:true};

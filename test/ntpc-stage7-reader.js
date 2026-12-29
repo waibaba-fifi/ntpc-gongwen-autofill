@@ -135,9 +135,13 @@ test('主旨和說明討論機密維護，不將課名當成本案密等',t=>{
   assert.equal(result.ok,true);
   assert.match(result.body,/課程介紹機密維護/);
 });
-test('多份來文、重複主旨、密等或限閱一律停止，連主旨也不回傳', (t) => {
+test('多份來文或重複主旨先等待，密等或限閱不回傳', (t) => {
   const read = fixture(t);
-  for (const html of [original() + original(), original(head + nested + head),
+  for(const html of [original()+original(),original(head+nested+head)]){
+    const r=read(html);
+    assert.ok(r.loading && !r.ok && !r.subject);
+  }
+  for (const html of [
     original().replace('期限："><br>', '期限：">密（期滿解密）'), original().replace('示範研習', '本案限閱。'),
     original().replace('期限："><br>', '期限："><select><option>普通</option></select>'),
     original().replace('期限："><br>', '期限："><div>其他格式</div>'),
@@ -205,9 +209,15 @@ test('說明跳過空白列，保留未編號小標、跨組後續段落與同�
   assert.equal(read(original(head+group(item('簽核意見：','不可帶出。')))).ok,false);
   assert.equal(read(original(head+group(...Array(205).fill(item('','正常段落。'))))).paragraphs.length,205);
 });
+test('說明排除下載驗證行，保留前後活動內容',t=>{
+  const read=fixture(t);
+  const result=read(original(head+group(item('一、','說明文字<br>附件驗證碼：SAMPLE<br>附件驗證碼：<br>SAMPLE<br>活動地點。'))));
+  assert.equal(result.ok,true);
+  assert.match(result.body,/說明文字/);assert.match(result.body,/活動地點/);assert.doesNotMatch(result.body,/SAMPLE/);
+});
 test('不因接續行而把簽核、驗證資料或側欄帶入說明',t=>{
   const read=fixture(t);
-  for(const content of ['簽核意見：內部','個人意見：內部','附件驗證碼：SAMPLE','<input type="password">']){
+  for(const content of ['簽核意見：內部','個人意見：內部','<input type="password">']){
     for(const rows of [head+group(item('一、','說明文字<br>'+content)),head+nested+'<li>'+content+'</li>']){
       const result=read(original(rows));
       assert.equal(result.ok,false);assert.equal(result.body,'');assert.doesNotMatch(result.message,/SAMPLE|內部/);

@@ -271,7 +271,7 @@ test('核對目標主框、文件及順序，拒絕跨頁、重複或跳過驗�
   assert.deepEqual(await w.send(preview()), { ok: false, message: '有效狀態未生效' });
 });
 
-test('寫入前及讀回時皆要重查來源與唯一目標，取消後不可再領取', async (t) => {
+test('寫入與讀回鎖定選好的目標，多開分頁不影響，取消後不可再領取', async (t) => {
   for (const consume of [false, true]) {
     for (const change of ['source', 'duplicate', 'cancel']) {
       const w = worker(t);
@@ -286,7 +286,7 @@ test('寫入前及讀回時皆要重查來源與唯一目標，取消後不可�
       };
       assert.equal((await w.send(preview())).ok, false);
       await new Promise((r) => setImmediate(r));
-      assert.deepEqual(result, [...(consume ? [true] : []), ...(change === 'cancel' ? [true] : []), false]);
+      assert.deepEqual(result, [...(consume ? [true] : []), ...(change === 'cancel' ? [true] : []), change === 'duplicate']);
     }
   }
 });
@@ -313,12 +313,12 @@ test('同一來源可取消正在等候的工作，其他文件、重播及背�
   assert.equal((await restarted.verify(m.nonce, true)).ok, false);
 });
 
-test('三分鐘邊界、時鐘倒退與等待逾時一律依起始時間判斷', async (t) => {
+test('三分鐘邊界與等待逾時依起始時間，時鐘倒退可接續', async (t) => {
   for (const delay of [179999, 180000, -1]) {
     const w = worker(t);
     w.probe = () => { w.now += delay; return { ok: true, targetId: w.targetId }; };
-    assert.equal((await w.send(preview())).ok, delay === 179999);
-    assert.equal(w.sent('NTPC_FILL').length, delay === 179999 ? 1 : 0);
+    assert.equal((await w.send(preview())).ok, delay < 180000);
+    assert.equal(w.sent('NTPC_FILL').length, delay < 180000 ? 1 : 0);
   }
   const w = worker(t);
   const reached = wait();
@@ -419,15 +419,17 @@ test('承辦直送在後台未開時只開一次固定公告模組，無參數�
   assert.equal((await w.send(msg)).ok,false);
   assert.equal(events.length,2);
 });
-test('兩個校網分頁、換案或其他來源不開新稿，不切換，不交接標題與內文',async t=>{
+test('兩個校網分頁沿用目前頁，換案或其他來源不交接',async t=>{
   const w=worker(t), request=()=>({...preview(),type:'NTPC_DIRECT'});
   w.pages.push({id:9,url:school});
-  assert.equal((await w.send(request())).ok,false);
+  w.update=async id=>assert.equal(id,8);w.pages[0].active=true;
+  assert.equal((await w.send(request())).ok,true);
+  assert.deepEqual(w.sent('NTPC_FILL').map(m=>m.tab),[8]);
   w.pages=[];
   w.current=()=>({ok:false});
   assert.equal((await w.send(request())).ok,false);
   assert.equal((await w.send(request(),w.target)).ok,false);
-  assert.equal(w.sent('NTPC_FILL').length,0);
+  assert.equal(w.sent('NTPC_FILL').length,1);
 });
 
 test('不能用一般試填或任意識別碼調閱來文附件',async t=>{
@@ -553,7 +555,8 @@ test('校網登入超過三分鐘仍接續試填一次',async t=>{
   assert.equal(w.sent('NTPC_FILL').length,1);
 });
 for(const reason of ['來源換案','分頁關閉','兩份後台','其他模組','非本站','重複登入頁','未開新稿']){
-  test('登入續填 · '+reason+' 不交付內文',async t=>{
+  const resume=['兩份後台','重複登入頁'].includes(reason);
+  test('登入續填 · '+reason+(resume?' 只填選定頁':' 不交付內文'),async t=>{
     const w=loginFixture(t);
     if(reason==='重複登入頁')w.logins.push({id:18,url:loginPage});
     w.afterLogin=()=>{
@@ -565,8 +568,8 @@ for(const reason of ['來源換案','分頁關閉','兩份後台','其他模組'
       if(reason==='非本站')w.pages[0].url='https://example.org/platform/home.php';
       if(reason==='未開新稿')w.probe=()=>({ok:true,targetId:w.targetId});
     };
-    assert.equal((await w.start()).ok,false);
-    assert.equal(w.sent('NTPC_FILL').length,0);
+    assert.equal((await w.start()).ok,resume);
+    assert.equal(w.sent('NTPC_FILL').length,+resume);
   });
 }
 test('登入續填 · 舊稿傳出後回登入頁也不重送',async t=>{
@@ -630,21 +633,20 @@ for(const scenario of ['兩個舊頁','含已填稿','舊頁後新頁轉登入',
       return probe(msg);
     };
     const result=await w.start();
-    const reject=scenario==='登入後多開一頁';
-    assert.equal(result.ok,!reject,result.message);
+    assert.equal(result.ok,true,result.message);
     assert.equal(created,1);
-    assert.deepEqual(w.sent('NTPC_FILL').map(m=>m.tab),reject?[]:[8]);
+    assert.deepEqual(w.sent('NTPC_FILL').map(m=>m.tab),[8]);
     assert.equal(w.sent('NTPC_CURRENT').filter(m=>m.msg.waitingLogin).length,1);
     for(const call of w.sent('NTPC_RPAGE_STATUS'))assert.deepEqual(call.msg,{type:'NTPC_RPAGE_STATUS'});
     assert.ok(w.opened.every(id=>id===8));
   });
 }
-test('有兩個仍連線的公告清單時，不選擇目標也不交付資料',async t=>{
+test('有兩個仍連線的公告清單時只交付目前分頁',async t=>{
   const w=worker(t);
   w.pages=[8,9].map(id=>({id,url:announcement,status:'complete'}));
-  assert.equal((await w.send({...preview(),type:'NTPC_DIRECT'})).ok,false);
-  assert.equal(w.sent('NTPC_RPAGE_STATUS').length,2);
-  assert.equal(w.sent('NTPC_PROBE').length+w.sent('NTPC_FILL').length,0);
+  w.update=async id=>assert.equal(id,8);w.pages[0].active=true;
+  assert.equal((await w.send({...preview(),type:'NTPC_DIRECT'})).ok,true);
+  assert.deepEqual(w.sent('NTPC_FILL').map(m=>m.tab),[8]);
 });
 for(const blank of [false,true])test('單一舊稿只保留有內容的頁面，空白稿可以沿用 · '+blank,async t=>{
   const w=worker(t);

@@ -89,6 +89,7 @@ test('接受重名，擋下空檔和危險格式', (t) => {
   for (const name of ['示範.di', '巨集.docm', '簡章.exe.pdf', '../說明.pdf', '圖示.svg']) {
     assert.equal(review([file(name)]).ok, false, name);
   }
+  assert.ok(review([file('閱讀.epub')]).ok);
   assert.ok(review([file('海報.pdf'), file('海報.PDF')]).ok);
   assert.ok(!review([file('簡章.pdf', 'text/html')]).ok);
   assert.ok(!review([new w.File([], '空檔.pdf')]).ok);
@@ -166,6 +167,7 @@ test('正式操作每欄只配置一檔，依序核對，同名同大小重建�
     assert.equal(byIndex(i).files.length, 1);
     assert.equal(byIndex(i).files[0], files[i]);
   }
+  assert.ok((await attach(form,files,()=>true)).ok);
   byIndex(0).replaceWith(byIndex(0).cloneNode(true));
   assert.ok(res.verify());assert.equal(byIndex(0).files[0],files[0]);
   byIndex(0).files = [file('議程.pdf')];
@@ -245,7 +247,7 @@ test('拒絕現有檔案、既有下載、錯誤序號、多檔欄及變動的�
   assert.ok(!res.verify());
 });
 
-test('工作過期或校驗失敗時不動下一欄，不自動重傳', async (t) => {
+test('手動中斷時不動下一欄，同一組檔案接續只補第二欄', async (t) => {
   const { attach, form, byIndex, file } = fixture(t);
   const files = [file('甲.pdf'), file('乙.pdf')];
   for (const invalid of [() => false, () => { throw new Error(); }, undefined]) {
@@ -257,5 +259,7 @@ test('工作過期或校驗失敗時不動下一欄，不自動重傳', async (t
   assert.ok(!res.ok && !res.verify());
   assert.equal(byIndex(0).files[0], files[0]);
   assert.equal(byIndex(1).files.length, 0);
-  assert.ok(!(await attach(form, files, () => true)).ok);
+  assert.ok((await attach(form, files, () => true)).ok);
+  assert.equal(byIndex(0).files[0],files[0]);
+  assert.equal(byIndex(1).files[0],files[1]);
 });

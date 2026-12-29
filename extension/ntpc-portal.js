@@ -43,13 +43,13 @@
           const j={tab:tab.id,owner:sender.documentId,editor:sender.tab.id,reply,no:m.no,post:m.post,
             id:crypto.randomUUID(),time:Date.now(),query:{post:m.post,token:m.token}};
           jobs.set(j.tab,j);
-          j.timer=setTimeout(()=>finish(j),24000);
+          j.timer=setTimeout(()=>finish(j),180000);
         });
       }
       if(m.type==='GW_PORTAL_READ' || m.type==='GW_PORTAL_CLOSE' || m.type==='GW_PORTAL_REUSE'){
         const j=[...jobs.values()].find(job=>job.id===m.id);
         if(!j || !editor(sender) || sender.documentId!==j.owner || sender.tab.id!==j.editor ||
-           j.no!==m.no || Date.now()-j.time<0 || Date.now()-j.time>=180000)return fail;
+           j.no!==m.no || Date.now()-j.time>=180000)return fail;
         if(m.type==='GW_PORTAL_CLOSE'){finish(j);return {ok:true};}
         if(!j.names?.includes(m.name))return fail;
         if(m.type==='GW_PORTAL_REUSE')return {ok:await verified(j,m.name,m.b64,false) && jobs.get(j.tab)===j};
@@ -164,7 +164,7 @@
       button.click();
     }
     let last;
-    for(let i=0;i<65;i++){
+    for(let i=0;i<818;i++){
       if(touched)return list([]);
       const result=scan(doc);
       if(result?.size && !doc.querySelector('[aria-busy=true]')){

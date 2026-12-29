@@ -249,13 +249,25 @@ test('快填結果不明亦不重送',async t=>{
   assert.equal(count,1);
 });
 
+test('主管列重繪移動同案選單後仍可複製',async t=>{
+  const f=fixture(t,'InArea',()=>{});
+  await f.open();
+  const old=f.item.numberCell,next=old.cloneNode(false);
+  old.replaceWith(next);
+  next.append(...old.childNodes);
+  f.item.numberCell=next;
+  f.item.link.style.pointerEvents='none';
+  f.press(f.q('.quick-choice'));
+  await f.press(f.q('.copy'));
+  assert.equal(f.copied.length,1);
+});
+
 test('變更文號、連結、登入頁狀態或分頁後，舊按鈕均不得複製、開啟或快填',async t=>{
   for (const mutate of [
     f=>{ f.item.link.textContent = '1159900002'; },
 
     f=>{ f.item.link.replaceWith(f.item.link.cloneNode(true)); },
     f=>{ f.item.link.hidden = true; },
-    f=>{ f.item.link.style.pointerEvents = 'none'; },
     f=>{ f.w.chrome.runtime.id = undefined; },
     f=>{ f.allowed = false; },
     f=>{ f.ui.destroy(); }

@@ -268,7 +268,7 @@ test('檢查來源視窗、無痕模式、流程路徑和兩個文號網址，�
       co+'?CNO_CODE='+docNo+'0',review+'?ACT_DATA=@'+docNo+'@'] :
       [review,review+'?ACT_DATA='+docNo,review+'?ACT_DATA=x@'+other+'@y',review+'?ACT_DATA=x@'+docNo+'@'+other+'@y',
        review+'?ACT_DATA=x@'+docNo+'@y&ACT_DATA=@'+docNo+'@',co+'?CNO_CODE='+docNo];
-    bad.push(child.url+'#fragment',child.url.replace(host,'https://example.org'),child.url.replace('https:','http:'));
+    bad.push(child.url.replace(host,'https://example.org'),child.url.replace('https:','http:'));
     for (const url of bad) {
       for(const s of [{...child,url},{...child,tab:{...child.tab,url}}]) {
         assert.deepEqual(await f.claim(s),{ok:false});

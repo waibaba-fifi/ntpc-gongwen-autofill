@@ -40,7 +40,7 @@ test('立即更新接受另一份已儲存的設定，未存、失聯或換頁�
 });
 function fixture(t){
   const tabs=[],contexts=[{contextType:'BACKGROUND'}],frames=[],calls=[],effects=[],local={};
-  const forbid=()=>effects.push('不准傳送資料、導頁、發布或送件');
+  const forbid=m=>effects.push('不准傳送資料、導頁、發布或送件 '+m?.type);
   const f={tabs,contexts,frames,calls,local};
   const chrome={
     permissions:{contains:async()=>true},
@@ -87,7 +87,7 @@ function fixture(t){
       dom.reconfigure({windowTop:outer.w});
     }
     const noop={addListener(){},removeListener(){}};
-    w.chrome={runtime:{id:'a'.repeat(32),onMessage:noop,sendMessage:forbid},
+    w.chrome={runtime:{id:'a'.repeat(32),onMessage:noop,sendMessage:m=>m.type==="GWL_RECHECK"?Promise.resolve({ok:false}):forbid(m)},
       storage:{local:{get:async()=>({}),set:forbid},onChanged:noop}};
     w.fetch=w.open=w.confirm=w.HTMLFormElement.prototype.submit=forbid;
     w.HTMLElement.prototype.getClientRects=function(){return this.isConnected?[{}]:[];};

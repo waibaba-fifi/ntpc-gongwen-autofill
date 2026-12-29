@@ -934,7 +934,7 @@ test('同一清單原視窗發生載入與完成，主辦範本及沿用擬辦�
   }
 });
 for(const kind of ['opener','lost','elsewhere','frozen','private','late','review','second'])
-test('原視窗重新載入拒絕不符的傳送來源 · '+kind,async t=>{
+test('原視窗重載容許延遲，仍拒絕不同來源 · '+kind,async t=>{
   const f=fixture(t),tab=f.child.tab;
   if(kind==='review'){
     f.start.type='GWL_REVIEW';f.start.role='InArea';f.start.text='敬悉。';
@@ -952,6 +952,12 @@ test('原視窗重新載入拒絕不符的傳送來源 · '+kind,async t=>{
   if(kind==='lost')delete tab.openerTabId;
   if(kind==='second')f.create({...tab,id:12});
   await f.update();
+  if(kind==='late'){
+    assert.equal(f.callsOf('GWL_PROBE'),1);
+    assert.equal((await f.claim({sameOpener:true})).docNo,docNo);
+    await deny(f.claim());
+    return;
+  }
   assert.equal(f.callsOf('GWL_PROBE'),0);
   await deny(f.claim({sameOpener:true}));
   assert.equal(f.callsOf('GWL_CURRENT'),0);

@@ -14,7 +14,7 @@
   function identify(url) {
     try {
       const u=new URL(url);
-      if (u.origin!==host || u.hash || u.username || u.password || ![review,co].includes(u.pathname)) return null;
+      if (u.origin!==host || u.username || u.password || ![review,co].includes(u.pathname)) return null;
       const r=u.pathname===review;
       const fields=u.searchParams.getAll(r?'ACT_DATA':'CNO_CODE');
       if (fields.length!==1 || u.searchParams.has(r?'CNO_CODE':'ACT_DATA')) return null;
@@ -66,10 +66,10 @@
     win.addEventListener('pagehide',onHide,{once:true});
     for(const name of ['pointerdown','keydown']) win.addEventListener(name,interrupted,true);
     try {
-      const href=win.location.href, start=Date.now();
+      const href=win.location.href.split('#')[0], start=Date.now();
       let job;
       while(true) {
-        if(stopped || !api.id || win.location.href!==href || Date.now()-start>=180000) return;
+        if(stopped || !api.id || win.location.href.split('#')[0]!==href || Date.now()-start>=180000) return;
         const sameOpener=safeOpener(win,here.docNo);
         job=await send({type:'GWS_CLAIM',sameOpener,acceptsTrial:true});
         // Chrome 網址仍在切換時，背景入口只回 ok:false。同案來源可等待分頁就緒，不取得操作權。

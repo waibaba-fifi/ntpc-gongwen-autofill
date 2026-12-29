@@ -48,13 +48,14 @@
       const name = file.name.normalize('NFKC').toLowerCase();
       const compact = name.replace(/\s+/g, '');
       if (name !== name.trim() || name.startsWith('.') || /[\\/:*?"<>|\x00-\x1f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(name) ||
-          !allowed.test(file.name) || disguised.test(compact) || /html|script|svg|executable|macroenabled|msdownload/i.test(file.type)) {
+          (!allowed.test(file.name) && !/\.(?:epub|md|tex|pages|numbers|key|flac|ogg|avif|webm|mkv|json|srt|vtt|gpx|kml|aac)$/i.test(file.name)) || disguised.test(compact) || /html|script|svg|executable|macroenabled|msdownload/i.test(file.type)) {
         return fail('檔名或格式不適合公告，請選擇文件、圖片或壓縮檔。');
       }
     }
     // 檔名只是一層篩檢，仍須由本人逐件核對公開範圍。
     const { summary } = parser.checkAttachmentA11y(files);
-    return { ok: true, message: '請逐件核對附件內容是否可公開。', warnings: summary };
+    const unknown=files.some(file=>!allowed.test(file.name));
+    return { ok: true, message: unknown?'含較少見的格式，請核對校網是否支援。':'請逐件核對附件內容是否可公開。', warnings: summary };
   }
 
   // 依校網附件說明逐檔配對，保留原 Office 檔。僅核對檔名，不能藉改副檔名轉格式。
@@ -222,7 +223,9 @@
     }
   }
 
-  // 只供本人點選正式發布後使用。validate 每次都須重新核對同一份稿件與時效。
+  // 允許重接原本放入的 File，保留手動挑選的其他檔案。
+  const occupied=(state,selected)=>state.fields.some((x,i)=>
+    (x.files.length || x.value) && !(x.files.length===1 && x.files[0]===selected[i]));
   async function attach(form, files, validate) {
     try {
       const result = review(files);
@@ -231,7 +234,7 @@
       const valid = () => validate() === true && same(selected, files);
       if (!valid()) return stop(invalid);
       let state = slots(form);
-      if (!state || state.fields.some((x) => x.files.length || x.value)) return stop(invalid);
+      if (!state || occupied(state,selected)) return stop(invalid);
       if (selected.length && !state.fields.length) return stop('請先開啟「附件」頁籤，再回到基本資料重新核對。');
       if (selected.length && typeof root.DataTransfer !== 'function') return stop('瀏覽器不支援自動附檔。');
 
@@ -246,7 +249,7 @@
         await Promise.resolve();
         if (!valid()) return stop(invalid);
         const next = slots(form);
-        if (!next || next.fields.length<=state.fields.length || next.fields.some((x) => x.files.length || x.value)) return stop(addManually);
+        if (!next || next.fields.length<=state.fields.length || occupied(next,selected)) return stop(addManually);
         state = next;
       }
 
@@ -266,7 +269,7 @@
       const valid=()=>validate()===true && same(selected,files);
       if(!valid() || (previous && !previous.verify()))return stop(invalid);
       const state=slots(form);
-      if(!state || (!previous && state.fields.some(x=>x.files.length || x.value)))return stop(invalid);
+      if(!state || (!previous && occupied(state,selected)))return stop(invalid);
       if(selected.length>state.fields.length)return stop(addManually);
       const expected=state.fields.map(x=>x.files[0]);
       const check = () => {
@@ -311,7 +314,7 @@
 
   // Chrome 訊息使用 JSON。解碼與放入校網欄位分開，先完整檢查再交付。
   function unpack(packet) {
-    const error={files:[],issue:'同案附件未能讀回，請從本機補選，或確認不需附檔後清空待附檔。'};
+    const error={files:[],issue:'同案附件未能讀回。跨頁帶檔合計須小於 50 MB，可從本機補選或清空待附檔。'};
     try{
       if(!packet?.ok || !Array.isArray(packet.files) ||
           !Number.isSafeInteger(packet.skipped) || packet.skipped<0 || typeof packet.outside!=='boolean')return error;

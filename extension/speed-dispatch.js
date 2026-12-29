@@ -270,6 +270,9 @@
       return unavailable('無法啟動或本案已嘗試傳送，請查看系統歷程。');
     io.phase?.('entry');
     const entry=()=>flow.button(doc,plan.action,task.reviewAction);
+    // 原站切換工具列時重新取得入口，等待期間不點擊。
+    for(let i=0;i<40 && (!entry() || busy(doc)) && io.current()===docNo && !flow.hasPrompt(doc);i++)
+      await new Promise(resolve=>setTimeout(resolve,100));
     if (!entry() || busy(doc)) return unavailable('找不到唯一可用的'+plan.action+'入口。');
     const directDraft=task.directDraft===true;
     const internal=Object.hasOwn(task,'reviewAction');

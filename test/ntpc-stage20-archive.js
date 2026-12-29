@@ -1292,7 +1292,7 @@ for(const mode of ['peekIgnored','peekFailed','peekRetry','peekNoBody','peekLost
     assert.equal(f.labels.get('1159900003').firstElementChild.textContent,'主管批示　如擬');
     const second=f.labels.get('1159900002').textContent;
     if(['peekFailed','peekNoBody','peekLostReply','peekHang','peekBlank'].includes(mode))assert.doesNotMatch(second,/如擬|讀取中/);
-    else assert.equal(second,'主管批示　如擬');
+    else assert.equal(second,'主管批示　如擬承辦擬辦　閱後存查。');
     assert.deepEqual(f.actions.filter(s=>s.startsWith('開')),['開1159900001','開1159900002','開1159900003']);
     assert.equal(f.actions.filter(s=>s==='補關3').length,['peekRerender','peekMask','peekBlank','peekLoading'].includes(mode)?0:mode==='peekRetry'?2:1);
     assert.equal(f.tabs.size,1);
@@ -1570,7 +1570,7 @@ for(const timing of ['early','inFlight'])test('點判存後核對窗不被讀取
   const f=fixture(t,'redraw');
   await f.until(()=>f.doc.querySelector('.archive') && (timing==='early'||f.calls.includes('preview')));
   f.press(f.doc.querySelector('.archive'));
-  await delay(2300);
+  await f.until(()=>f.actions.includes('讀畢關窗1159900001') && f.menu?.host.isConnected && f.menu.querySelector('dialog').open,8000);
   assert.ok(f.menu?.host.isConnected && f.menu.querySelector('dialog').open,JSON.stringify(f.actions));
   assert.match(f.menu.querySelector('.gw-batch-subj').textContent,/1159900001/);
   assert.ok(!f.calls.some(p=>['prepare','confirm'].includes(p)));

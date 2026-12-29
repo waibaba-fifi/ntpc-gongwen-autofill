@@ -173,7 +173,7 @@
       let removed=true;
       try{await chrome.storage.local.remove(key);}catch{removed=false;}
       const age=Date.now()-saved.at;
-      if(!Number.isSafeInteger(saved.at) || age<0 || age>=ttl || !Array.isArray(saved.pages) ||
+      if(!Number.isSafeInteger(saved.at) || age>=ttl || !Array.isArray(saved.pages) ||
          !saved.pages.every(valid) || new Set(saved.pages.map(p=>p.tabId)).size!==saved.pages.length)return false;
       if(saved.pages.some(p=>p.kind==='school'))await schoolPath();
       const results=await Promise.allSettled(saved.pages.map(p=>restore(p,!!pending,saved.manual===true)));

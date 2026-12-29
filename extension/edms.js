@@ -1091,16 +1091,12 @@
       return !letter.blocked && now.docNo===task.docNo;
     }
     function live(task) {
-      return (task?.portalJob || task?.managerSign || !document.hidden) && stillSame(task) && timely(task);
+      return stillSame(task) && timely(task);
     }
     // 原生成功視窗會暫時把 SPEED 原頁標成 aria-hidden。這份快照只可用於
     // 已點擊後的回報，絕不取代存檔、開流程、選人或正式傳送前的 current()。
     function outcomeCheck(task,text,approved) {
-      const {heading,editor,page,docNo}=task;
-      const wrapper=heading.closest('div.wrapper.l-a4');
-      const field=document.querySelector('#flow-opinion-input');
-      const unit=document.querySelector('#unit-opinion-input');
-      const title=heading.textContent;
+      const {page,docNo}=task;
       const only=(selector,node)=>document.querySelectorAll(selector).length===1 && document.querySelector(selector)===node;
       return (id,phase)=>{
         if(phase==='sent' || (phase==='confirm' && task.managerSign)){
@@ -1108,6 +1104,11 @@
           return writing && active && job===task && id===docNo && speedPage() && document.body===page &&
             headingNumber(document.querySelector('div.noselect.desktop-title'))===docNo;
         }
+        const heading=document.querySelector('div.noselect.desktop-title');
+        const wrapper=heading?.closest('div.wrapper.l-a4');
+        const editor=document.querySelector('.ContentEditor');
+        const field=document.querySelector('#flow-opinion-input');
+        const unit=document.querySelector('#unit-opinion-input');
         if(!wrapper || !field || !unit || !wrapper.contains(editor))return false;
         if((!writing && phase!=='display') || !active || !speedPage() || isCtxInvalid(null) || !host.isConnected ||
            job!==task || task.docNo!==id || id!==docNo || document.body!==page ||
@@ -1115,7 +1116,7 @@
            !wrapper.matches('div.wrapper.l-a4[aria-hidden=true]') || wrapper.closest('[hidden],[inert]') ||
            !wrapper.contains(heading) || !wrapper.contains(editor) ||
            !only('div.noselect.desktop-title',heading) || !only('.ContentEditor',editor) ||
-           heading.textContent!==title ||
+           headingNumber(heading)!==docNo ||
            // 存檔先把原頁遮住，再插入浮窗。過渡時只等待，不當成已成功或允許送出。
            (phase!=='transition' && ![...document.querySelectorAll('.k-overlay,.k-window,.k-dialog')].some(visible)) ||
            [...document.querySelectorAll('input[type=password],dialog[open]')].some(el=>el.getClientRects().length && getComputedStyle(el).visibility==='visible'))
@@ -1311,7 +1312,7 @@
       if (globalThis.GW_NTPC_FILES) {
         removeFiles=globalThis.GW_NTPC_FILES.mount(document,find('.file-area'),{
           docNo:owner.docNo, source:owner.editor,
-          current:()=>!writing && (owner.portalJob || !document.hidden) && stillSame(owner) && timely(owner),
+          current:()=>!writing && stillSame(owner) && timely(owner),
           currentReport:()=>!writing && !owner.spent && stillSame(owner) && timely(owner)
         });
       }
@@ -1453,7 +1454,7 @@
       }catch{release();return fail('connection');}
     }
     function showNotification(link=null) {
-      if (!active || writing || document.hidden || launch || !globalThis.GW_NTPC_NOTIFY) return;
+      if (!active || writing || launch || !globalThis.GW_NTPC_NOTIFY) return;
       if(gmailPanel?.visible() || notify?.visible())return true;
       if (!job) { show(true); readNow(link); }
       const task=job;
@@ -1534,7 +1535,7 @@
       const internal=fromList && transmit && withSave && task?.review && task.reviewAction===e.reviewAction &&
         !!flow.reviewPlan(e.reviewAction,task.review,e.override) && e.approved?.();
       const action = internal ? fill : transmit ? send : withSave ? save : fill;
-      if ((task?.review && (withSave || transmit) && !internal) || !(e.isTrusted || fromList) || !task || writing || task.spent || task.expired || action.disabled || (document.hidden && !(fromList && (task.portalJob || task.managerSign)))) return;
+      if ((task?.review && (withSave || transmit) && !internal) || !(e.isTrusted || fromList) || !task || writing || task.spent || task.expired || action.disabled) return;
       updateDraft();
       if (action.disabled) return;
       if (isCtxInvalid(null)) { invalidate('擴充功能連線已失效。請保留原頁工作內容，再重新開啟公文。'); return; }
@@ -1827,16 +1828,7 @@
         const showMail=()=>({ok:active && !writing && !launch && !isCtxInvalid(null) &&
           fresh(msg.startedAt) && matches(now,identity()) &&
           showNotification({...now,startedAt:msg.startedAt,due:msg.due})===true});
-        // Chrome 切回原函後，visibilitychange 可能晚於 tabs.update。只等本次切回，不重開面板。
-        if(document.hidden)return new Promise(resolve=>{
-          const finish=()=>{
-            clearTimeout(timer);
-            document.removeEventListener('visibilitychange',finish);
-            try{resolve(document.hidden?{ok:false}:showMail());}catch{resolve({ok:false});}
-          };
-          const timer=setTimeout(finish,1200);
-          document.addEventListener('visibilitychange',finish,{once:true});
-        });
+        // 切回原函可能晚於訊息，面板先在同案建立。
         return showMail();
       }
       if (msg.type==='NTPC_EXPORT') {
@@ -1854,6 +1846,7 @@
         // 既有擬辦、批示、附件與核稿歷程不進入清單草稿。僅在校網試填讀回成功後取附件。
         if (!active || writing || launch || !matches(now,identity())) return denied;
         const source=reader.readPublic(document);
+        if(source.loading)return {ok:false,loading:true};
         if(!source.ok && !source.blocked && ![...document.querySelectorAll('.ContentEditor')].some(el=>visible(el)&&el.textContent.trim()))
           return {ok:false,loading:true};
         if (!matches(now,identity())) return denied;
@@ -1956,22 +1949,18 @@
         } else previous=null;
         await new Promise(r=>setTimeout(r,150));
       }
-      if (!idle() || !previous || !matches(previous,identity()) || !fresh(start) || (document.hidden && !reviewRole && !globalThis.GW_SPEED_RECEIPT?.portalInfo?.(source,previous.docNo))) return;
-      const wrapper=previous.heading.closest('div.wrapper.l-a4');
-      const title=previous.heading.textContent;
+      if (!idle() || !previous || !matches(previous,identity()) || !fresh(start)) return;
+      const currentTitle=()=>document.querySelector('div.noselect.desktop-title');
       const data=await runtime.sendMessage({type:'GWL_CLAIM',docNo:previous.docNo,sameOpener:openerIsClerk(),supportsTrial:true,
         ...(bound?{targetId:bound.targetId}:{})});
       const report=data?.ok===true && data.nonce===probeToken && data.docNo===previous.docNo &&
         !data.filesOnly && (data.autoSend===false || (data.autoSend===true && (!data.role || approvedReview(data))));
       let reported=false;
       // 只容許未啟動簽辦前，同一原頁的短暫遮罩。遮住時不讀稿、不寫入、不開流程。
-      const unchanged=()=>wrapper?.isConnected && wrapper.contains(previous.heading) && wrapper.contains(source) &&
-        previous.heading.textContent===title &&
-        document.querySelectorAll('div.noselect.desktop-title').length===1 &&
-        document.querySelectorAll('.ContentEditor').length===1;
+      const unchanged=()=>headingNumber(currentTitle())===previous.docNo;
       const masked=()=>data?.autoSend===true && !job && !edited && !touched && active && launch===probeToken &&
         !writing && !isCtxInvalid(null) && speedPage() && host.isConnected && previous.page===document.body &&
-        unchanged() && wrapper.getAttribute('aria-hidden')==='true' &&
+        unchanged() && currentTitle()?.closest('div.wrapper.l-a4')?.getAttribute('aria-hidden')==='true' &&
         !document.querySelector('input[type=password],dialog[open],[role=alertdialog],.k-window[aria-modal=true]');
       const receipt={masked,unchanged,onSent:async()=>{
         if(!report || reported || data.trialOnly || data.autoSend!==true || !fresh(data.startedAt) || !runtime?.id)return;
@@ -2009,7 +1998,7 @@
       const portalJob=!!(data?.ok && !data.role && (data.filesOnly || data.autoSend && !data.trialOnly) &&
         globalThis.GW_SPEED_RECEIPT?.portalInfo?.(document.querySelector('.ContentEditor'),previous.docNo));
       const managerSign=data?.autoSend && ['WaitAuditArea','SubPreFlowArea'].includes(data.role);
-      const interrupted=()=>document.hidden && !portalJob && !managerSign?'hidden':!matches(previous,identity())?'changed':!idle()?'interrupted':'';
+      const interrupted=()=>!matches(previous,identity())?'changed':!idle()?'interrupted':'';
       const within=()=>fresh(data.startedAt);
       let coverStart;
       const state=()=>{

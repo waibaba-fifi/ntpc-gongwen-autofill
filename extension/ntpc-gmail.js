@@ -59,16 +59,19 @@
    used=true;
    const school=()=>accountMatches(packet.account);
    let title,body,input;
-   for(let i=0;i<1440 && compose();i++){
+   function locate(){
      title=pick(doc,'input[name=subjectbox]');
      const scope=title?.closest('[role=dialog],form') || doc;
      body=pick(scope,'div.Am[contenteditable=true][role=textbox]')||pick(scope,'div[contenteditable=true][role=textbox]')||pick(doc,'div.Am[contenteditable=true][role=textbox]');
      input=scope.querySelector('input[type=file][name=Filedata][multiple]')||doc.querySelector('input[type=file][name=Filedata][multiple]');
-     if(title && body && input && (school() || /@/.test(doc.title)))break;
+     return title && body && input;
+   }
+   for(let i=0;i<1440 && compose();i++){
+     if(locate() && (school() || /@/.test(doc.title)))break;
      await wait(125);
    }
    if(!school())return fail('account');
-   const valid=()=>compose() && school() && title?.isConnected && body?.isConnected && input?.isConnected;
+   const valid=()=>compose() && school() && !!locate();
    if(!valid() || title.value || !empty(body) || input.files.length || attached().length)return fail('busy');
    const payload=await api.sendMessage({type:'CH_GMAIL_TAKE',nonce:packet.nonce});
    if(!payload?.ok || !valid() || title.value || !empty(body) || input.files.length || attached().length)return fail('stale');
@@ -76,7 +79,7 @@
    const chips=()=>new Set(all('[email],[data-hovercard-id]').map(n=>n.getAttribute('email')||n.dataset.hovercardId).filter(Boolean).map(s=>s.toLowerCase()));
    const expected=message.to.split(/,\s*/).filter(Boolean);
    if(expected.length){
-     for(let i=0;i<24 && !expected.every(addr=>chips().has(addr.toLowerCase()));i++)await wait(125);
+     for(let i=0;i<1440 && compose() && !expected.every(addr=>chips().has(addr.toLowerCase()));i++)await wait(125);
      if(!expected.every(addr=>chips().has(addr.toLowerCase())))return fail('to');
    }
    if(!valid() || title.value || !empty(body) || attached().length)return fail('busy');

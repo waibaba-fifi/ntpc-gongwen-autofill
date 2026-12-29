@@ -294,7 +294,8 @@ test('搭配歸檔核心，逐案核對回條；末筆僅有存檔訊息不視�
   f.cmd('cancel');
   f.open();
   f.cmd('all');
-  assert.deepEqual(f.checked(),[false,false,true,false]);
+  // 新開核對窗時，已成功又回到待歸的案件可選，結果待查的第二案仍保留。
+  assert.deepEqual(f.checked(),[true,false,true,false]);
   assert.equal(acts.length,6);
 });
 

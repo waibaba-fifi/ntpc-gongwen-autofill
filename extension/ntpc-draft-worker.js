@@ -23,17 +23,24 @@
    return url.origin+url.pathname===base && url.searchParams.get('fs')==='1' && ['cm','1'].includes(url.searchParams.get('tf'));
  }
  async function open(m,s,demo){
-   if(active && fresh(active))return fail('busy');
+   if(active)return fail(active.taken?'uploading':'opening');
    const {message,files}=m;
    if(!message?.title?.trim() || /[\r\n]/.test(message.title) ||
       !message.text?.trim() || typeof message.to!=='string' ||
-      message.to && !message.to.split(', ').every(x=>/^[a-z0-9_.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(x)) ||
-      !Array.isArray(files) || files.length<2 ||
-      new Set(files.map(f=>f.name.toLowerCase())).size!==files.length ||
-      files.some(f=>!root.CH_FOLDER.good(f.name)|| typeof f.b64!=='string' || !/^[a-z0-9+/]+={0,2}$/i.test(f.b64) || f.b64.length%4) ||
+      message.to && !message.to.split(', ').every(x=>/^[a-z0-9_.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(x)))return fail('message');
+   if(!Array.isArray(files) || files.length<2)return fail('missing');
+   if(files.some(f=>!root.CH_FOLDER.good(f.name)|| typeof f.b64!=='string' || !/^[a-z0-9+/]+={0,2}$/i.test(f.b64) || f.b64.length%4) ||
       !files[0].b64.startsWith('JVBERi0') ||
       !files[1].b64.startsWith('JVBERi0'))return fail('files');
    if(demo && (message.to || !message.title.startsWith('【小幫手測試】')))return fail('demo');
+   // 只改 Gmail 副本，不覆蓋同名附件或原始下載。
+   const used=new Set();
+   for(const file of files){
+     const name=file.name, dot=name.lastIndexOf('.');
+     let n=1;
+     while(used.has(file.name.toLowerCase()))file.name=(dot>0?name.slice(0,dot):name)+' ('+(++n)+')'+(dot>0?name.slice(dot):'');
+     used.add(file.name.toLowerCase());
+   }
    const nonce=crypto.randomUUID();
    const j=active={time:Date.now(),nonce,source:s.tab.id,doc:s.documentId,request:m.request,demo,
      packet:{ok:true,message,files,...(m.opinionWarning===true?{opinionWarning:true}:{})}};

@@ -141,9 +141,9 @@ async function protectOldPages(job,rows){
 async function uniqueRPage(job) {
   if (!live(job)) return false;
   const tabs = await chrome.tabs.query({ url: job.home + '*' });
-  // 同一個後台即使暫時在別的模組也算第二頁，不可忽略。
+  // 已選定本次公告頁後，其餘後台頁不影響接續。
   const pages = tabs.filter((tab) => {
-    if(job.parked.has(tab.id))return false;
+    if(job.parked.has(tab.id) || (job.targetTab!==undefined && tab.id!==job.targetTab))return false;
     try {
       const url = new URL(tab.url);
       return url.origin + url.pathname === job.home;
@@ -269,9 +269,11 @@ async function openNoticeTab(job) {
   const rows=await chrome.tabs.query({url:job.home+'*'});
   await protectOldPages(job,rows);
   if(!live(job))return false;
-  const available=rows.filter(t=>!job.parked.has(t.id));
+  const recent=rows=>rows.filter(t=>!job.parked.has(t.id) && !t.discarded && !!t.incognito===job.incognito)
+    .sort((a,b)=>Number(!!b.active)-Number(!!a.active)||(b.lastAccessed||0)-(a.lastAccessed||0));
+  const available=recent(rows);
   if(available.length){
-    if(available.length!==1 || !await stillCurrent(job))return false;
+    if(!await stillCurrent(job))return false;
     const page=available[0];
     if(!atPage(page.url,job.home) || !!page.incognito!==job.incognito || page.discarded)return false;
     job.targetTab=page.id;
@@ -283,10 +285,9 @@ async function openNoticeTab(job) {
     return await waitingForLogin(job) && resumeAfterLogin(job);
   }
   if(!await stillCurrent(job) || !live(job))return false;
-  const logins=(await chrome.tabs.query({url:job.login+'*'})).filter(t=>
-    !job.parked.has(t.id) && isLoginTab(job,t) && !!t.incognito===job.incognito);
+  const logins=recent(await chrome.tabs.query({url:job.login+'*'})).filter(t=>isLoginTab(job,t));
   if(logins.length){
-    if(logins.length!==1 || !Number.isSafeInteger(logins[0].id) || logins[0].discarded || !live(job))return false;
+    if(!Number.isSafeInteger(logins[0].id) || logins[0].discarded || !live(job))return false;
     job.targetTab=logins[0].id;
     return resumeAfterLogin(job);
   }
@@ -299,8 +300,8 @@ async function openNoticeTab(job) {
 }
 async function waitForNoticeHome(job){
   for(let i=0;i<48 && live(job);i++){
-    const pages=(await chrome.tabs.query({url:job.home+'*'})).filter(t=>!job.parked.has(t.id));
-    if(pages.length>1 || !live(job))return false;
+    const pages=(await chrome.tabs.query({url:job.home+'*'})).filter(t=>t.id===job.targetTab);
+    if(!live(job))return false;
     if((!pages.length || isLoginTab(job,pages[0])) && await waitingForLogin(job))return resumeAfterLogin(job);
     if(pages.length===1 && pages[0].id===job.targetTab && pages[0].status==='complete' &&
         !pages[0].pendingUrl && atPage(pages[0].url,job.home)) {
@@ -980,7 +981,7 @@ async function watchHistory(msg,sender){
     timer=setTimeout(end,180000);
     return true;
   }};
-  let timer=setTimeout(end,90000);
+  let timer=setTimeout(end,180000);
   historyWindows.set(key,job);
   return true;
 }
@@ -1026,7 +1027,7 @@ async function historyExport(msg,sender){
   if(!historySource(sender)||!onlyFields(msg,msg.returnToMail===true?['type','time','docNo','returnToMail']:['type','time','docNo'])||
      !Number.isSafeInteger(msg.time)||!validDocNo(msg.docNo))return fail('無法辨識歷程來源。');
   const watcher=historyWindows.get(sender.documentId);
-  const live=()=>Date.now()-msg.time<30000;
+  const live=()=>Date.now()-msg.time<180000;
   let reason='none';
   while(live()){
     const pages=(await chrome.tabs.query({url:reportPage+'*'})).filter(t=>atPage(t.url,reportPage) &&

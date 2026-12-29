@@ -37,7 +37,7 @@
         return result;
       }
       const editors = [...doc.querySelectorAll('.ContentEditor')].filter(visible);
-      if (editors.length !== 1) return editors.length ? fail(multiple, true) : fail(unknown);
+      if (editors.length !== 1) return editors.length ? {...fail(multiple, true),loading:true} : fail(unknown);
       const editor = editors[0];
       const outerForm = editor.closest('form');
 
@@ -81,7 +81,7 @@
         if (kind === '主旨' || kind === '開會事由') titles.push(row);
         if (!inList && kind === '說明') notes.push(row);
       }
-      if (titles.length > 1) return fail(multiple, true);
+      if (titles.length > 1) return {...fail(multiple, true),loading:true};
       const title = titles[0];
       if (!title || title.el.tagName !== 'LI' || title.el.parentElement?.tagName !== 'UL' ||
           title.el.parentElement.parentElement !== editor || !title.value) return fail(unknown);
@@ -116,10 +116,20 @@
       // SPEED 已有列界線，直接用原版 joinParagraphs 處理折行、網址與項次。
       // 編號只供排版。保留機關原有順序、跳號和重號，無須與 HTML 縮排相符。
       const lines = [];
+      let splitCode=false;
       function add(text, prefix = '') {
         if (prefix && !plain(text).startsWith(plain(prefix))) text = prefix + text;
         let prev = '';
         for (const line of text.split('\n').filter(Boolean)) {
+          if(splitCode){
+            splitCode=false;
+            if(/^[a-z0-9-]+[)）。，、]*$/i.test(plain(line)))continue;
+          }
+          splitCode=/驗證碼:$/.test(plain(line));
+          if (/驗證碼:|doc2-attach\.ntpc\.gov\.tw/i.test(plain(line))){
+            incomplete=true;
+            continue;
+          }
           if (!validText(line)) {
             reason='第 '+(lines.length+1)+' 行含其他公文欄位或附件下載驗證資料。';
             return false;
@@ -134,7 +144,7 @@
         const row = entries.get(el);
         if (!row || el.tagName !== 'LI') return false;
         if (row.text !== null) {
-          if (row.prefix && (!validText(row.prefix+'：') || (row.text && !validText(row.text)))) {
+          if (row.prefix && (!validText(row.prefix+'：'))) {
             reason='說明含其他公文欄位或附件下載驗證資料。';
             return false;
           }

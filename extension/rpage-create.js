@@ -177,17 +177,15 @@
       return selected(right,{...categories,[code]:live},live);
     };
     const manual = '無法核對新稿。請在公告模組的「'+name+'」清單開啟空白「新增資訊」後再試填。';
-    const url = root.location.href;
     const controller = new AbortController();
     const {signal} = controller;
     const abort = () => controller.abort();
     const cancelled = new Promise(resolve=>signal.addEventListener('abort',()=>resolve(false),{once:true}));
-    const timeout = setTimeout(abort,30000);
+    const timeout = setTimeout(abort,180000);
     busy = true;
     function here() {
       return !signal.aborted && !!root.chrome?.runtime?.id && doc===root.document &&
-        root.location.href===url && root.location.origin+root.location.pathname===home &&
-        (!root.location.hash || root.location.hash===edition.announcementHash) &&
+        root.location.origin+root.location.pathname===home &&
         !all(doc,'#ckCode,#signin,input[type=password],[role=dialog],dialog[open]').some(visible);
     }
     const permitted = async () => here() && await Promise.race([current(),cancelled])===true && here();
@@ -198,7 +196,7 @@
       return selectedCategory(right) ? addLink(right) : null;
     }
     async function waitFor(read) {
-      for (let count=0;count<100 && here();count++) {
+      while(here()) {
         const node = read();
         if (node!==null) return node;
         await Promise.race([cancelled,new Promise(resolve=>setTimeout(resolve,100))]);
@@ -206,8 +204,10 @@
       return false;
     }
     try {
-      for (const event of ['pagehide','beforeunload','hashchange','popstate'])
+      for (const event of ['pagehide','beforeunload'])
         root.addEventListener(event,abort,{signal});
+      for(const event of ['hashchange','popstate'])
+        root.addEventListener(event,()=>{if(!here() || (root.location.hash && root.location.hash!==root.GW_EDITION.announcementHash))abort();},{signal});
       for (const event of ['pointerdown','keydown','input','change','submit'])
         doc.addEventListener(event,e=>{ if (e.isTrusted) abort(); },{capture:true,signal});
       // 只輪詢頁面，不重播分類、新增或送出。重新查找重繪後的同一入口。

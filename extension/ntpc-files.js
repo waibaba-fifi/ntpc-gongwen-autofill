@@ -351,9 +351,15 @@
       const editor=only(shown(doc,'.ContentEditor'));
       return !!heading(doc,docNo) && !!editor && !restricted(editor);
     };
+    const refreshEditor=()=>{
+      const now=only(shown(doc,'.ContentEditor'));
+      if(!now || restricted(now))return false;
+      source=now;
+      return true;
+    };
     const live = () => gmailSession ? bound() && mailPage() : bound() && (verifyingExport?currentReport:current)() === true && (!automatic || automatic()===true) &&
       title && !!heading(doc,docNo) &&
-      source?.isConnected && only(shown(doc,'.ContentEditor')) === source;
+      refreshEditor();
     const say = message => { if (bound()) notice.textContent = prefix + message; };
     const stopped = '文號、原函、附件或頁面狀態已變動。請核對目前案件及下載紀錄。';
     const rows = rowsFor(doc);
@@ -1010,7 +1016,7 @@
           return fail('附件清單、外站連結或件數待核對。尚未上傳 Gmail。','attachments');
 
         const api=root.chrome.runtime;
-        const stable=()=>reportGuard() && bound() && (gmailSession ? mailPage() : source.isConnected && !restricted(source) &&
+        const stable=()=>reportGuard() && bound() && (gmailSession ? mailPage() : refreshEditor() &&
           !!heading(doc,docNo) && same(rows,rowsFor(doc)) &&
           links.every((l,i)=>attachmentLink(rows[i],docNo)?.name===l.name) && externalKey()===JSON.stringify([...outside].sort()));
         const valid=()=>guard() && stable();
@@ -1018,7 +1024,7 @@
         const errors={folder:'請先在寄信設定連結「公文」資料夾，再按寄信。',
           ambiguous:'本案有內容不同的同名檔，請先確認要保留的版本。',identity:'無法辨識本案檔名或格式。',
           login:'請確認第一個 Gmail 帳戶已登入學校信箱。',account:'第一個 Gmail 帳戶與設定不符，請核對「我的設定 → 寄信與群組」的完整信箱和登入順序。',
-          busy:'寫信頁或取檔工作已在使用。',to:'Gmail 收件人與草稿不符。',files:'附件名稱、內容或總大小未通過檢查。',
+          opening:'上一份草稿正在開啟 Gmail，請稍候。',uploading:'上一份草稿正在帶入附件，請查看 Gmail。',message:'請核對草稿主旨、內容及收件人格式。',missing:'草稿缺少原函或簽辦歷程。',busy:'寫信頁已有內容，請查看 Gmail 寫信頁。',to:'Gmail 收件人與草稿不符。',files:'附件名稱、內容或總大小未通過檢查。',
           stale:changed,verify:'尚未核對全部 Gmail 附件，請查看草稿。',upload:'附件上傳未完成，請查看 Gmail。'};
         gmailBusy=true;
         try{
@@ -1391,7 +1397,13 @@
   // 下載與擬辦分開。原函即使有複雜的說明結構，也不必先轉成公告段落。
   async function fromList(doc,docNo,current,nonce,startedAt=Date.now(),decided=false,progress=()=>{}) {
     const rowsFor=page=>archiveRows(page,docNo);
-    const source=only(shown(doc,'.ContentEditor'));
+    let source=only(shown(doc,'.ContentEditor'));
+    const refresh=()=>{
+      const now=only(shown(doc,'.ContentEditor'));
+      if(!current() || !heading(doc,docNo) || !now || restricted(now))return false;
+      source=now;
+      return true;
+    };
     const title=heading(doc,docNo);
     if(!title || !source || !current() || busy(doc))return {ok:false,code:'loading'};
     if(restricted(source))return {ok:false,code:'restricted'};
@@ -1399,11 +1411,11 @@
     // 下載區失效仍匯出原函與能取得的同案附件，清單保留缺件提示。
     progress('正在整理來文與參考附件…');
     await preparePortal(source,docNo,current);
-    if(!current() || !source.isConnected || !heading(doc,docNo) || restricted(source))return {ok:false,code:'changed'};
+    if(!refresh())return {ok:false,code:'changed'};
     let rows,plan,stable=0;
     // SPEED 先顯示原函，來文附件稍後才掛上。等候同一組按鈕穩定，空列多等一輪。
     for(let i=0;i<35;i++){
-      if(!current() || !source.isConnected || !heading(doc,docNo))return {ok:false,code:'changed'};
+      if(!refresh())return {ok:false,code:'changed'};
       const now=rowsFor(doc);
       plan=requirements(source);
       stable=now && same(rows,now) ? stable+1 : 0;
@@ -1442,8 +1454,7 @@
     let dispose,capture;
     const extras=[];
     try{
-      const check=()=>current() && !!heading(doc,docNo) &&
-        source.isConnected && source===only(shown(doc,'.ContentEditor'));
+      const check=refresh;
       dispose=mount(doc,holder,{docNo,source,current:check,rowsFor,progress});
       const before=dispose.report();
       const requestedBefore=before.pdf || before.count;
@@ -1702,7 +1713,7 @@
       if(letter.ok && letter.editor && !busy(doc) && !await preparePortal(letter.editor,no,valid))
         return {ok:false,code:'attachments'};
       const rows=letter.editor ? readRows(doc) : null;
-      if(!letter.blocked && (!doc.querySelector('.ContentEditor')?.textContent.trim() || shown(doc,'.k-loading-mask,[aria-busy=true]').length))reason='loadingLetter';
+      if(letter.loading || (!letter.blocked && (!doc.querySelector('.ContentEditor')?.textContent.trim() || shown(doc,'.k-loading-mask,[aria-busy=true]').length)))reason='loadingLetter';
       else if(busy(doc))reason='busy';
       else if(!letter.ok || !letter.editor?.isConnected || !(letter.body?.trim() || letter.subject?.trim()))reason='letter';
       else if(!rows || rows.some(r=>!attachmentLink(r,no)))reason='attachments';

@@ -126,7 +126,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
     w.chrome={runtime:{id,onMessage:event(),sendMessage:m=>{if (m.type==='NTPC_STAT') assert.ok(m.kind===((fromList+'').includes('-auto-') && /^(audit|supervisor)/.test(fromList) ?
           fromList.includes('consult')?'consult':fromList.includes('finish')?'decide':'review':
           /^review-auto-finish/.test(fromList)?'finish':count?'consult':'submit') && Object.keys(m).length===2);
-        steps.push(m.phase||m.type);
+        if(m.type!=='GWL_RECHECK')steps.push(m.phase||m.type);
         if(m.type==='GWL_REVIEW' && noticeMode==='交接中手打'){
           beforeEdit({isTrusted:true,type:'beforeinput',target:input});
           input.textContent='點選後另打的意見';
@@ -818,24 +818,21 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
       assert.equal(sent.length+saves+reloads,0);
       removed.fire(2);removed.fire(1);return;
     }
-    if(['saved-back-hide','saved-back-cover-number','saved-back-cover-replaced','saved-back-cover-stuck'].includes(fromList)){
-      const hidden=fromList==='saved-back-hide', covered=fromList==='saved-back-cover-stuck';
-      const reason=hidden?/切到背景/:covered?/仍被遮住/:/文號、原函或編輯頁已變更/;
+    if(fromList==='saved-back-cover-stuck'){
+      await until(()=>d.querySelector('.wrapper[aria-hidden=true]'));
+      await wait(500);
+      assert.equal(saves+opened+sent.length,0);
+      d.querySelector('.wrapper').removeAttribute('aria-hidden');
+    }
+    if(fromList==='saved-back-cover-number'){
+      const reason=/文號、原函或編輯頁已變更/;
       const bar=()=>list.document.getElementById('gw-ntpc-bar').textContent;
-      await until(()=>bar().includes('小幫手本次未按送出'),covered?18500:5000);
+      await until(()=>bar().includes('小幫手本次未按送出'),5000);
       assert.match(bar(),reason);
       assert.equal(steps.filter(s=>s==='GWL_RESULT').length,1);
       assert.equal(steps.includes('GWS_START'),false);
       assert.equal(edits+saves+opened+grids+sent.length+reloads,0);
-      if(hidden || covered){
-        if(hidden)delete d.hidden;
-        if(covered)d.querySelector('.wrapper').removeAttribute('aria-hidden');
-        press('.fab-sign');
-        assert.match(el('.status').textContent,reason);
-        assert.doesNotMatch(el('.status').textContent,/說明不完整/);
-        press('.read');
-        assert.match(el('.status').textContent,/說明不完整/);
-      }
+
       assert.equal(edits+saves+opened+grids+sent.length+reloads,0);
       removed.fire(1);return;
     }
@@ -877,7 +874,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
       removed.fire(1);
       return;
     }
-    if(!savedFlow && fromList!=='send'){
+    if(!savedFlow && !['send','changed'].includes(fromList)){
       await until(()=>fromList==='draft'?input.textContent.trim()===op:
         /失效|原稿|無法|暫停|覆寫/.test(el('.status').textContent));
       assert.equal(input.textContent.trim(),fromList==='draft'?op:'');
@@ -955,6 +952,9 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
   const result=press(trigger);
   await press(trigger);
   await result;
+  }
+  if(saveOnly && noticeMode==='原函節點'){
+    assert.equal(saves,1);assert.equal(sent.length,0);assert.deepEqual(closed,['存檔作業完成']);return;
   }
   if(saveOnly && native){
     assert.equal(saves,1);
@@ -1126,7 +1126,7 @@ for(const [i,route] of ['陳核','順會','並會'].entries())
 test('Kendo 成功時原站重寫意見，照常關閉陳核成功通知',{timeout:12000},
   t=>simulate(t,0,true,null,false,'意見',true));
 for(const resume of [false,true])for(const change of resume?['文號']:['文號','意見','原函節點'])
-  test('Kendo 遮罩下'+(resume?'送件':'存檔')+'提示出現時更換'+change+'，不能採信或重試',{timeout:12000},
+  test('Kendo 遮罩下'+(resume?'送件':'存檔')+'提示出現時更換'+change+(change==='原函節點'?'，同案仍收尾':'，不能採信或重試'),{timeout:12000},
     t=>simulate(t,0,resume,null,false,change,true,!resume));
 for(const [i,route] of ['陳核','順會','並會'].entries())
   test('清單選範本直接傳送，裝飾遮罩下不開附件表並關閉成功提示 · '+route,
@@ -1168,7 +1168,7 @@ for(const kind of ['partial','cover'])
 test('會畢回流 · 同文號遮罩下主旨更新，沿用原稿只陳核一次並關窗',{timeout:16000},
   t=>simulate(t,0,true,'saved-back-cover-changed',false,'同案',true));
 for(const kind of ['hide','cover-number','cover-replaced','cover-stuck'])
-  test('會畢回流 · 中止原因回清單、不自動重跑 · '+kind,{timeout:22000},
+  test('會畢回流 · 同案重畫繼續、換文號停止 · '+kind,{timeout:22000},
     t=>simulate(t,0,true,'saved-back-'+kind,false,'同案',true));
 test('會畢回流 · 同案原函重建仍辨識成功並關窗一次',{timeout:16000},
   t=>simulate(t,0,true,'saved-back-end',false,'回流收尾原函節點',true));

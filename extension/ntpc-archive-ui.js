@@ -360,7 +360,7 @@
       scheduleScan();
     }
     function returnMenu(){
-      if(!reopen || dead || doc.hidden || session)return;
+      if(!reopen || dead || session)return;
       const match=collect().find(row=>row.item.docNo===reopen.no && row.item.subject===reopen.subject);
       const opener=reopen.batch?batch:buttons.get(match?.entry);
       if(match && opener?.isConnected){
@@ -401,12 +401,12 @@
       }
     }
     function scheduleScan(){
-      if(dead || reading || restoring || scanTimer || doc.hidden || session?.started || session?.single && notes.get(session.single)?.done ||
+      if(dead || reading || restoring || scanTimer || session?.started || session?.single && notes.get(session.single)?.done ||
          ![...notes.values()].some(n=>!n.done) || !adapter?.preview)return;
       scanTimer=win.setTimeout(readNext,450);
     }
     const visibleAgain=()=>{
-      if(dead || doc.hidden || session?.started)return;
+      if(dead || session?.started)return;
       // 其他公文占用 SPEED 時不搶用其視窗。回到待歸清單後，只補讀當時被擋住的列。
       if(!session && !reading)for(const n of notes.values())if(n.deferred && !n.note){
         n.deferred=false;
@@ -420,7 +420,7 @@
     win.addEventListener('focus',visibleAgain);
     async function readNext(){
       scanTimer=null;
-      if(dead || reading || restoring || doc.hidden || session?.started || ['running','paused'].includes(adapter.state()?.status))return;
+      if(dead || reading || restoring || session?.started || ['running','paused'].includes(adapter.state()?.status))return;
       const n=session?.single?notes.get(session.single):[...notes.values()].find(n=>!n.done);
       if(!n || n.done)return;
       const {entry}=n;
@@ -667,7 +667,7 @@
         if(view.reasonText)view.reasonText.textContent=view.record.reason;
       }
       function revisit(){
-        if(doc.hidden || session!==s || s.stale || s.started ||
+        if(session!==s || s.stale || s.started ||
            !rows.some(v=>!v.record.item.note) || rows.some(v=>v.disconnect && !v.tag.title))return;
         // 原函離開或換案後，回清單只能重讀已開視窗，不再次觸發開窗。
         for(const view of rows)clearDecision(view);

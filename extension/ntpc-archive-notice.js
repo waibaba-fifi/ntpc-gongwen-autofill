@@ -16,8 +16,9 @@
     try{
       const now=Date.now(),op=window.opener;
       if(!op || op.closed || op.document!==owner || op.location.pathname!=='/SPEED30/SUPERDESK/SUPERDESK/Editor' ||
-         now>=ticket.until || !ticket.heading.isConnected || ticket.heading.ownerDocument!==owner)return false;
-      return ticket.heading.textContent.normalize('NFKC').replace(/\s/g,'').match(/公文文號:?(\d{10})(?!\d)/)?.[1]===ticket.no;
+         now>=ticket.until)return false;
+      const heading=owner.querySelector('div.noselect.desktop-title');
+      return heading?.textContent.normalize('NFKC').replace(/\s/g,'').match(/公文文號:?(\d{10})(?!\d)/)?.[1]===ticket.no;
     }catch{return false;}
   };
   if(!same())return;

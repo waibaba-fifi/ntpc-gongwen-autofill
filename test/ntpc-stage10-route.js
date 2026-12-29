@@ -164,11 +164,12 @@ test('只接受指定網域、路徑、唯一 ACT_DATA 分段文號或完整 CNO
   assert.equal(identify(review+'?ACT_DATA=@'+no+'@').review,true);
   assert.equal(identify(coUrl).review,false);
   assert.equal(identify(coUrl).docNo,no);
+  assert.equal(identify(coUrl+'#step').docNo,no);
   for (const u of [
     review+'?ACT_DATA='+no,review+'?ACT_DATA=@'+no+'@'+other+'@',reviewUrl+'&ACT_DATA=@'+no+'@',
     review+'?ACT_DATA=@'+no+'1@',review+'?CNO_CODE='+no,coUrl+'&CNO_CODE='+no,coUrl+'0',
     reviewUrl+'&CNO_CODE='+other,coUrl+'&ACT_DATA=@'+other+'@',
-    coUrl.replace('https:','http:'),coUrl.replace(host,'https://example.invalid'),coUrl+'#bad',
+    coUrl.replace('https:','http:'),coUrl.replace(host,'https://example.invalid'),
     coUrl.replace('ODCMPRESETFLOW','OTHER'),co+'?ACT_DATA=@'+no+'@','無效網址'
   ]) assert.equal(identify(u),null);
 });
