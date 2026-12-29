@@ -222,7 +222,7 @@ test('交接途中改稿會取消舊預覽，不自動把新文字傳至校網',
   f.set(f.$('details textarea'),'本人剛改寫的新稿');
   await first;
   assert.equal(f.messages.filter(m=>m.type==='NTPC_CANCEL').length,1);
-  assert.equal(f.messages.filter(m=>m.type==='NTPC_PREVIEW').length,1);
+  assert.equal(f.messages.filter(m=>m.type==='NTPC_DIRECT').length,1);
   assert.equal(f.messages.some(m=>m.type==='NTPC_FILL'),false);
   assert.equal(f.at('#TB_pt_name').value,'');
   assert.equal(f.button.disabled,false);
@@ -650,8 +650,7 @@ for(const mode of ['舊清單逾時','已登入後台首頁','登入過渡頁','
   const login=school.replace('home.php','index.php');
   const api=f.browser, initial=f.target;
   const events=[];
-  const plainSend=f.src.chrome.runtime.sendMessage;
-  f.src.chrome.runtime.sendMessage=msg=>plainSend({...msg,type:msg.type==='NTPC_PREVIEW'?'NTPC_DIRECT':msg.type});
+
   const prepareList=(w,expire)=>{
     const doc=w.document, form=doc.querySelector('#C11_RightList_FullForm'),box=doc.querySelector('#C11_RightList_ListDiv'),heading=doc.querySelector('h4');
     form.remove();heading.remove();box.hidden=false;
@@ -722,12 +721,12 @@ for(const mode of ['舊清單逾時','已登入後台首頁','登入過渡頁','
   };
   await f.submit();
   if(['登入後離站','等待時換模組','公告選單不唯一'].includes(mode)){
-    assert.deepEqual(events,home?[]:['逾時','登入']);
+    assert.deepEqual(events,home?['切換完成']:['切換完成','逾時','登入']);
     assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,0);
     return;
   }
   const enter=['清單載入期間已有空白稿','公告清單稍後自動出現'].includes(mode)?[]:mode==='展開時自動載入'?['模組管理']:['模組管理','公告模組'];
-  assert.deepEqual(events,[...(home?[]:['逾時','登入']),...enter,...(mode==='清單載入期間已有空白稿'?[]:['新增空白稿']),'切換完成'],f.$('.gw-notice [role=status]').textContent);
+  assert.deepEqual(events,['切換完成',...(home?[]:['逾時','登入','切換完成']),...enter,...(mode==='清單載入期間已有空白稿'?[]:['新增空白稿']),'切換完成'],f.$('.gw-notice [role=status]').textContent);
   assert.equal(f.messages.filter(m=>m.type==='NTPC_NEW_DRAFT' && m.enterModule===true).length,enter.length?1:0);
   assert.equal(f.messages.filter(m=>m.type==='NTPC_FILL').length,1);
   assert.equal(afterLogin.document.querySelector('#TB_pt_name').value,'示範公開研習');

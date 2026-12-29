@@ -173,7 +173,7 @@ const isLoginTab=(job,tab)=>loginPage(job,tab?.url) || loginPage(job,tab?.pendin
 // 校網分頁可能在另一個 Chrome 視窗。使用者切到公文後，光選取分頁不會讓該視窗浮上來。
 async function showNoticeTab(job,page){
   if(!live(job) || job.targetTab===job.sourceTab || !Number.isSafeInteger(job.targetTab))return;
-  if(page && page.active!==false && page.windowId===job.sourceWindow)return;
+  // 已選取的分頁仍可能被 SPEED 視窗遮住，照樣把所在視窗帶到前景。
   try{
     const tab=await chrome.tabs.update(job.targetTab,{active:true});
     const windowId=tab?.windowId??page?.windowId;
@@ -249,7 +249,7 @@ async function resumeAfterLogin(job){
         continue;
       }
       if(state.occupied || !await stillCurrent(job) || !await uniqueRPage(job) || !live(job))return false;
-      await showNoticeTab(job,page.id!==loginId?undefined:page);
+      await showNoticeTab(job,page);
       job.beforeLoginDoc=job.targetDoc;
       delete job.targetDoc;
       job.navigationChecks=0;
@@ -275,6 +275,7 @@ async function openNoticeTab(job) {
     const page=available[0];
     if(!atPage(page.url,job.home) || !!page.incognito!==job.incognito || page.discarded)return false;
     job.targetTab=page.id;
+    if(isLoginTab(job,page))return resumeAfterLogin(job);
     await showNoticeTab(job,page);
     if(page.pendingUrl || page.status==='loading')return waitForNoticeHome(job);
     if(await uniqueRPage(job))return true;

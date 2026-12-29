@@ -335,7 +335,12 @@ function fixture(t,mode){
     }
     const tags=[...d.querySelectorAll('.tag')];
     tags.forEach((b,i)=>b.onclick=()=>{
-      if(i===1 && !consult)errors.push('判存不應點會辦');
+      if(i===1 && !consult && mode==='allOpinions'){
+        for(const el of tags)el.classList.toggle('active',el===b);
+        d.querySelector('.comment-list-group').innerHTML=['請轉知。','核銷另辦。'].map((body,j)=>
+          '<li class="comment-list-item comment-type-1"><div class=commtent-list-item-head><div class=comment-info><span class=dep>'+['甲處','乙處'][j]+'</span></div></div><div class=commtent-list-item-body>'+body+'</div></li>').join('');
+        return;
+      }
       if(consult)filters.push([no,i]);
       for(const el of tags)el.classList.toggle('active',el===b);
       if(consult && i===1){
@@ -361,7 +366,7 @@ function fixture(t,mode){
         '<div class=commtent-list-item-head><div class=comment-info><span class=author>測試職務</span>'+
         '<span class=date>115/12/22 10:10</span></div></div><div class=commtent-list-item-body>'+
         (i===2?(leave?'核予公假。':'如擬')+'<a>...顯示全部</a>':notify||mode==='mail'||mode==='notifyEarly'?'請通知參加人員。':'閱後存查。')+'</div></li>';
-      if(supervisor && i===0 && no.endsWith('1')){
+      if((supervisor || mode==='allOpinions') && i===0 && no.endsWith('1')){
         const group=d.querySelector('.comment-list-group');
         for(const note of ['原案補充','原案補充']){
           const row=group.firstElementChild.cloneNode(true);
@@ -934,7 +939,7 @@ for(const mode of ['openRedraw','missingNote','mixedHome'])test('唯讀預覽不
   assert.deepEqual(f.errors,[]);
   assert.deepEqual(f.actions,[1,2,3].flatMap(n=>['開115990000'+n,'讀畢關窗115990000'+n]));
   assert.equal(f.tabs.size,1);
-  assert.equal(f.labels.get('1159900001').textContent,'主管批示　如擬');
+  assert.equal(f.labels.get('1159900001').firstElementChild.textContent,'主管批示　如擬');
   assert.ok(f.labels.get('1159900002').textContent.includes(mode==='missingNote'?'未讀到':'如擬'));
   assert.ok(!f.calls.includes('prepare')&&!f.calls.includes('confirm'));
 });
@@ -1284,7 +1289,7 @@ for(const mode of ['peekIgnored','peekFailed','peekRetry','peekNoBody','peekLost
     const f=fixture(t,mode);
     await f.until(()=>f.labels.get('1159900003')?.textContent.includes('如擬') ||
       f.labels.get('1159900003')?.textContent.includes('其他原函'),30000);
-    assert.equal(f.labels.get('1159900003').textContent,'主管批示　如擬');
+    assert.equal(f.labels.get('1159900003').firstElementChild.textContent,'主管批示　如擬');
     const second=f.labels.get('1159900002').textContent;
     if(['peekFailed','peekNoBody','peekLostReply','peekHang','peekBlank'].includes(mode))assert.doesNotMatch(second,/如擬|讀取中/);
     else assert.equal(second,'主管批示　如擬');
@@ -1311,13 +1316,13 @@ test('進待歸自動預勾後續讀到的如擬，取消全選後不再補勾',
   const picked=()=>f.menu.querySelectorAll('.gw-batch-row > input:checked').length;
   await f.until(()=>picked()===1 && !f.menu.querySelector('#gw-bm-none').disabled);
   f.press(f.menu.querySelector('#gw-bm-none'));
-  await f.until(()=>f.actions.length===6 && [...f.labels.values()].every(r=>r.textContent==='主管批示　如擬'),11000);
+  await f.until(()=>f.actions.length===6 && [...f.labels.values()].every(r=>r.firstElementChild.textContent==='主管批示　如擬'),11000);
   assert.equal(picked(),0);
   assert.ok(!f.calls.includes('prepare'));
 });
 test('進待歸自動逐件讀批示，關閉本次原函，不改主旨、不啟動判存',async t=>{
   const f=fixture(t,'peek');
-  await f.until(()=>f.actions.length===6 && [...f.labels.values()].every(r=>r.textContent==='主管批示　如擬'),11000);
+  await f.until(()=>f.actions.length===6 && [...f.labels.values()].every(r=>r.firstElementChild.textContent==='主管批示　如擬'),11000);
   assert.deepEqual(f.actions,[1,2,3].flatMap(i=>['開115990000'+i,'讀畢關窗115990000'+i]));
   assert.ok(f.calls.every(x=>['preview','release'].includes(x)));
   assert.equal(f.stats.local.decisionRead,3);
@@ -1345,14 +1350,14 @@ test('清單重畫後整批恢復批示，限同文號和主旨，不再開窗�
 });
 test('重進已決待歸，休眠喚醒及外框換號後只補讀過期或已換主旨的案',async t=>{
   const f=fixture(t,'session');
-  const ready=()=>f.labels.size===3 && [...f.labels.values()].every(r=>r.host.isConnected && r.textContent==='主管批示　如擬');
+  const ready=()=>f.labels.size===3 && [...f.labels.values()].every(r=>r.host.isConnected && r.firstElementChild.textContent==='主管批示　如擬');
   await f.until(ready,12000);
   assert.deepEqual(f.saved,{});
   assert.equal(f.actions.length,6);
   const key=Object.keys(f.temporary)[0],rows=f.temporary[key];
   assert.equal(rows.length,3);
   for(const r of rows){
-    assert.deepEqual(Object.keys(r).sort(),['docNo','note','subject','time']);
+    assert.deepEqual(Object.keys(r).sort(),['details','docNo','note','subject','time']);
     r.notify=true; // 舊版留下的提示旗標不影響新版
     r.time-=4*60*60*1000;
   }
@@ -1375,12 +1380,13 @@ test('重進已決待歸，休眠喚醒及外框換號後只補讀過期或已�
   assert.ok(f.calls.every(x=>['preview','release'].includes(x)));
   f.boot();
   f.closeSource();
-  assert.deepEqual(f.temporary,{});
+  assert.equal(f.temporary[key],undefined);
+  assert.ok(Object.keys(f.temporary).every(k=>k.startsWith('gwRead:') && f.temporary[k]===true));
   assert.deepEqual(f.errors,[]);
 });
 for(const mode of ['lateDecision','storageFailure'])test('核判內容較晚才出現或暫存無法使用，同窗完成讀取，清單重整不重開 · '+mode,async t=>{
   const f=fixture(t,mode);
-  const ready=()=>f.labels.size===3 && [...f.labels.values()].every(r=>r.host.isConnected && r.textContent==='主管批示　如擬');
+  const ready=()=>f.labels.size===3 && [...f.labels.values()].every(r=>r.host.isConnected && r.firstElementChild.textContent==='主管批示　如擬');
   await f.until(ready,13000);
   f.redraw();
   await f.until(ready,1500);
@@ -1428,7 +1434,7 @@ for(const mode of ['existing','stale'])test('已開同案原函只讀不關，�
   const f=fixture(t,mode);
   f.open('1159900001');
   await f.until(()=>f.labels.get('1159900003')?.textContent.includes('其他原函'));
-  assert.equal(f.labels.get('1159900001').textContent,'主管批示　如擬');
+  assert.equal(f.labels.get('1159900001').firstElementChild.textContent,'主管批示　如擬');
   assert.deepEqual(f.actions,['開1159900001']);
   assert.equal(f.calls.includes('release'),false);
   assert.equal(f.calls.includes('readers'),mode==='stale');
@@ -1463,24 +1469,25 @@ test('承辦跳回核判時，等原函載入後點承辦，跳回只補點一�
   const f=fixture(t,'leadersReset');
   await f.until(()=>f.actions.includes('讀畢關窗1159900001'),6000);
   assert.deepEqual(f.filters.filter(([n])=>n==='1159900001'),[['1159900001',true],['1159900001',true]]);
-  assert.equal(f.labels.get('1159900001')?.textContent,'教務主任　請轉知\n校長決行　如擬');
+  assert.equal(f.labels.get('1159900001')?.firstElementChild.textContent,'教務主任　請轉知\n校長決行　如擬');
   assert.deepEqual(f.errors,[]);
 });
 test('校長決行補讀主任意見四秒，快案提早結束，逾時仍列校長決行',async t=>{
   const f=fixture(t,'leadersDelay');
   await f.until(()=>f.actions.includes('讀畢關窗1159900001'),3500);
   await f.until(()=>f.actions.length===6,15000);
-  assert.deepEqual([1,2,3].map(i=>f.labels.get('115990000'+i)?.textContent),
+  assert.deepEqual([1,2,3].map(i=>f.labels.get('115990000'+i)?.firstElementChild.textContent),
     ['教務主任　如擬\n校長決行　如擬','教務主任　如擬\n校長決行　如擬','校長決行　如擬']);
   assert.deepEqual(f.errors,[]);
 });
 test('校長決行附多筆主任意見，主任決行只顯示決行，缺主任不擋批示，快選只看決行',async t=>{
   const f=fixture(t,'leaders');
   const expected=['教務主任　請通知參加人員。\n總務主任(代理)　請留意時限。\n校長決行　如擬','教務主任決行　准予公假。','校長決行　如擬'];
-  const displayed=()=>[1,2,3].map(i=>f.labels.get('115990000'+i)?.textContent);
+  const displayed=()=>[1,2,3].map(i=>f.labels.get('115990000'+i)?.firstElementChild.textContent);
   await f.until(()=>f.actions.length===6,13000);
   assert.deepEqual(displayed(),expected);
-  assert.doesNotMatch(JSON.stringify(f.temporary),/虛構代號|承辦草稿/);
+  assert.doesNotMatch(JSON.stringify(f.temporary),/虛構代號/);
+  assert.match(f.labels.get('1159900001').textContent,/承辦擬辦　【教務處】承辦草稿/);
   f.boot();f.redraw(9);
   await f.until(()=>[...f.labels.values()].every(r=>r.host.isConnected) && displayed().every((s,i)=>s===expected[i]),2500);
   f.press(f.doc.querySelector('.batch-archive'));
@@ -1495,7 +1502,7 @@ test('校長決行附多筆主任意見，主任決行只顯示決行，缺主�
 });
 test('多筆核判照常顯示，附條件的如擬不預勾也不快選，仍能手動全選判存',async t=>{
   const f=fixture(t,'multiNotes');
-  await f.until(()=>f.labels.size===3 && [...f.labels.values()].every(r=>r.textContent==='主管批示　已補正，准予存查\n如擬，請轉知'),11000);
+  await f.until(()=>f.labels.size===3 && [...f.labels.values()].every(r=>r.firstElementChild.textContent==='主管批示　已補正，准予存查\n如擬，請轉知'),11000);
   f.press(f.doc.querySelector('.batch-archive'));
   assert.equal(f.menu.querySelector('input:checked'),null);
   assert.equal(f.menu.querySelector('#gw-bm-only-ok').disabled,true);
@@ -1541,7 +1548,7 @@ for(const mode of ['emptyReadPartialList','emptyReadStaleList'])test('批次只�
 test('原站每次關閉原函整頁重載，三案各開一次，保留三筆批示且不判存',async t=>{
   const f=fixture(t,'redraw');
   await f.until(()=>f.count===3 && f.labels.size===3 &&
-    [...f.labels.values()].every(r=>r.host.isConnected && r.textContent==='主管批示　如擬'),15000);
+    [...f.labels.values()].every(r=>r.host.isConnected && r.firstElementChild.textContent==='主管批示　如擬'),15000);
   await delay(800);
   assert.equal(f.count,3);
   assert.deepEqual(f.actions,[1,2,3].flatMap(i=>['開115990000'+i,'讀畢關窗115990000'+i]));
@@ -1619,5 +1626,25 @@ test('未出現歸檔註記時不重按，不誤報欄位不一致或已送待�
   assert.doesNotMatch(f.state.message,/結果待查|未取得一致/);
   assert.equal(f.calls.filter(x=>x==='confirm').length,0);
   assert.equal(f.actions.filter(x=>x.startsWith('判')).length,1);
+  assert.deepEqual(f.errors,[]);
+});
+test('待歸同窗讀完多筆承辦和會辦，重繪保留，快選只看決行',async t=>{
+  const f=fixture(t,'allOpinions');
+  await f.until(()=>f.actions.length===6,12000);
+  const check=()=>{
+    const first=f.labels.get('1159900001').textContent;
+    assert.match(first,/主管批示　如擬/);
+    assert.match(first,/承辦擬辦　閱後存查。/);
+    assert.equal(first.split('原案補充完整內容。').length,3);
+    assert.match(first,/會辦意見　【甲處】請轉知。\n【乙處】核銷另辦。/);
+    assert.equal(f.doc.querySelector('tbody tr').cells[5].textContent,'測試主題1');
+  };
+  check();
+  f.redraw(9);
+  await f.until(()=>f.labels.get('1159900001')?.host.isConnected && f.labels.get('1159900001').textContent.includes('乙處'),1500);
+  check();
+  f.press(f.doc.querySelector('.batch-archive'));
+  assert.equal(f.menu.querySelectorAll('input:checked').length,3);
+  assert.equal(f.actions.length,6);
   assert.deepEqual(f.errors,[]);
 });

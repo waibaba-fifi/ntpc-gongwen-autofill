@@ -2623,7 +2623,7 @@
       status.textContent = '正在核對同案公文及校網新稿…';
       let result;
       try {
-        result = await runtime.sendMessage({ type: direct?'NTPC_DIRECT':'NTPC_PREVIEW', nonce: request.nonce, notice, home:school.home, label:school.categories[notice.code], ...(direct?{filesFor}:{}) });
+        result = await runtime.sendMessage({ type: direct?'NTPC_DIRECT':'NTPC_PREVIEW', nonce: request.nonce, notice, home:school.home, label:school.categories[notice.code], ...(direct && filesFor?{filesFor}:{}) });
       } catch {}
       if (request !== job || !field.isConnected) return;
       job = null;
@@ -2634,7 +2634,7 @@
       return result;
     }
     let pendingSource;
-    trial.addEventListener('click',event=>{if(event.isTrusted)return transfer(!!pendingSource,pendingSource);});
+    trial.addEventListener('click',event=>{if(event.isTrusted)return transfer(true,pendingSource);});
     render();
     const dispose=()=>{
       cancel();

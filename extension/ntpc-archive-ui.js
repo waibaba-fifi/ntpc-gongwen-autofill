@@ -184,7 +184,7 @@
       all[id]={...(prev?.subject===entry.subject?prev:{}),subject:entry.subject,...data};
       for(const [key,v] of Object.entries(all)){
         if(!fresh(v.classUntil)){delete v.cls;delete v.profile;delete v.suggested;delete v.classUntil;}
-        if(!freshNote(v.expires)){delete v.note;delete v.decision;delete v.expires;}
+        if(!freshNote(v.expires)){delete v.note;delete v.decision;delete v.details;delete v.expires;}
         if(!v.expires && !v.classUntil)delete all[key];
       }
       frame[slot]=JSON.stringify(all);
@@ -309,7 +309,20 @@
         const tag=add(shadow,'span');
         tag.style.cssText='display:inline-block;border-radius:5px;padding:2px 7px;font:600 14px/1.5 "Microsoft JhengHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere';
         const n={entry,host,list:item.note,done:!!item.note};
-        n.paint=(note,info,decision=n.decision)=>{
+        const extra=add(shadow,'div');
+        extra.style.cssText='font:14px/1.5 "Microsoft JhengHei",sans-serif;white-space:pre-wrap;color:#173a48';
+        n.paint=(note,info,decision=n.decision,details=n.details)=>{
+          n.details=details;
+          extra.replaceChildren();
+          if(!consult && note && details){
+            for(const [title,body] of [['承辦擬辦',details.handling],['會辦意見',details.co]]){
+              if(!body)continue;
+              const row=add(extra,'div');
+              row.style.marginTop='3px';
+              add(row,'strong','',title+'　').style.color='#075e59';
+              add(row,'span','',body);
+            }
+          }
           n.note=note;
           n.decision=decision;
           tag.textContent=supervisor?(note||'承辦擬辦與會辦意見　'+info):
@@ -339,7 +352,7 @@
         notes.set(entry,n);
         const saved=savedView(entry);
         if(!item.note && freshNote(saved.expires) && saved.note){
-          n.paint(saved.note,'',saved.decision);
+          n.paint(saved.note,'',saved.decision,saved.details);
         }else n.paint(item.note,'等候讀取');
         if(!n.done)pending.push(n);
       }
@@ -360,8 +373,8 @@
       n.done=true;
       n.deferred=r?.deferred===true;
       n.resumeDoc=r?.ok?r.resumeDoc:undefined;
-      if(r?.ok && r.note && freshNote(r.expires))saveView(n.entry,{note:r.note,decision:r.decision,expires:r.expires});
-      n.paint(r?.ok?r.note:n.note,r?.message||'請從原函核對',r?.ok?r.decision||null:n.decision);
+      if(r?.ok && r.note && freshNote(r.expires))saveView(n.entry,{note:r.note,decision:r.decision,details:r.details,expires:r.expires});
+      n.paint(r?.ok?r.note:n.note,r?.message||'請從原函核對',r?.ok?r.decision||null:n.decision,r?.ok?r.details:n.details);
       if(r?.reopen && !session)reopen=r.reopen;
     }
     async function restoreNotes(pending){

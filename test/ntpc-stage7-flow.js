@@ -34,7 +34,7 @@ async function fixture(t, withList = false,decidedPost=false) {
     emit(...a){for(const fn of set)fn(...a);}};};
   const events={onCreated:signals(),onUpdated:signals(),onRemoved:signals()};
   const tabs = [null, {id:1,url:clerk},{id:2,url:editor}];
-  const route={tabs:[tabs[2]],focused:[],events,settings:{}};
+  const route={tabs:[tabs[2]],focused:[],frontBeforeFill:[],events,settings:{}};
   if(withList==='sign'){
     tabs[2].openerTabId=1;tabs[2].status='complete';route.tabs=[];
   }
@@ -69,7 +69,11 @@ async function fixture(t, withList = false,decidedPost=false) {
       String(f.url).includes('/OdPub/ReportViewer.aspx')?
       route.reports||[route.crystal||{id:3,openerTabId:2,status:'complete',url:'https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OdPub/ReportViewer.aspx'}]:
       f.url===home+'*'?(tabs[3]?[tabs[3]]:[]):Array.isArray(f.url)&&f.url.some(x=>x.includes('/ODCM/'))?[]:route.tabs,
-      update:async(i,attrs)=>route.focused.push([i,{...attrs}]),sendMessage:(i,msg)=>msg.type==='NTPC_CRYSTAL_EXPORT'&&!route.crystal?{ok:false,message:'模擬舊版報表'}:call(i,msg) }
+      update:async(i,attrs)=>{
+        const before=i===3 && tabs[3]?.url===home && !messages.some(m=>m.type==='NTPC_FILL');
+        (before?route.frontBeforeFill:route.focused).push([i,{...attrs}]);
+        return tabs[i];
+      },sendMessage:(i,msg)=>msg.type==='NTPC_CRYSTAL_EXPORT'&&!route.crystal?{ok:false,message:'模擬舊版報表'}:call(i,msg) }
   }, importScripts:file=>vm.runInContext(read(file),worker) });
   route.focusTest=mode=>{
     const api=worker.chrome.tabs, query=api.query;
@@ -766,6 +770,7 @@ test('原函直接選公告類別，再按試填公告才跳轉，原函回報�
   assert.ok(select);
   const box=select.parentElement;
   assert.match(box.textContent,/按「試填公告」跳到校網/);
+  assert.deepEqual(route.frontBeforeFill,[]);
   assert.match(box.textContent,/已取回 0 件/);
   assert.equal(messages.filter(m=>m.type==='NTPC_NOTICE_FILES').length,1);
   assert.equal(messages.filter(m=>m.type==='NTPC_DIRECT').length,0);
@@ -776,6 +781,7 @@ test('原函直接選公告類別，再按試填公告才跳轉，原函回報�
   for(let n=0;n<160&&!route.focused.length;n++)await delay(25);
   assert.equal(messages.filter(m=>m.type==='NTPC_DIRECT').length,1);
   assert.match(box.textContent,/已取回 0 件/);
+  assert.deepEqual(route.frontBeforeFill,[[3,{active:true}]]);
   assert.equal(route.focused.length,1);
   assert.ok(route.school.querySelector('#pt_acti1').checked);
   assert.equal(route.school.querySelector('#TB_pt_name').value,route.expectedNoticeTitle);
@@ -2254,6 +2260,18 @@ for(const mode of ['一般','僅有聯絡','限閱','私用','內部欄位'])tes
   await press('.mail-gmail');
   assert.equal(messages.some(m=>m.type==='CH_GMAIL_DRAFT'),false);
   assert.match($('.feedback').textContent,/變更/);
+});
+
+test('SPEED 換行獨立研習代碼及日期保留至公告',async t=>{
+  const {w,at,q,press,route,messages}=await fixture(t,'post');
+  at('.ContentEditor .item-1').parentElement.innerHTML='<li class="item-1" data-before="一、">研習代碼：<br>1234567</li><li class="item-1" data-before="二、">報名日期：<br>116/1/20</li>';
+  route.expectedNoticeBody=w.GW_SPEED_READER.readNotice(w.document).body;
+  await press(q('.gw-ntpc-post'));
+  for(let n=0;n<160&&!route.focused.length;n++)await delay(25);
+  const body=messages.find(m=>m.type==='NTPC_FILL')?.notice.body;
+  assert.match(body,/1234567/);
+  assert.match(body,/116\/1\/20/);
+  assert.equal(messages.filter(m=>m.type==='NTPC_FILL').length,1);
 });
 
 test('校網原函有承辦單位敘述與活動洽詢電話，保留二層項次與官方連結，不帶側欄',async t=>{

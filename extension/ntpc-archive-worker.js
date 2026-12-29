@@ -29,7 +29,7 @@
         banner.id='gw-reading-banner';
         banner.setAttribute('role','status');
         banner.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;box-sizing:border-box;width:max-content;max-width:94vw;border:1px solid #68d5bd;border-radius:14px;padding:12px 23px;background:#073f3b;color:white;box-shadow:0 5px 22px #001e2940;font:600 18px/1.5 "Microsoft JhengHei",sans-serif;text-align:center;';
-        const label=a.reviewRole?'正在讀取承辦與會辦意見':'正在讀取主管批示';
+        const label=a.reviewRole?'正在讀取承辦與會辦意見':'正在讀取主管批示、承辦及會辦意見';
         const count=a.progress?'　'+a.progress.position+' / '+a.progress.total:'';
         banner.textContent='公文小幫手　'+label+count;
         const hint=doc.createElement('div');
@@ -303,12 +303,13 @@
         if(!fromVisibleTab && kind(row)!==kind(tag))continue;
         const body=one(all(row,':scope > .commtent-list-item-body'));
         if(!body || body.querySelector('input,textarea,select,[contenteditable=true]'))continue;
-        const unit=consult?text(row.querySelector(':scope > .commtent-list-item-head .comment-info > .dep')):'';
+        const title=consult?'':titleOf(row);
+        const unit=!title && (consult || clean(text(tag))!=='核判')?text(row.querySelector(':scope > .commtent-list-item-head .comment-info > .dep')):'';
         const more=body.lastElementChild;
         let content=text(body);
         if(more?.matches('a,span[role=button]') && /^(?:\.{3}|…)?顯示全部$/.test(clean(text(more))) &&
            content.endsWith(text(more)))content=content.slice(0,-text(more).length).trim()+(manager?'…':'');
-        if(content)lines.push({title:consult?'':titleOf(row),content:(unit?'【'+unit+'】':'')+content});
+        if(content)lines.push({title,content:(unit?'【'+unit+'】':'')+content});
       }
       return lines;
     }
@@ -316,42 +317,45 @@
     const openMore=n=>n?.matches('a,span[role=button]') && !n.matches('[target],[download]') &&
       /^(?:#|javascript:void\(0\);?|javascript:;?)?$/i.test(n.getAttribute('href')||'') &&
       /^(?:\.{3}|…)?顯示全部$/.test(clean(text(n)));
-    // 主任唯讀預覽只看同文號的右欄。SPEED 原函排版和分頁換列都可能重建節點。
+    // 主管清單和待歸清單共用右側的意見篩選，不操作工具列的會辦動作。
+    const liveTag=(p,name)=>one(filterTags(p).filter(n=>safeTag(n) && clean(text(n))===name));
+    async function readGroup(name){
+      let clicked=0,prev='',stable=0,value='';
+      const expanded=new WeakSet();
+      for(let i=0;i<30;i++){
+        if(i)await wait(85);
+        if(read.changed || !sameNumber())break;
+        const p=findPanel(),tag=p && liveTag(p,name);
+        if(!manager && !tag)break;
+        if(!tag || !cleanPage()){stable=0;continue;}
+        const rows=all(p,':scope > .aside-mod-content > .comment-list-group > li.comment-list-item');
+        const replies=rows.filter(row=>kind(row)===kind(tag));
+        if(!active(tag) && !replies.length){
+          if(!clicked || (!manager && clicked===1 && filterTags(p).some(n=>active(n) && clean(text(n))==='核判'))){
+            clicked++;tag.click();
+          }
+          stable=0;continue;
+        }
+        // 換標籤後，舊列與暫時的空白都不能當作這一頁的結果。
+        if(!replies.length && rows.length){stable=0;continue;}
+        if(a.fresh)for(const row of replies){
+          const link=row.querySelector(':scope > .commtent-list-item-body > :last-child');
+          if(openMore(link) && show(link) && !expanded.has(link)){
+            expanded.add(link);link.click();
+          }
+        }
+        const next=displayNotes(tag,replies);
+        if(next)value=next;
+        const stamp=stampOf(replies);
+        stable=stamp===prev?stable+1:1;
+        prev=stamp;
+        if(next && stable>=5 && replies.every(row=>text(row.querySelector(':scope > .commtent-list-item-body'))))break;
+        if(!next && !value && !rows.length && active(tag) && stable>=(manager?17:6))return {empty:true};
+      }
+      return {value};
+    }
     if(manager){
       const originalTab=clean(text(home));
-      const liveTag=(p,name)=>one(filterTags(p).filter(n=>safeTag(n) && clean(text(n))===name));
-      async function readGroup(name){
-        let clicked=false,prev='',stable=0,value='';
-        const expanded=new WeakSet();
-        for(let i=0;i<30;i++){
-          if(i)await wait(85);
-          if(read.changed || !sameNumber())break;
-          const p=findPanel(),tag=p && liveTag(p,name);
-          if(!tag || !cleanPage()){stable=0;continue;}
-          const rows=all(p,':scope > .aside-mod-content > .comment-list-group > li.comment-list-item');
-          const replies=rows.filter(row=>kind(row)===kind(tag));
-          if(!active(tag) && !replies.length){
-            if(!clicked){clicked=true;tag.click();}
-            stable=0;continue;
-          }
-          // 換標籤後，舊列與暫時的空白都不能當作這一頁的結果。
-          if(!replies.length && rows.length){stable=0;continue;}
-          if(a.fresh)for(const row of replies){
-            const link=row.querySelector(':scope > .commtent-list-item-body > :last-child');
-            if(openMore(link) && show(link) && !expanded.has(link)){
-              expanded.add(link);link.click();
-            }
-          }
-          const next=displayNotes(tag,replies);
-          if(next)value=next;
-          const stamp=stampOf(replies);
-          stable=stamp===prev?stable+1:1;
-          prev=stamp;
-          if(next && stable>=5 && replies.every(row=>text(row.querySelector(':scope > .commtent-list-item-body'))))break;
-          if(!next && !value && !rows.length && active(tag) && stable>=17)return {empty:true};
-        }
-        return {value};
-      }
       let handling,co;
       try{
         handling=await readGroup('承辦');
@@ -368,9 +372,9 @@
       const section=(title,r)=>title+(r.value?'\n'+r.value:r.empty?'　目前無意見':'　未讀到');
       return {subject:a.subject,consultRead:!!co.value,note:section('承辦擬辦',handling)+'\n'+section('會辦意見',co)};
     }
-    // 已決待歸只用核判結果快選。校長決行時，順帶讀承辦分頁的主任意見。
-    // 同一頁讀不到主任也不影響已取得的決行，不切會辦、不另開原函。
-    async function directors(){
+    // 同一次讀承辦與主任意見，判存快選仍只用核判結果。
+    const details={handling:'',co:''};
+    async function readHandling(needDirector){
       const expanded=new WeakSet();
       let last=[],streak=0,clicks=0;
       // 只延長主任意見的補讀時間，已讀到時照常提早結束。
@@ -395,7 +399,7 @@
         }
         // SPEED 可在「承辦」顯示其他類型的留言，直接從當下可見的列認主任職稱。
         const rows=all(p,':scope > .aside-mod-content > .comment-list-group > li.comment-list-item')
-          .filter(row=>titleOf(row).includes('主任'));
+          .filter(row=>kind(row)===kind(tab) || titleOf(row).includes('主任'));
         if(a.fresh)for(const row of rows){
           const link=row.querySelector(':scope > .commtent-list-item-body > :last-child');
           if(openMore(link) && show(link) && !expanded.has(link)){
@@ -403,12 +407,16 @@
             link.click();
           }
         }
-        const notes=noteRows(tab,rows,true);
-        if(notes.length){
-          streak=JSON.stringify(notes)===JSON.stringify(last)?streak+1:1;
+        const allNotes=noteRows(tab,rows,true);
+        const notes=allNotes.filter(r=>r.title.includes('主任'));
+        const handling=allNotes.filter(r=>!r.title).map(r=>r.content).join('\n');
+        if((needDirector && notes.length) || (!needDirector && handling)){
+          streak=handling===details.handling && JSON.stringify(notes)===JSON.stringify(last)?streak+1:1;
           last=notes;
+          if(handling)details.handling=handling;
           if(streak>=3)return last;
-        }
+        }else if(handling)details.handling=handling;
+        if(!needDirector && !rows.length && i>=6)break;
       }
       return last;
     }
@@ -423,12 +431,15 @@
             note=principal.map(r=>r.content).join('\n');
             const prior=rows.filter(r=>r.title!=='校長').map(r=>r.title?r:{...r,title:'主管'});
             decision={label:'校長決行',prior};
-            if(!prior.some(row=>row.title.includes('主任'))){
-              try{decision.prior.push(...await directors());}catch{ /* 僅補充顯示 */ }
-            }
           }else if(rows[0].title && rows.every(r=>r.title===rows[0].title)){
             decision={label:rows[0].title+'決行',prior:[]};
           }
+          const needDirector=principal.length && !decision.prior.some(row=>row.title.includes('主任'));
+          try{
+            const prior=await readHandling(needDirector);
+            if(needDirector)decision.prior.push(...prior);
+          }catch{ /* 保留已取得的核判 */ }
+          try{details.co=(await readGroup('會辦')).value||'';}catch{ /* 補讀不影響判存 */ }
         }
       }
       if(!note)return stop('未讀到'+label+'意見，請查看原函。');
@@ -438,7 +449,7 @@
       clear();
     }
     if(!sameNumber() || read.changed)return stop('原函已切換，請查看原頁。');
-    return {subject:a.subject,note,...(decision?{decision}:{})};
+    return {subject:a.subject,note,...(decision?{decision}:{}),...(!consult?{details}:{})};
   }
 
   // 依歸檔註記頁的直屬表格列辨識。分類可由使用者選定，案次與保存年限只沿用表單。
@@ -612,12 +623,12 @@
         const rows=(await sessionStore.get(name))[name];
         if(!Array.isArray(rows))return;
         for(const r of rows.slice(-200)){
-          if(r?.decision?.label==='校長決行' && !r.decision.prior?.length && !r.directorsRead)continue;
+          if(!r?.consult && !r?.details)continue; // 舊版快取只有批示，更新後補讀一次
           if(!/^\d{10}$/.test(r?.docNo) || typeof r.subject!=='string' || !r.subject.trim() ||
              typeof r.note!=='string' || !r.note.trim() ||
              !Number.isSafeInteger(r.time) || r.time>Date.now() || Date.now()-r.time>=previewLifetime)continue;
           const key=peekKey(s,r);
-          if(!decisions.has(key))remember(key,r.subject,{ok:true,docNo:r.docNo,subject:r.subject,note:r.note,decision:r.decision,...scope(r)},r.time);
+          if(!decisions.has(key))remember(key,r.subject,{ok:true,docNo:r.docNo,subject:r.subject,note:r.note,decision:r.decision,details:r.details,...scope(r)},r.time);
         }
       }catch{ /* 仍可沿用背景記憶體和原清單。 */ }
     }
@@ -627,7 +638,7 @@
       for(const [key,{time,result,expires}] of decisions){
         if(!key.startsWith(s.tab.id+'/') || !result.ok || expires<=Date.now() || time>Date.now())continue;
         const {docNo,subject,note,decision}=result;
-        rows.push({docNo,subject,note,...(decision?{decision,directorsRead:true}:{}),time,...scope(result)});
+        rows.push({docNo,subject,note,...(decision?{decision,directorsRead:true}:{}),...(result.details?{details:result.details}:{}),time,...scope(result)});
       }
       try{
         await sessionStore.set({[cacheKey(s.tab.id)]:rows.sort((a,b)=>a.time-b.time).slice(-200)});
@@ -819,9 +830,10 @@
             reason=result?.waiting || (m.reviewRole?'未讀到承辦或會辦意見':consult?'未讀到會辦意見':'未讀到核判意見');
             if(result?.subject===a.subject && typeof result.note==='string' && result.note.trim()){
               if(!await confirm())return failed('清單已變更');
-              const reply={ok:true,note:result.note,decision:result.decision,docNo:m.docNo,subject:a.subject,...scope(m)};
+              const reply={ok:true,note:result.note,decision:result.decision,details:result.details,docNo:m.docNo,subject:a.subject,...scope(m)};
               record=remember(key,m.subject,reply);
               if(!m.reviewRole || result.consultRead)root.GW_NTPC_STATS?.bump(consult?'consultRead':'decisionRead',m.docNo);
+              if(result.details?.co)root.GW_NTPC_STATS?.bump('consultRead',m.docNo);
               await saveSession(s);
               return {...reply,expires:record.expires};
             }

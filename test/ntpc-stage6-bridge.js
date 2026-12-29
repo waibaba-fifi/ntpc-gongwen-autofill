@@ -458,6 +458,7 @@ test('更新後舊公告分頁沒有接收端，另開一次新模組，保留�
 });
 test('已接收但回應中斷不重開校網也不重送',async t=>{
   const w=worker(t);
+  w.update=async id=>assert.equal(id,8);
   w.probe=()=>{throw Error('The message port closed');};
   assert.equal((await w.send({...preview(),type:'NTPC_DIRECT'})).ok,false);
   assert.equal(w.sent('NTPC_FILL').length,0);
@@ -487,9 +488,10 @@ function loginFixture(t){
   w.start=()=>w.send({...preview(),type:'NTPC_DIRECT'});
   return w;
 }
-test('校網已開在另一視窗，先切前景再試填，完成後回到原稿',async t=>{
+for(const same of [true,false])test('校網已開，先切前景再試填，完成後回到原稿 · 同窗已選取 '+same,async t=>{
   const w=worker(t), steps=[];
-  w.pages=[{id:8,url:school,windowId:45,active:false,status:'complete'}];
+  w.source.tab.windowId=same?45:99;
+  w.pages=[{id:8,url:school,windowId:45,active:same,status:'complete'}];
   w.update=async(id,args)=>{steps.push(['tab',id,args.active]);return w.pages[0];};
   w.browser.windows={update:async(id,args)=>steps.push(['window',id,args.focused])};
   w.probe=m=>{steps.push(['probe',m.waitForModule]);return {ok:true,targetId:w.targetId};};
@@ -536,7 +538,7 @@ test('登入續填 · 已開登入頁不另開分頁，回同頁後核對來源�
   const w=loginFixture(t);
   const result=await w.start();
   assert.equal(result.ok,true,result.message);
-  assert.deepEqual(w.opened,[8,8]);
+  assert.deepEqual(w.opened,[8,8,8]);
   const wait=w.sent('NTPC_CURRENT').filter(c=>c.msg.waitingLogin);
   assert.equal(wait.length,1);
   assert.equal(wait[0].tab,w.source.tab.id);
@@ -575,7 +577,7 @@ test('登入續填 · 舊稿傳出後回登入頁也不重送',async t=>{
   w.fill=()=>{w.logins=[{id:8,url:loginPage}];w.pages=[];throw Error('port closed');};
   assert.equal((await w.start()).ok,false);
   assert.equal(w.sent('NTPC_FILL').length,1);
-  assert.equal(w.opened.length,0);
+  assert.deepEqual(w.opened,[8]);
 });
 
 test('登入續填 · 新開公告模組被導往登入，保留片段也在同一頁接續',async t=>{
@@ -587,7 +589,7 @@ test('登入續填 · 新開公告模組被導往登入，保留片段也在同�
     return w.logins[0];
   };
   assert.equal((await w.start()).ok,true);
-  assert.deepEqual(w.opened,[8,8]);
+  assert.deepEqual(w.opened,[8,8,8]);
   assert.equal(w.sent('NTPC_FILL').length,1);
 });
 
