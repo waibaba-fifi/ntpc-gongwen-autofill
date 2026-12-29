@@ -85,12 +85,17 @@
         const page=identify(win.location.href), now=Date.now();
         if (stopped || !api.id || now-job.startedAt>=180000 ||
             page?.docNo!==job.docNo || page.review!==here.review ||
-            [...doc.querySelectorAll('input[type=password],dialog[open],[role=alertdialog],.k-overlay')].some(visible)) return false;
+            [...doc.querySelectorAll('input[type=password],dialog[open],[role=alertdialog]')].some(visible)) return false;
         return true;
+      };
+      const ready=async()=>{
+        while(active() && [...doc.querySelectorAll('.k-overlay')].some(visible))
+          await new Promise(resolve=>win.setTimeout(resolve,100));
+        return active();
       };
       const abort=reason=>send({type:'GWS_ABORT',nonce,sequence,reason});
       const inspect=()=>here.review?inspectReview(doc):helper.inspect(doc,job.plan,prior);
-      while (active()) {
+      while (await ready()) {
         let step=inspect();
         if (!step || step.phase==='wait') {
           await new Promise(r=>win.setTimeout(r,100));
@@ -102,7 +107,7 @@
           const before=snapshot(doc,step);
           await new Promise(r=>win.setTimeout(r,100));
           if(stopped && doc.hidden) return;
-          if(!active()) return abort('changed');
+          if(!await ready()) return abort('changed');
           step=inspect();
           if(step?.phase!=='ready' || step.index!==index) return abort('changed');
           const after=snapshot(doc,step);
@@ -116,7 +121,7 @@
           ...(phase==='reuse'?{choices:step.choices}:{}),...(trialOnly?{trialOnly}:{})});
         if (reply?.ok!==true || reply.sequence!==sequence+1 || reply.trialOnly!==trialOnly) return;
         sequence++;
-        if (!active()) return abort('changed');
+        if (!await ready()) return abort('changed');
         // 試跑到此為止。陳核的確定和會辦的 ready 都會正式送件。
         if (trialOnly && phase==='ready') return;
         if (here.review) {

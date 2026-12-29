@@ -223,13 +223,24 @@ test('授權期間同值重建確定按鈕，僅點新按鈕一次',async t=>{
   assert.deepEqual(f.state.aborts,[]);
 });
 
-test('等待陳核授權時切換人員、速別、文號或有遮罩就停止',async t => {
+test('流程視窗授權前後短暫遮罩消失後只送一次',async t=>{
+  for(const late of [true,false]){
+    const f=setup(t);
+    const show=()=>{f.doc.body.insertAdjacentHTML('beforeend','<div class="k-overlay"></div>');};
+    if(late)f.beforeReply=show;else show();
+    f.tick=()=>f.doc.querySelector('.k-overlay')?.remove();
+    await f.run();
+    assert.deepEqual(f.clicks,['bbtnSure']);
+    assert.deepEqual(f.state.aborts,[]);
+    assert.equal(f.state.steps.length,1);
+  }
+});
+test('等待陳核授權時切換人員、速別、文號或有對話框就停止',async t => {
   for (const mutate of [
     f=>f.label.textContent=f.list.options[1].text='示範主管（虛構乙）',
     f=>f.list.options[0].selected=true, f=>f.get('rdoSpeed').checked=true,
     f=>f.get('rdoGeneral').value='changed',
     f=>f.w.history.replaceState(null,'',reviewUrl.replace(no,other)),
-    f=>f.doc.body.insertAdjacentHTML('beforeend','<div class="k-overlay"></div>'),
     f=>f.doc.body.insertAdjacentHTML('beforeend','<dialog open></dialog>'),f=>f.api.id=''
   ]) {
     const f = setup(t);
