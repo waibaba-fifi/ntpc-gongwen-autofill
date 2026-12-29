@@ -38,8 +38,7 @@
     const pair=heading.match(/^([^()（）]+)[(（]([^()（）]+)[)）]$/);
     const radio=form.querySelector('input[type=radio][name="ctl00$SubPlace$Speed"]:checked');
     const speed=txt(radio?.labels?.[0]) || '系統速別';
-    return {phase:'ready',index:0,submit,radio,chosen,speed,recipient:pair?.[2].trim()||heading,level:pair?.[1].trim()||heading,
-      state:chosen.value || heading};
+    return {phase:'ready',index:0,submit,radio,chosen,speed,recipient:pair?.[2].trim()||heading,level:pair?.[1].trim()||heading};
   }
   function safeOpener(win,no) {
     try {
@@ -107,7 +106,7 @@
         if (trialOnly && phase==='ready') return;
         if (here.review) {
           const now=inspectReview(doc);
-          if (!now || now.state!==step.state) return abort('changed');
+          if (!now || now.recipient!==step.recipient) return abort('changed');
           now.submit.click();
           return;
         }

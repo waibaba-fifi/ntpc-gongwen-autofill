@@ -113,7 +113,7 @@
       catch{return;} // 網站不接受跨站讀取，交給原生下載。
       if(!active() || header.type==='opaqueredirect' || header.redirected)throw Error();
       if(!staticPdf(header))return;
-      const response=await root.fetch(file.url,{...options,method:'GET',signal:root.AbortSignal.timeout(12000)});
+      const response=await root.fetch(file.url,{...options,method:'GET',signal:root.AbortSignal.timeout(180000)});
       const reader=response.body?.getReader();
       if(!reader || !active() || !staticPdf(response)){
         await reader?.cancel();throw Error();

@@ -92,7 +92,7 @@
    if(m.type==='CH_PUBLIC_PDF' && !demo){
      const file=root.GW_EDITION?.publicAttachment(m.url);
      if(!file || file.url!==m.url || !/\.pdf$/i.test(file.name))return fail('outside');
-     const r=await fetch(file.url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(12000)});
+     const r=await fetch(file.url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(180000)});
      if(!r.ok || r.status!==200 || r.url!==file.url || r.redirected || !r.body)return fail('outside');
      const pieces=[],reader=r.body.getReader();let n=0;
      for(;;){

@@ -200,7 +200,7 @@
       try{
         const ack=await request('return',job);
         if(ack?.ok && !dead && job===run && !job.stopAfter &&
-           ctx.active()==='WaitAuditArea')tab()?.click();
+           ctx.active()!==role)tab()?.click();
       }catch{}
       later(job);
     }
@@ -217,13 +217,13 @@
       job.stopAfter ||= b.stopAfter;
       const tab=ctx.active();
       const item=phase==='ready' && tab===role && available().find(e=>e.docNo===docNo);
-      const label=phase==='closing'?'等候 '+b.last+' 關窗':phase==='opening'?'開啟 '+docNo:
+      const label=phase==='opening'?'開啟 '+docNo:
         phase==='sending'?'等候 '+docNo+' 回報':tab!==role?'等候回到「'+titles[role]+'」':
         item?'正在開啟 '+docNo:'等候清單顯示 '+docNo;
       const text=prefix+'　'+label;
       if(job.label!==text){job.label=text;ctx.flash(text,true);}
       if(phase!=='ready' || job.stopAfter || job.opening)return later(job);
-      if(done && role==='SubPreFlowArea' && tab==='WaitAuditArea')return returnToList(job,role);
+      if(done && tab!==role)return returnToList(job,role);
       if(!item)return later(job);
       launch(job,b);
     }

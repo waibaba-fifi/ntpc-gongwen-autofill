@@ -6,9 +6,10 @@
   const issued = new WeakMap(), progress = new WeakMap(), submitted = new WeakSet();
   const clean = value => typeof value === 'string' ? value.trim() : '';
   const person = /^([A-Za-z]{2}\d{4})_([^_\r\n]+)$/;
+  const accountOf=s=>person.exec(s)?.[1]?.toLowerCase();
   const matches = (display, unit) => {
     const parsed = person.exec(display);
-    return !!parsed && (display === unit || parsed[2] === unit);
+    return !!parsed && (accountOf(unit) ? accountOf(display)===accountOf(unit) : parsed[2]===unit);
   };
   const usable = node => node.isConnected && node.getClientRects().length > 0 &&
     !node.closest('[hidden],[inert],[disabled],[aria-disabled=true],[aria-hidden=true],.disabled,.k-disabled') &&
@@ -41,43 +42,44 @@
     const key = JSON.stringify(plan.targets.map(t => [t.parent, t.unit]));
     const prev = progress.get(doc);
     if (prev && prev.key !== key) return blocked('本次會辦對象已變更。');
-    const only = selector => {
-      const list = doc.querySelectorAll(selector);
-      return list.length === 1 ? list[0] : null;
+    const pick=(scope,selector)=>{
+      const nodes=[...scope.querySelectorAll(selector)];
+      return nodes.find(usable)||nodes[0];
     };
-    const byId = suffix => only('#' + prefix + suffix);
-    const form = only('#aspnetForm'), dept = byId('cdrpDept_drpCodeName');
+    const form=pick(doc,'#aspnetForm');
+    if(!form)return wait('等待會辦表單載入。');
+    const byId=suffix=>pick(form,'#'+prefix+suffix);
+    const dept=byId('cdrpDept_drpCodeName');
     const left = byId('dlReadUsr_LeftListBox'), right = byId('dlReadUsr_RightListBox');
     const serial = byId('rdoFlow'), parallel = byId('rdoSub'), send = byId('bbtnSendFlow');
-    const middle = only('#dlReadUsr_middle_button');
+    const middle = pick(form,'#dlReadUsr_middle_button');
     const widgets = [dept,left,right,serial,parallel,send];
     if (!form?.matches('form') || !middle?.matches('table') || !form.contains(middle) ||
         !widgets.every(w => w && form.contains(w) && w.form === form) ||
         !dept.matches('select:not([multiple])') || ![left,right].every(w => w.matches('select[multiple]')) ||
         !send.matches('input[type=submit]') || clean(send.value) !== '送出會辦') {
-      return blocked('會辦表單或必要欄位缺少、重複或格式不符。');
+      return blocked('會辦表單或必要欄位尚未就緒。');
     }
     index = right.options.length;
     const radioOK = (r, name) => {
-      const label = only('label[for="' + r.id + '"]');
-      return r.matches('input[type=radio]') && r.name === group && form.contains(label) &&
-        clean(label.textContent) === name;
+      return r.matches('input[type=radio]') && r.name===group &&
+        [...form.querySelectorAll('label[for="'+r.id+'"]')].some(l=>clean(l.textContent)===name);
     };
-    if (!radioOK(serial,'順會') || !radioOK(parallel,'並會') ||
-        form.querySelectorAll('input[type=radio][name="' + group + '"]').length !== 2)
-      return blocked('無法辨識唯一的順會、並會選項。');
-    const arrows = middle.querySelectorAll('a > img[src$="icon-fwd.gif"]');
-    if (arrows.length !== 1) return blocked('無法辨識唯一的會辦右移箭頭。');
-    const image = arrows[0], forward = image.parentElement;
+    if (!radioOK(serial,'順會') || !radioOK(parallel,'並會'))
+      return blocked('未辨識到順會、並會選項。');
+    const image=pick(middle,'a > img[src$="icon-fwd.gif"]');
+    if(!image)return blocked('未辨識到會辦右移箭頭。');
+    const forward=image.parentElement;
     const { targets } = plan;
 
 
     // 抽回後原站可能把上次的整份名單放回右欄。首次接手時先比對，
     // 只有本次指定的完整名單才可沿用，不補人、不移除或重排原站既有人員。
     // 並會只比人員，不依賴 SPEED 回填或排序的先後。只排序本機副本，原站不動。
+    const known=prior?.length?prior:prev?.expected;
     const recipients=[...right.options];
     if(plan.method==='並會'){
-      const rank=o=>targets.findIndex(t=>matches(clean(o.text),t.unit));
+      const rank=o=>targets.findIndex((t,i)=>matches(clean(o.text),known?.[i]||t.unit));
       recipients.sort((a,b)=>rank(a)-rank(b));
     }
     const labels=recipients.map(o=>clean(o.text));
@@ -92,8 +94,7 @@
     const codes = new Set();
     for (let i = 0; i < index; i++) {
       const label = labels[i], unit = targets[i].unit;
-      if (!matches(label,unit) || !available(recipients[i]) ||
-          history && label !== history[i] || prev?.expected[i] && prev.expected[i] !== label)
+      if (!matches(label,history?.[i] || prev?.expected[i] || unit) || !available(recipients[i]))
         return blocked('右側人員與本次會辦名單不符。');
       const code = person.exec(label)[1].toLowerCase();
       if (codes.has(code)) return blocked('右側人員重複。');
@@ -103,7 +104,7 @@
     if (!usable(right) || index<targets.length && (!usable(dept) || !usable(left))) return wait('等待會辦名單可用。');
     function step(phase, node, option, choice) {
       if (!usable(node)) return wait('等待會辦控制項可用。');
-      const signature = JSON.stringify([key,...labels,option?.value,choice]);
+      const signature = JSON.stringify([key,...labels.map(accountOf),accountOf(choice)]);
       return { phase, index, message:'', signature, node, option, choice, key, left, labels };
     }
     if (reuse) return step('reuse',right);
@@ -131,7 +132,7 @@
     const code = person.exec(choice)[1].toLowerCase();
     if (codes.has(code) || [...left.options].filter(o => person.exec(clean(o.text))?.[1].toLowerCase() === code).length !== 1)
       return blocked('相同帳號已加入或無法唯一識別。');
-    if (prev?.phase === 'person' && prev.choice !== choice) return blocked('指定人員的帳號已變更。');
+    if (prev?.phase === 'person' && accountOf(prev.choice) !== code) return blocked('指定人員的帳號已變更。');
     if (left.selectedOptions.length !== 1 || !option.selected)
       return prev?.phase === 'person' ? wait('等待左側人員選取完成。') : step('person',left,option,choice);
     if (!usable(image)) return wait('等待會辦右移箭頭可用。');

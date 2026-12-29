@@ -91,6 +91,11 @@ function fixture(t,mode){
           r.key=randomUUID();
           if(phase==='prepare')delete r.window.GW_ARCHIVE_ACTIVE;
         }
+        if(phase==='confirm' && mode.startsWith('emptyReadRepaint')){
+          const d=r.window.document;
+          d.querySelector('input[value="10"]').value='5';
+          d.body.append(d.querySelector('button').cloneNode(true));
+        }
         if(phase==='confirm' && mode==='emptyReadConfirmMismatch')
           r.window.document.querySelector('tr td:nth-child(2)').textContent='1159900099';
         if(phase==='editor' && mode==='emptyReadInFlight' && target.tabId===2)await delay(250);
@@ -433,6 +438,7 @@ function fixture(t,mode){
           (j?5:2+i)+'"><div class=commtent-list-item-body>閱悉。</div></li>');
       }
     });
+    if(mode==='existing')tags[0].ownerDocument.body.insertAdjacentHTML('beforeend','<textarea id="flow-opinion-input">既有意見</textarea>');
     tags[mode==='leadersReset'||mode==='existing'||mode==='emptyReadLateOpener'?2:0].click();
     if(mode==='emptyReadLate' || mode==='emptyReadRenamed'){
       for(const tag of tags)tag.onclick=()=>errors.push('判存不應點意見標籤');

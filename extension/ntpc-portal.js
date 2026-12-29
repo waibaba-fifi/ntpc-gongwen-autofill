@@ -168,7 +168,7 @@
       if(touched)return list([]);
       const result=scan(doc);
       if(result?.size && !doc.querySelector('[aria-busy=true]')){
-        const key=JSON.stringify([...result].map(([n,f])=>[n,f.url]));
+        const key=result.size;
         if(key===last){
           api.onMessage.addListener((m,s,reply)=>{
             if(touched || s.id!==api.id || s.tab || m?.type!=='GW_PORTAL_BYTES' || m.id!==task.id)return false;

@@ -53,7 +53,7 @@ async function fixture(t,role,width){
   });
   await top.exposeFunction('openLetter',async docNo=>{
     calls.push(docNo);
-    assert.equal(child,null,'前件尚未關窗');
+    // SPEED 可重用仍在收尾的同一視窗，換成新文件。
     const tab={id:1,url:editor,openerTabId:3,status:'complete'};
     child={tab,frameId:0,id,origin,url:editor,documentId:randomUUID()};
     // SPEED 開窗後，原清單可能只重畫該列，下一次領案要使用新列。
@@ -164,7 +164,7 @@ async function fixture(t,role,width){
 }
 
 for(const [role,action,width] of [['WaitAuditArea','陳核',1180],['WaitAuditArea','決行',1150],['SubPreFlowArea','決行',360]]){
-  test('主管批次跨重載和三分鐘，成功後關窗才續辦 · '+role+action,async t=>{
+  test('主管批次跨重載和三分鐘，原站成功即續辦，不等關窗 · '+role+action,async t=>{
     const f=await fixture(t,role,width);
     await f.select(action);
     await f.claim(0,action);
@@ -172,12 +172,9 @@ for(const [role,action,width] of [['WaitAuditArea','陳核',1180],['WaitAuditAre
     await f.load(numbers.slice(1).reverse(),role==='SubPreFlowArea');
     if(action==='決行')await f.list.evaluate(()=>Object.defineProperty(document,'hidden',{value:true}));
     await f.respond();
-    await f.bar.filter({hasText:'關窗'}).waitFor({timeout:3000});
-    assert.deepEqual(f.calls,[numbers[0]]);
     await f.elapse(45000);
-    f.close();
     await f.claim(1,action);
-    assert.ok(f.claims[1].startedAt-f.claims[0].startedAt>=195000);
+    assert.ok(f.claims[1].startedAt-f.claims[0].startedAt>=150000);
     assert.equal(f.claims[1].clickedAt,f.claims[0].clickedAt);
     if(role==='SubPreFlowArea')assert.equal(await f.list.evaluate(()=>window.returns),1);
     await f.elapse(150000);

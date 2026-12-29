@@ -60,23 +60,10 @@
       if(b.phase==='sending' || b.phase==='opening')b.stopAfter=true;
       else if(running(b))finishBatch(b,'cancelled');
     }else if(m.op==='return'){
-      // 原站關窗後可能回到預設「待審核」。同一件完成後最多切回一次。
-      if(b.role!=='SubPreFlowArea' || b.phase!=='ready' || !b.done || (b.returned===b.done && b.returnDoc===s.documentId))return deny();
-      b.returned=b.done;
-      b.returnDoc=s.documentId;
+      // 重整後自動回到該批所屬的主管清單。
+      if(b.phase!=='ready' || !b.done)return deny();
       return {ok:true};
-    }else if(m.op==='state'){
-      // 先有成功回報才能往下辦。原站可能在關窗前就已經重整主管清單。
-      const {phase,editorTab,nonce}=b;
-      if(phase==='closing' || phase==='sending'){
-        const tabs=await chrome.tabs.query({url:[editor,editor+'?*']});
-        if(currentBatch()!==b)return deny();
-        if(b.phase===phase && b.nonce===nonce && !tabs.some(t=>t.id===editorTab)){
-          if(phase==='closing')b.phase='ready';
-          // 傳送中的視窗可能在成功回條前消失，沿用本件時效等待。
-        }
-      }
-    }else return deny();
+    }else if(m.op!=='state')return deny();
     return progress(b);
   }
   // 更新檢查只讀取忙碌狀態。領案後仍應讓原清單收到結果，含重載後的短暫回查期。
@@ -109,9 +96,9 @@
           b.done++;
           if(b.done===b.total || b.stopAfter)finishBatch(b,'cancelled');
           else {
-            // 本件已成功。等候關窗和清單重載不占用下一件的辦理時間。
-            b.phase='closing';
-            b.expires=now+ttl;
+            // 原站成功回條即可交接，下一件在開案時重新起算。
+            b.phase='ready';
+            delete b.expires;
           }
         }else finishBatch(b,detail?'notSent':'unknown');
       }

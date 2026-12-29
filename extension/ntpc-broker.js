@@ -155,7 +155,7 @@
     for(let i=0;i<choices.length;i++){
       const choice=choices[i],t=j.plan.targets[m.index+i];
       const parsed=typeof choice==='string' && /^([a-z]{2}\d{4})_([^_\r\n]+)$/i.exec(choice);
-      if (!t || !parsed || (t.unit!==choice && t.unit!==parsed[2]) || accounts.has(parsed[1].toLowerCase()))
+      if (!t || !parsed || (t.unit.split('_')[0].toLowerCase()!==parsed[1].toLowerCase() && t.unit!==parsed[2]) || accounts.has(parsed[1].toLowerCase()))
         return stop(j,adopting?'prefilled':'person');
       accounts.add(parsed[1].toLowerCase());
     }

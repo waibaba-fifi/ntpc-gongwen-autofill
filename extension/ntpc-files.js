@@ -4,7 +4,6 @@
   const attempts = new WeakMap();
   // 公文頁保留本次清單，下載區的連結與驗證碼不放入本機設定或草稿。
   const catalogues=new WeakMap();
-  const markOf=r=>r.remote?r.href:r.anchor.getAttribute('href');
   const looseName=s=>s.normalize('NFKC').toLowerCase().replace(/[\s_－\-、，,（）()[\]]/g,'');
   function catalogue(source,info){
     const saved=catalogues.get(source?.ownerDocument);
@@ -295,7 +294,6 @@
       return false;
     }).concat(refs);
   }
-  const same = (a,b) => !!a && a.length === b?.length && a.every(r=>b.some(item=>item.code===r.code));
   // 採用簽辦核對的八欄結構，包含隱藏的 No 欄。保留代碼對應，不能按資料列順序猜配。
   function readGrid(grid,rows) {
     if (!visible(grid) || shown(grid,'.k-loading-mask').length) return null;
@@ -361,7 +359,10 @@
     const stopped = '文號、原函、附件或頁面狀態已變動。請核對目前案件及下載紀錄。';
     const rows = rowsFor(doc);
     let info, verified, unmount;
-    const unchanged = () => live() && (gmailSession || same(rows,rowsFor(doc)));
+    const unchanged = live;
+    // SPEED 重畫連結時取回同名附件的新網址，清單暫時空白仍可用原連結。
+    const latestLink=entry=>entry && ((rowsFor(doc)||[]).map(row=>attachmentLink(row,docNo))
+      .find(file=>file?.name===entry.name)||entry);
     async function perform(fn, guard = null) {
       if (state.working || !bound()) return;
       state.working = true;
@@ -484,7 +485,7 @@
               for(const [index,item] of rows.entries()){
                 progress('正在存附件 '+(index+1)+'／'+rows.length+'…');
                 if(!unchanged() || busy(doc))return say(stopped);
-                const entry=transfer.entries.get(item.button);
+                const entry=latestLink(transfer.entries.get(item.button));
                 if(!entry){await download([item]);continue;}
                 const valid=()=>unchanged();
                 try{
@@ -569,6 +570,7 @@
     dispose.mail = subject=>{
       if(!unchanged() || busy(doc) || state.working ||
          restricted(source))return null;
+      if(!rows)return null;
       const links=rows.map(r=>attachmentLink(r,docNo));
       const plan=requirements(source);
       const names=links.map(e=>e?.name?.toLowerCase());
@@ -581,23 +583,20 @@
       let bundle=null,historyProof;
       const fresh=start=>Number.isSafeInteger(start) && Date.now()-start<180000;
       const outside=plan.mailLinks;
-      const externalKey=()=>JSON.stringify(requirements(source).mailLinks.sort());
-      const signature=()=>JSON.stringify([docNo,subject,rows.map(row=>[row.code,markOf(row)]),
-        plan.outside?externalKey():null]);
+      const currentLink=i=>latestLink(links[i]);
       function keepForDraft(start){
         if(rows.some(r=>r.localOnly))return;
         if(!fresh(start) || !bundle || !unchanged() ||
-           (plan.outside && externalKey()!==JSON.stringify([...outside].sort())) ||
            bundle.attachments.length!==rows.length+outside.length ||
            [bundle.original,...bundle.attachments].reduce((n,f)=>n+f.bytes.length,0)>root.GW_NTPC_EML.limit)return;
         state.cached?.clear();
-        const saved={start,source,bundle,historyProof,signature:signature()};
+        const saved={start,docNo,bundle,historyProof,names:allNames};
         bundle=historyProof=null;
         state.cached=saved;
         let timer;
         saved.clear=()=>{
           if(state.cached===saved)delete state.cached;
-          saved.bundle=saved.historyProof=saved.signature=saved.source=null;
+          saved.bundle=saved.historyProof=null;
           win.clearTimeout(timer);
           win.removeEventListener('pagehide',saved.clear);
         };
@@ -605,14 +604,21 @@
         timer=win.setTimeout(saved.clear,Math.max(0,start+180000-Date.now()));
       }
       const cached=state.cached;
-      const reusable=()=>!!cached && state.cached===cached && fresh(cached.start) && cached.source===source &&
+      // 同案重排時依原始檔名對應已下載的內容，找不到快取就走正常取檔。
+      const positions=new Map();
+      cached?.names.forEach((name,i)=>{
+        if(!positions.has(name))positions.set(name,[]);
+        positions.get(name).push(i);
+      });
+      const cachedFiles=allNames.map(name=>cached?.bundle.attachments[positions.get(name)?.shift()]);
+      const reusable=()=>!!cached && state.cached===cached && fresh(cached.start) && cached.docNo===docNo &&
         !restricted(source) && !busy(doc) && unchanged() &&
-        cached.bundle.attachments.length===rows.length+outside.length && cached.signature===signature();
+        cachedFiles.every(Boolean) && cachedFiles.length===cached.bundle.attachments.length;
       async function reuseDraft(message,selected,guard){
         const fail={ok:false,message:'同案取檔已過期或原函有變更，未製作草稿。'};
         if(!guard() || !reusable() || !cached.historyProof || !Array.isArray(selected) || new Set(selected).size!==selected.length ||
            selected.some(i=>!Number.isSafeInteger(i)||i<1||i>cached.bundle.attachments.length))return fail;
-        bundle={original:cached.bundle.original,attachments:selected.map(i=>cached.bundle.attachments[i-1])};
+        bundle={original:cached.bundle.original,attachments:selected.map(i=>cachedFiles[i-1])};
         historyProof=cached.historyProof;
         const result=await saveDraft(message,()=>guard() && reusable());
         if(result?.ok)cached.clear();
@@ -635,7 +641,7 @@
         }
         if(fromList && plan.outside){
           const files=records.publicFiles;
-          if(files?.length!==outside.length || externalKey()!==JSON.stringify([...outside].sort()))return;
+          if(files?.length!==outside.length)return;
           let size=original.length+attachments.reduce((n,f)=>n+f.bytes.length,0);
           const used=new Set([first.actual,...attachments.map(f=>f.name)].map(n=>n.toLowerCase()));
           for(const url of outside){
@@ -649,8 +655,7 @@
             if(bytes.length!==file.size || !noticeSignature(file.name,bytes) ||
                !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024))))return;
             const pdf=await root.GongwenParser.readPdf(root.pdfjsLib,bytes.slice(),{maxPages:60});
-            if(!valid() || !pdf.numPages || pdf.numPages!==pdf.pages.length ||
-               externalKey()!==JSON.stringify([...outside].sort()))return;
+            if(!valid() || !pdf.numPages || pdf.numPages!==pdf.pages.length)return;
             used.add(file.name.toLowerCase());
             attachments.push({name:file.name,bytes});
           }
@@ -663,8 +668,8 @@
         const {original,attachments,forwarded:prior}=bundle,proof=historyProof;
         bundle=historyProof=null;
         const valid=()=>guard() && currentReport() && bound() && !!heading(doc,docNo) &&
-          !busy(doc) && same(rows,rowsFor(doc)) &&
-          (!prior || (prior===forwarded && fresh(prior.start) && prior.signature===signature() && !restricted(source)));
+          !busy(doc) &&
+          (!prior || (prior===forwarded && fresh(prior.start) && !restricted(source)));
         if(!valid())return fail('公文、意見或收件人已變動，未建立草稿。');
         const files=[original,proof.file,...attachments];
         return writeMail(message,files,valid,false);
@@ -699,8 +704,7 @@
         const picked=indexes.filter(i=>i>0).map(i=>i-1),pdf=indexes.includes(0);
         if(pdf&&state.pdf || picked.some(i=>state.files.has(rows[i].code)))return;
         const nonce=crypto.randomUUID(),send=(type,fields={})=>root.chrome.runtime.sendMessage({type,nonce,...fields});
-        const valid=()=>guard() && unchanged() && !busy(doc) &&
-          (gmailSession || picked.every(i=>attachmentLink(rows[i],docNo)?.name===links[i].name));
+        const valid=()=>guard() && unchanged() && !busy(doc);
         let result;
         await perform(async()=>{
           const prefs=await namingPlan;
@@ -710,8 +714,7 @@
           let done=false,capture,kept=0;
           try{
             for(const i of picked){
-              const entry=gmailSession ? (rowsFor(doc)||[]).map(row=>attachmentLink(row,docNo))
-                .find(file=>file?.name===links[i].name) || links[i] : links[i];
+              const entry=currentLink(i);
               const data=prepared ? prepared.get(rows[i].button) : await readAttachment(entry,valid);
               if(!data || !valid())return;
               const sent=await send('NTPC_MAIL_BYTES',{name:links[i].name,b64:encode(data)});
@@ -789,7 +792,7 @@
             if(bundle)historyProof=proof;
             // 先存檔後補歷程時，只有相同受文頁與本次存檔的原始檔案才能合併。
             if(!bundle && reuseAvailable && reusable() && !cached.historyProof)cached.historyProof=proof;
-            if(!bundle && forwarded?.saved && fresh(forwarded.start) && forwarded.signature===signature())
+            if(!bundle && forwarded?.saved && fresh(forwarded.start))
               forwarded.proof=proof;
             output={...info,name,sha,bytes:bytes.length,reveal:()=>send('NTPC_MAIL_REVEAL'),
               render:(target,current)=>root.GW_NTPC_HISTORY.render(bytes,target,current)};
@@ -874,7 +877,7 @@
       // 一般轉寄不需要簽核意見。讀取勾選的來文附件後直接建立本機草稿，不另外下載每份原檔。
       const reuseAvailable=reusable();
       if(reuseAvailable && plan.outside){
-        for(const file of cached.bundle.attachments.slice(rows.length))
+        for(const file of cachedFiles.slice(rows.length))
           choices.push({name:file.name,external:true,disabled:true});
       }
       let forwarding=false,forwarded,timer;
@@ -883,9 +886,9 @@
         win.removeEventListener('pagehide',forgetForward);
         forwarded=null;
       }
-      function remember(start,key,original,extras,saved=false){
+      function remember(start,original,extras,saved=false){
         forgetForward();
-        forwarded={start,signature:key,original,extras,saved};
+        forwarded={start,original,extras,saved};
         timer=win.setTimeout(forgetForward,Math.max(0,start+180000-Date.now()));
         win.addEventListener('pagehide',forgetForward,{once:true});
       }
@@ -893,14 +896,13 @@
       async function saveSelection(indexes,guard){
         if(!indexes.includes(0) || plan.outside || !root.GW_NTPC_EML ||
            choices.some(c=>c.disabled) || restricted(source))return save(indexes,guard);
-        const start=Date.now(),key=signature();
+        const start=Date.now();
         const picked=indexes.filter(i=>i>0);
         const result=await save(indexes,guard,true);
         try{
           if(result?.ok && result.received===indexes.length && guard() && fresh(start) &&
-              bundle && bundle.attachments.length===picked.length && unchanged() && !restricted(source) &&
-              signature()===key){
-            remember(start,key,bundle.original,new Map(picked.map((i,k)=>[i,bundle.attachments[k]])),true);
+              bundle && bundle.attachments.length===picked.length && unchanged() && !restricted(source)){
+            remember(start,bundle.original,new Map(picked.map((i,k)=>[i,bundle.attachments[k]])),true);
             result.reserved=true;
           }
           return result;
@@ -912,7 +914,7 @@
         }
         const record=forwarded;
         if(!record?.saved || !record.proof || !fresh(record.start) ||
-            record.signature!==signature() || restricted(source))return null;
+            restricted(source))return null;
         return {indexes:[...record.extras.keys()],write:async(message,indexes,guard)=>{
           if(!guard() || record!==forwarded || !prepareApproval(indexes))
             return {ok:false,message:'本次取檔已逾時或案件變動，未製作草稿。'};
@@ -924,7 +926,7 @@
       }
       function prepareApproval(indexes){
         if(!forwarded || !fresh(forwarded.start) || !unchanged() || busy(doc) || restricted(source) ||
-            plan.outside || plan.expected>rows.length || signature()!==forwarded.signature ||
+            plan.outside || plan.expected>rows.length ||
             !Array.isArray(indexes) || new Set(indexes).size!==indexes.length ||
             !indexes.every(i=>forwarded.extras.has(i)))return false;
         bundle={original:forwarded.original,attachments:indexes.map(i=>forwarded.extras.get(i)),forwarded};
@@ -936,7 +938,7 @@
         if(forwarded?.saved){
           const record=forwarded;
           const valid=()=>record===forwarded && !state.working && guard() && unchanged() &&
-            !busy(doc) && !restricted(source) && fresh(record.start) && record.signature===signature();
+            !busy(doc) && !restricted(source) && fresh(record.start);
           if(forwarding || !valid() || !Array.isArray(indexes) || indexes.length!==new Set(indexes).size ||
               !indexes.every(i=>i===0 || record.extras.has(i)))return fail;
           forwarding=true;
@@ -953,7 +955,7 @@
         // save() 已在每一步核對 unchanged()，其內部 guard 不可再呼叫自身。
         const stable=()=>fresh(stamp) && guard() && !busy(doc) && !restricted(source) &&
           selected.every(i=>i>=rows.length?reuseAvailable && reusable():
-            links[i] && attachmentLink(rows[i],docNo)?.name===links[i].name);
+            !!links[i]);
         const valid=()=>stable() && unchanged() && (!reuseAvailable || reusable());
         if(!valid())return fail;
         forwarding=true;
@@ -962,8 +964,8 @@
         try{
           for(const i of selected){
             const name=links[i]?.name || choices[i+1].name;
-            const file=reuseAvailable?cached.bundle.attachments[i]:
-              {name,bytes:await readAttachment(links[i],valid,remaining,root.AbortSignal.timeout(15000))};
+            const file=reuseAvailable?cachedFiles[i]:
+              {name,bytes:await readAttachment(currentLink(i),valid,remaining,root.AbortSignal.timeout(15000))};
             if(!valid() || !file?.bytes?.length || file.bytes.length>remaining ||
                 !noticeSignature(name,file.bytes))return fail;
             remaining-=file.bytes.length;
@@ -982,7 +984,7 @@
           if(!valid())return fail;
           const result=await writeMail(message,files,valid,true);
           if(result?.ok && valid() && indexes.includes(0) && !reuseAvailable){
-            remember(stamp,signature(),files[0],new Map(selected.map((i,k)=>[i+1,files[k+1]])));
+            remember(stamp,files[0],new Map(selected.map((i,k)=>[i+1,files[k+1]])));
           }
           return result;
         }finally{
@@ -1014,8 +1016,7 @@
 
         const api=root.chrome.runtime;
         const stable=()=>reportGuard() && bound() && (gmailSession ? mailPage() : refreshEditor() &&
-          !!heading(doc,docNo) && same(rows,rowsFor(doc)) &&
-          links.every((l,i)=>attachmentLink(rows[i],docNo)?.name===l.name) && externalKey()===JSON.stringify([...outside].sort()));
+          !!heading(doc,docNo));
         const valid=()=>guard() && stable();
         const changed='目前案件或信件內容已變動，停止建立草稿。';
         const errors={folder:'請先在寄信設定連結「公文」資料夾，再按寄信。',
@@ -1147,7 +1148,7 @@
           if(!await preparePortal(editor,docNo,guard) || !guard())
             return {ok:false,message:'未取得下載區清單，請核對原函發文字號及附件下載區。未寄出。'};
         }
-        if(needPortal || editor!==source || !same(rows,rowsFor(doc)) || title!==heading(doc,docNo)){
+        if(needPortal || editor!==source || title!==heading(doc,docNo) || (rowsFor(doc)?.length??rows.length)!==rows.length){
           const host=doc.createElement('div');host.hidden=true;container.append(host);
           const other=mount(doc,host,{docNo,source:editor,current:guard,currentReport:reportGuard});
           try{
@@ -1408,18 +1409,17 @@
     progress('正在整理來文與參考附件…');
     await preparePortal(source,docNo,current);
     if(!refresh())return {ok:false,code:'changed'};
-    let rows,plan,stable=0;
-    // SPEED 先顯示原函，來文附件稍後才掛上。等候同一組按鈕穩定，空列多等一輪。
+    let rows,plan;
+    // SPEED 先顯示原函，空列多等一輪。
     for(let i=0;i<35;i++){
       if(!refresh())return {ok:false,code:'changed'};
       const now=rowsFor(doc);
       plan=requirements(source);
-      stable=now && same(rows,now) ? stable+1 : 0;
       rows=now;
-      if(stable>=3 && !busy(doc) && (rows.length || i>=10)) break;
+      if(rows && !busy(doc) && (rows.length || i>=10)) break;
       await new Promise(r=>doc.defaultView.setTimeout(r,180));
     }
-    if(!rows || stable<3 || busy(doc))return {ok:false,code:'unsettled'};
+    if(!rows || busy(doc))return {ok:false,code:'unsettled'};
     const portal=catalogues.get(doc);
     let existing;
     if(portal && rows.some(r=>r.remote)){
@@ -1497,10 +1497,10 @@
           if(!ready?.ok)return {ok:false,note:'Chrome 下載分案未啟用，請核對小幫手的下載權限。'};
           transfer={entries,nonce};
         }
-        if(!check()||!same(rows,rowsFor(doc)))return {ok:false,code:'changed'};
+        if(!check())return {ok:false,code:'changed'};
         if(ready?.ok && plan.direct.size && !restricted(source)){
           for(const url of plan.direct.keys()){
-            if(!stillHere() || !same(rows,rowsFor(doc)) || !requirements(source).direct.has(url))
+            if(!stillHere())
               return {ok:false,code:'changed'};
             try{
               const receipt=await root.chrome.runtime.sendMessage({type:'GWL_FILE_PUBLIC',nonce,url});
@@ -1529,9 +1529,9 @@
         progress('正在處理簽辦歷程 PDF…');
         report.history='unavailable';
         try{
-          const valid=()=>stillHere() && same(rows,rowsFor(doc));
+          const valid=stillHere;
           const approval=async type=>(await root.chrome.runtime.sendMessage({type,nonce}))?.ok===true;
-          await waitForExport(doc,()=>check() && same(rows,rowsFor(doc)));
+          await waitForExport(doc,check);
           const tools=subject && valid() && dispose.mail(subject);
           if(tools && valid() && (tools.historyReady() || capture)){
             report.history='receipt';

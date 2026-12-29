@@ -161,7 +161,7 @@ test('右欄非空只接受同一案已核對的完整帳號前綴，回傳載�
   assert.deepEqual(f.clicks,[]);
 });
 
-test('同處室同名必須指定完整帳號，重複帳號、錯誤大小寫和部分名稱不能猜',t => {
+test('同處室同名必須指定完整帳號，重複帳號、部分名稱不能猜，帳號忽略大小寫',t => {
   const f = setup(t);
   f.load(ma,other);
   assert.equal(f.inspect().phase,'blocked');
@@ -175,7 +175,7 @@ test('同處室同名必須指定完整帳號，重複帳號、錯誤大小寫�
   dup.load(ma,display(1,b));
   assert.equal(dup.inspect().phase,'blocked');
   const wrong = setup(t,[target(d1,ma.toUpperCase())]);
-  assert.equal(wrong.inspect().phase,'wait');
+  assert.equal(wrong.inspect().phase,'person');
 });
 
 test('同一處室只選精確目標，左側意外複選不能連帶右移',t => {
@@ -189,14 +189,23 @@ test('同一處室只選精確目標，左側意外複選不能連帶右移',t =
   assert.deepEqual([...f.right.options].map(o=>o.text),[ma]);
 });
 
+test('重繪時取可用的會辦控制項，帳號相同可換職稱',t=>{
+  const f=setup(t,[target(d1,ma)]);
+  f.send.after(f.send.cloneNode());
+  f.serial.after(f.serial.cloneNode());
+  f.forward.before(f.forward.cloneNode(true));f.forward.previousSibling.hidden=true;
+  f.perform('person');f.perform('move');
+  f.right.options[0].text=display(1,'代理職稱');
+  if(f.inspect().phase==='mode')f.perform('mode');
+  f.perform('ready');
+  assert.equal(f.clicks.filter(x=>x==='forward').length,1);
+});
 test('失效、重複、不同處室、不相符的模式與標籤均拒絕操作',t => {
   for (const mutate of [
     f=>f.dept.append(new f.w.Option(d1)),
     f=>f.dept.options[0].text += '甲',
     f=>f.left.options[0].disabled = true,
     f=>f.send.value = '送出',
-    f=>f.send.after(f.send.cloneNode()),
-    f=>f.forward.after(f.forward.cloneNode(true)),
     f=>f.forward.firstChild.src = 'icon-back.gif',
     f=>f.serial.name = '其他',
     f=>f.serial.labels[0].textContent = '並會'

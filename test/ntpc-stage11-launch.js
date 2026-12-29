@@ -465,8 +465,7 @@ for(const role of ['WaitAuditArea','SubPreFlowArea'])for(const action of role===
     assert.equal((await f.result()).ok,true);
     await deny(f.result());
     const b=(await f.batch('state')).batch;
-    assert.deepEqual([b.done,b.last,b.phase],[1,docNo,'closing']);
-    await deny(f.begin({nonce:randomUUID(),docNo:'1159900003'}));
+    assert.deepEqual([b.done,b.last,b.phase],[1,docNo,'ready']);
     f.pages.clear();
     f.source.documentId=randomUUID();
     assert.equal((await f.batch('state')).batch.phase,'ready');
@@ -505,7 +504,7 @@ for(const action of ['陳核','決行']){
       if(i===numbers.length-1)break;
       f.now+=5000;
       f.source.documentId=randomUUID();
-      assert.equal((await f.check(f.source)).batch.phase,'closing');
+      assert.equal((await f.check(f.source)).batch.phase,'ready');
       f.pages.clear();
       assert.equal((await f.batch('state')).batch.phase,'ready');
       f.now+=10000;
@@ -540,7 +539,7 @@ test('第二件送件中重查與重載不展延，滿三分鐘結果未明就�
   await deny(f.begin({nonce:randomUUID(),docNo:'1159900004'}));
 });
 
-test('前件成功後若關窗或清單一直等不到，查詢進度不會讓下一件無限延後啟動',async t=>{
+test('前件成功後不等關窗，清單三分鐘後接回仍可啟動下一件',async t=>{
   for(const closed of [false,true]){
     const f=supervisorBatch(t);
     await f.createBatch();
@@ -550,11 +549,11 @@ test('前件成功後若關窗或清單一直等不到，查詢進度不會讓�
     assert.equal((await f.result()).ok,true);
     if(closed)f.pages.clear();
     f.now+=179999;
-    assert.equal((await f.batch('state')).batch.phase,closed?'ready':'closing');
+    assert.equal((await f.batch('state')).batch.phase,'ready');
     f.now++;
     const b=(await f.check(f.source)).batch;
-    assert.deepEqual([b.phase,b.reason,b.done,b.docNo],['stopped','expired',1,'1159900003']);
-    await deny(f.begin({nonce:randomUUID(),docNo:b.docNo}));
+    assert.deepEqual([b.phase,b.reason,b.done,b.docNo],['ready',undefined,1,'1159900003']);
+    assert.ok((await f.begin({nonce:randomUUID(),docNo:b.docNo})).ok);
   }
 });
 

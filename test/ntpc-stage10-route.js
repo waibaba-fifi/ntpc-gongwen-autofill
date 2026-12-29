@@ -324,7 +324,7 @@ test('同案新視窗遇到 pendingUrl 的拒絕回覆，只在重新核對成�
 
 test('速別重畫與會辦欄位重建不重送，無固定二次快照',async t=>{
   const f=setup(t);
-  f.beforeReply=()=>{f.get('rdoSpeed').checked=true;f.list.options[1].text='更新職稱（虛構甲）';};
+  f.beforeReply=()=>{f.get('rdoSpeed').checked=true;f.list.options[1].text='更新職稱（虛構甲）';f.list.options[1].value='new-code';};
   await f.run();
   assert.deepEqual(f.clicks,['bbtnSure']);
   assert.equal(f.waits,0);

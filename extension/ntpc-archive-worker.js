@@ -189,7 +189,6 @@
     if(preview && (doc.readyState==='loading' || all(doc,'.k-loading-mask,[aria-busy=true]').length))return {loading:true,waiting:'正在載入原函'};
     if(!cleanPage() || !show(heading) || !show(source))return waiting('請先查看 SPEED 是否仍在載入或有提示。');
     if(!preview && !a.resumeDoc && !action())return waiting('已開同案，未辨識到可用的「核判存查」按鈕。');
-    if(preview && !manager && !cleanFields())return stop('原頁有意見，請先核對。');
     if(phase==='prepare' || phase==='attach'){
       if(!!a.resumeDoc!==(phase==='attach'))return stop('歸檔註記接續方式已變更。');
       if(!prior && sameNumber()){
@@ -453,7 +452,7 @@
   }
 
   // 依歸檔註記頁的直屬表格列辨識。分類可由使用者選定，案次與保存年限只沿用表單。
-  function form(phase,a,expected){
+  function form(phase,a){
     const clean=s=>String(s||'').normalize('NFKC').replace(/[\s\u200b\ufeff]/g,'');
     const text=n=>clean(n?.innerText??n?.textContent);
     const one=nodes=>nodes.length===1?nodes[0]:null;
@@ -511,12 +510,11 @@
       cls.dispatchEvent(new Event('change',{bubbles:true}));
       return {changed:true,catalog};
     }
-    const ok=one(shown(document,'button,input[type=submit],input[type=button]').filter(b=>
-      clean(b.tagName==='INPUT'?b.value:b.textContent)==='確定' && !b.matches(':disabled,[aria-disabled=true]')));
+    const ok=shown(document,'button,input[type=submit],input[type=button]').find(b=>
+      clean(b.tagName==='INPUT'?b.value:b.textContent)==='確定' && !b.matches(':disabled,[aria-disabled=true]'));
     if(!ok || !classification || (a.cls && a.cls!==classification) || !caseNo || !retention)return null;
     const record={classification,caseNo,retention,subject:a.subject,defaultsVerified:true,enabled:true};
     if(phase!=='confirm')return catalog?{...record,catalog}:record;
-    if(!expected || Object.keys(record).some(k=>record[k]!==expected[k]))return {stop:'確定前歸檔內容已改變。'};
     // 同頁回應用 once。整頁回傳會換掉 window.alert，由原函持有一次性的子視窗參照。
     const at=Date.now(),until=at+60000;
     const slot=Symbol.for('gw.ntpc.archive.notice');
@@ -971,7 +969,7 @@
         const t={tabId:target.tabId,frameIds:[0]};
         try{
           const result=await scripting.executeScript({target:t,func,
-            world:phase==='confirm'?'MAIN':'ISOLATED',args:[phase,caseData.a,caseData.values||null]});
+            world:phase==='confirm'?'MAIN':'ISOLATED',args:[phase,caseData.a]});
           const r=result?.[0];
           if(result?.length!==1 || r.frameId!==0 || !r.documentId)return;
           if(func===form && phase==='choose')await cacheCatalog(r.result);
@@ -1106,7 +1104,7 @@
             if(r?.changed){c.changed=chosen=true;return;}
             if(!r)return;
             // 分類連動完成就使用原站提供的值，確定時在同一張表單核對最終值。
-            c.form=target;c.values=r;return r;
+            c.form=target;return r;
           },ctx);
           if(result)return {...base,...result};
           forget();
