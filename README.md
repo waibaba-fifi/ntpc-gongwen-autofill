@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.150　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.151　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -114,7 +114,7 @@
 
 ## 已決待歸清單
 
-小幫手會逐件開啟原函，上方顯示讀取進度，讀完自動關窗。主旨下方顯示主管批示。校長決行時，會再等最多 4 秒讀取主任意見，讀到就一起顯示。**歸檔前請先辦妥各關交辦事項**，建立 Gmail 草稿不代表已通知。
+小幫手會逐件開啟原函，上方顯示讀取進度，讀完自動關窗。主旨下方顯示主管批示。校長決行時，小幫手會等原函載入後再點「承辦」。若系統跳回「核判」，會補點一次。合計最多等 4 秒，讀到主任意見就一起顯示。**歸檔前請先辦妥各關交辦事項**，建立 Gmail 草稿不代表已通知。
 
 - **單件**　按「判存」，核對文號、批示和分類號，按「確認判存」才會正式歸檔。
 - **批次**　按「批次判存」，核對本頁勾選與分類，再按「開始批次判存」。預勾及「只勾如擬」只看最終批示，前一關仍可能有其他指示。
@@ -245,7 +245,7 @@
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .149 升級至 1.9.63.150，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .150 升級至 1.9.63.151，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

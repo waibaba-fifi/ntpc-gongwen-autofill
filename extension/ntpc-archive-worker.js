@@ -372,7 +372,7 @@
     // 同一頁讀不到主任也不影響已取得的決行，不切會辦、不另開原函。
     async function directors(){
       const expanded=new WeakSet();
-      let last=[],streak=0,clicked=false;
+      let last=[],streak=0,clicks=0;
       // 只延長主任意見的補讀時間，已讀到時照常提早結束。
       const until=Date.now()+4000;
       for(let i=0;sameNumber() && !read.changed;i++){
@@ -385,7 +385,12 @@
         const tab=p && one(filterTags(p).filter(n=>safeTag(n) && clean(text(n))==='承辦'));
         if(!tab || !cleanPage())continue;
         if(!active(tab)){
-          if(!clicked){tab.click();clicked=true;}
+          // 右欄可能先於原函出現。SPEED 補載時若切回核判，在同一個四秒內補點一次。
+          if(clicks===0 || (clicks===1 && filterTags(p).some(n=>active(n) && clean(text(n))==='核判'))){
+            if(doc.readyState!=='complete' || !text(doc.querySelector('.ContentEditor')))continue;
+            tab.click();
+            clicks++;
+          }
           continue;
         }
         // SPEED 可在「承辦」顯示其他類型的留言，直接從當下可見的列認主任職稱。

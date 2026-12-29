@@ -375,11 +375,28 @@ function fixture(t,mode){
         d.querySelector('.comment-list-group').innerHTML=['已補正，准予存查','如擬，請轉知'].map(v=>
           '<li class="comment-list-item comment-type-4"><div class=commtent-list-item-body>'+v+'</div></li>').join('');
       }
-      if(mode==='leaders' || mode==='leadersDelay'){
+      if(mode==='leaders' || mode==='leadersDelay' || mode==='leadersReset'){
         const list=d.querySelector('.comment-list-group');
         const row=(title,body)=>'<li class="comment-list-item comment-type-'+(i===0 && title.includes('主任')?3:[2,1,4][i])+'">'+
           '<div class=commtent-list-item-head><div class=comment-info><span class=dep>教務處</span>'+
           '<span class=author>'+title+'-虛構代號</span></div></div><div class=commtent-list-item-body>'+body+'</div></li>';
+        if(mode==='leadersReset'){
+          const body=d.querySelector('.ContentEditor');
+          if(i===2){
+            list.innerHTML=row('校長','如擬');
+            if(!filters.some(([n])=>n===no)){
+              const content=body.innerHTML;
+              body.replaceChildren();
+              w.setTimeout(()=>{body.innerHTML=content;},550);
+            }
+          }else if(i===0){
+            filters.push([no,!!body.textContent]);
+            list.innerHTML=row('教學組長','承辦草稿');
+            if(filters.filter(([n])=>n===no).length===1)w.setTimeout(()=>tags[2].click(),270);
+            else list.insertAdjacentHTML('beforeend',row('主任','請轉知'));
+          }
+          return;
+        }
         if(mode==='leadersDelay'){
           if(i===2)list.innerHTML=row('校長','如擬');
           if(i===0){
@@ -410,7 +427,7 @@ function fixture(t,mode){
           (j?5:2+i)+'"><div class=commtent-list-item-body>閱悉。</div></li>');
       }
     });
-    tags[mode==='existing'||mode==='emptyReadLateOpener'?2:0].click();
+    tags[mode==='leadersReset'||mode==='existing'||mode==='emptyReadLateOpener'?2:0].click();
     if(mode==='emptyReadLate' || mode==='emptyReadRenamed'){
       for(const tag of tags)tag.onclick=()=>errors.push('判存不應點意見標籤');
       d.querySelector('.flow-list-group').remove();
@@ -1436,6 +1453,13 @@ test('預覽與正式原函的批示不同仍可直接判存，原函只開一�
   f.press(f.menu.querySelector('#gw-bm-go'));
   await f.until(()=>f.state?.status==='done');
   assert.deepEqual(f.actions.slice(6),['開1159900001','判1159900001','確定1159900001 0101','關1159900001']);
+  assert.deepEqual(f.errors,[]);
+});
+test('承辦跳回核判時，等原函載入後點承辦，跳回只補點一次',async t=>{
+  const f=fixture(t,'leadersReset');
+  await f.until(()=>f.actions.includes('讀畢關窗1159900001'),6000);
+  assert.deepEqual(f.filters.filter(([n])=>n==='1159900001'),[['1159900001',true],['1159900001',true]]);
+  assert.equal(f.labels.get('1159900001')?.textContent,'教務主任　請轉知\n校長決行　如擬');
   assert.deepEqual(f.errors,[]);
 });
 test('校長決行補讀主任意見四秒，快案提早結束，逾時仍列校長決行',async t=>{
