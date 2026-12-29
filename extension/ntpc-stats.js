@@ -1,41 +1,75 @@
-// 延用 odis.js 的月份、權重與 gwStats 格式。各頁只送操作種類，由背景依序更新本機數字。
 (function (root) {
   'use strict';
-  const weights = { sign: 2, archive: 1.5, post: 5, email: 2, save: 1 };
-  const names = {
-    sign: '簽辦', archive: '歸檔', post: '校網試填成功', email: '複製 Email 草稿', save: '本機檔案讀回核對'
+  // 舊版五個計數保留原權重，新的操作各自累加。過去月份只留下分類次數。
+  const catalog = {
+    submit:['承辦陳核',2], consult:['順會、並會',3], finish:['會畢',1],
+    review:['主管陳核',1], decide:['主管決行',1], archive:['判存',1.5],
+    files:['一鍵存檔',2], gmail:['Gmail 附檔草稿',3], post:['校網試填成功',5],
+    decisionRead:['讀取主管批示',0.5], consultRead:['讀取會辦意見',0.5],
+    sign:['舊版簽辦',2], email:['複製 Email 草稿',2], save:['本機檔案讀回核對',1]
   };
-  const kinds = Object.keys(weights);
+  const kinds = Object.keys(catalog);
+  const legacy = ['sign','email','save','archive','post'];
   const allowed = kind => kind === 'reset' || kinds.includes(kind);
   const month = () => {
     const d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
   };
-  // 只移入有效計數，丟棄多餘欄位。資料跨月時讀為零，下一次操作才新建本月資料。
-  const limit = Math.floor(Number.MAX_SAFE_INTEGER / 16);
-  function snapshot(data) {
-    const result = { month: month() };
+  function counts(data) {
+    const out = {};
     for (const k of kinds) {
-      const value = data?.month === result.month ? data[k] : 0;
-      result[k] = Number.isSafeInteger(value) && value >= 0 && value <= limit ? value : 0;
+      const n = data?.[k];
+      if (Number.isSafeInteger(n) && n > 0 && n <= Number.MAX_SAFE_INTEGER / 100) out[k] = n;
+      else if (legacy.includes(k)) out[k] = 0;
     }
-    return result;
+    return out;
   }
-  const minutes = stats => Math.round(kinds.reduce((sum, k) => sum + stats[k] * weights[k], 0));
-
-  let queue = Promise.resolve();
-  function bump(kind) {
-    if (root.document || !allowed(kind)) return Promise.resolve({ ok: false });
-    queue = queue.then(async () => {
-      const local = root.chrome.storage.local;
-      const stats = snapshot(kind === 'reset' ? null : (await local.get('gwStats')).gwStats);
-      if (kind !== 'reset') {
-        if (stats[kind] >= limit) return { ok: false };
-        stats[kind]++;
+  function snapshot(data) {
+    const now = month(), history = {};
+    function keep(key, row) {
+      if (/^\d{4}-(0[1-9]|1[012])$/.test(key) && key < now) {
+        const clean = counts(row);
+        if (Object.values(clean).some(Boolean)) history[key] = clean;
       }
-      await local.set({ gwStats: stats });
-      return { ok: true };
-    }).catch(() => ({ ok: false }));
+    }
+    for (const [key,row] of Object.entries(data?.history || {})) keep(key,row);
+    keep(data?.month,data);
+    const out = {month:now,...counts(data?.month===now ? data : null)};
+    if (Object.keys(history).length) out.history = history;
+    return out;
+  }
+  function totals(data, period) {
+    const out=counts(data);
+    if(period!=='本月') for(const [key,row] of Object.entries(data.history || {})){
+      if(period==='今年' && key.slice(0,4)!==data.month.slice(0,4))continue;
+      for(const k of kinds)if(row[k])out[k]=(out[k]||0)+row[k];
+    }
+    return out;
+  }
+  const minutes = stats => kinds.reduce((sum,k)=>sum+(stats[k]||0)*catalog[k][1],0);
+  const duration = n => n<60 ? n+' 分鐘' : Math.floor(n/60)+' 小時'+(n%60?' '+n%60+' 分鐘':'');
+  // 自動讀取沿用背景工作者的工作階段，切換分頁不重計。文號不寫入本機統計。
+  let queue = Promise.resolve();
+  const seen = new Set();
+  function bump(kind, docNo) {
+    if (root.document || !allowed(kind)) return Promise.resolve({ok:false});
+    queue = queue.then(async () => {
+      const {local,session}=root.chrome.storage;
+      const stats=snapshot((await local.get('gwStats')).gwStats);
+      const key=docNo && 'gwRead:'+stats.month+':'+kind+':'+docNo;
+      if(key && seen.has(key))return {ok:true};
+      if(key && session?.get)try{if((await session.get(key))?.[key])return {ok:true};}catch{ /* 仍可使用記憶體 */ }
+      if(kind==='reset'){
+        for(const k of kinds)delete stats[k];
+        Object.assign(stats,counts(null));
+      }else stats[kind]=(stats[kind]||0)+1;
+      await local.set({gwStats:stats});
+      if(key){
+        seen.add(key);
+        try{await session?.set({[key]:true});}catch{ /* 本次已計數 */ }
+      }
+      return {ok:true};
+    }).catch(()=>({ok:false}));
     return queue;
   }
   async function record(kind) {
@@ -58,7 +92,7 @@
     pill.type = 'button';
     pill.className = 'gw-stat-pill';
     pill.textContent = '本月省時估算';
-    pill.title = '檢視本月統計、複製小報告或歸零';
+    pill.title = '檢視本月、今年及累計統計';
     pill.setAttribute('aria-haspopup', 'dialog');
     bar.append(pill);
     let ended = false, version = 0, timer, data, pane;
@@ -67,14 +101,24 @@
       if (ended) return;
       data = stats;
       const total = stats && minutes(stats);
-      const summary = stats ? '本月估計省下 ' + total + ' 分鐘' : '本月統計讀取失敗';
+      const summary = stats ? '本月估計省下 ' + duration(total) : '本月統計讀取失敗';
       if (pill.textContent !== summary) pill.textContent = summary;
-      if (pane) {
-        pane.summary.textContent = stats ? stats.month + '　' + summary : summary;
-        for (const k of kinds) pane.cells[k].textContent = stats ? stats[k] + ' 次' : '—';
-        pane.copy.disabled = !stats;
-        pane.reset.disabled = !total || pane.busy;
+      if (!pane) return;
+      const view=pane, rows=stats && totals(stats,view.period);
+      const n=rows && minutes(rows);
+      for(const tab of view.tabs)tab.setAttribute('aria-pressed',String(tab.textContent===view.period));
+      const count=rows && Object.values(rows).reduce((a,b)=>a+b,0);
+      view.summary.textContent=stats ? '估計省下 '+duration(n) : summary;
+      view.meta.textContent=stats ? count+' 次操作　約 '+Number((n/480).toFixed(2))+' 個工作天（8 小時）' : '';
+      for(const k of kinds){
+        const {row,times,saved}=view.cells[k], value=rows?.[k]||0;
+        row.hidden=['sign','email','save'].includes(k) && !value;
+        times.textContent=stats ? value+' 次' : '—';
+        saved.textContent=stats ? value*catalog[k][1]+' 分' : '—';
       }
+      view.copy.disabled=!stats;
+      view.reset.hidden=view.period!=='本月';
+      view.reset.disabled=!total || view.busy;
     }
     async function refresh() {
       if (ended) return;
@@ -121,33 +165,55 @@
       host.className = 'gw-ntpc-stats';
       const shadow = host.attachShadow({ mode: 'closed' });
       add(shadow, 'style', `
-        :host{all:initial}dialog{box-sizing:border-box;width:min(430px,95vw);padding:20px;border:0;border-radius:14px;
-          box-shadow:0 10px 50px #0004;background:white;color:#123d37;font:15px/1.55 "Microsoft JhengHei",sans-serif}
-        dialog::backdrop{background:#14333266}h2{margin:0;font-size:19px}p{margin:8px 0}
-        table{border-collapse:collapse;width:100%}th,td{padding:6px;text-align:right;border-bottom:1px solid #d9e4e0}
-        th:first-child{text-align:left}small{display:block;margin-top:12px;color:#455d57}
-        footer{display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;background:#fff;color:#114a42;
-          border:1px solid #93b1a9;border-radius:7px;padding:5px 11px;cursor:pointer}
-        button:last-child{margin-left:auto;background:#14594e;color:white}button:disabled{opacity:.6;cursor:default}
+        :host{all:initial}dialog{box-sizing:border-box;width:min(388px,95vw);max-height:90vh;overflow:auto;padding:16px;border:0;border-radius:16px;
+          box-shadow:0 14px 50px #012d3540;background:white;color:#163a38;font:14px/1.4 "Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
+        dialog::backdrop{background:#0f292d50}h2{margin:0;font-size:17px}p{margin:0}
+        header,nav,footer{display:flex;align-items:center;gap:6px}nav{margin-left:auto;background:#edf4f2;border-radius:9px;padding:3px;gap:0}
+        button{font:inherit;background:#fff;color:#11594f;border:1px solid #adcac4;border-radius:7px;padding:5px 10px;cursor:pointer}
+        nav button{background:none;border:none;padding:4px 10px}nav [aria-pressed=true],footer button:last-child{background:#086458;color:white}
+        section{background:linear-gradient(105deg,#e2f5eb,#edf5fc);border-radius:10px;padding:10px 13px;margin:10px 0 6px;color:#225853}
+        strong{display:block;font-size:21px;color:#00584e}section p,small{font-size:12px}
+        article{max-height:min(36vh,268px);overflow:auto}
+        table{border-collapse:separate;border-spacing:0;width:100%}th,td{padding:3px 5px;text-align:right;border-bottom:1px solid #e9efee}
+        th:first-child{text-align:left}tbody th{font-weight:400}thead th{position:sticky;top:0;background:#fff;font-size:12px;color:#506862}
+        td:last-child{color:#056457;font-weight:600}small{display:block;margin:9px 0;color:#526a67}
+        footer{flex-wrap:wrap}footer button:last-child{margin-left:auto}button:disabled{opacity:.6;cursor:default}
         button:focus-visible{outline:3px solid #bf6c23;outline-offset:2px}`);
       const dialog = add(shadow, 'dialog');
-      const view = pane = { host, dialog, cells: {} };
-      add(dialog, 'h2', '本月省時小統計').id = 'heading';
-      dialog.setAttribute('aria-labelledby', 'heading');
-      view.summary = add(dialog, 'p');
-      const table = add(dialog, 'table');
-      const header = add(add(table, 'thead'), 'tr');
-      for (const name of ['操作', '次數', '每次估計']) add(header, 'th', name).scope = 'col';
-      const body = add(table, 'tbody');
-      for (const k of kinds) {
-        const row = add(body, 'tr');
-        add(row, 'th', names[k]).scope = 'row';
-        view.cells[k] = add(row, 'td');
-        add(row, 'td', weights[k] + ' 分');
+      const view = pane = {host,dialog,cells:{},period:'本月',tabs:[]};
+      const head=add(dialog,'header');
+      add(head,'h2','省時小統計').id='heading';
+      dialog.setAttribute('aria-labelledby','heading');
+      const nav=add(head,'nav');
+      nav.setAttribute('aria-label','統計期間');
+      const hero=add(dialog,'section');
+      view.summary=add(hero,'strong');
+      view.meta=add(hero,'p');
+      const scroll=add(dialog,'article');
+      const table=add(scroll,'table');
+      const header=add(add(table,'thead'),'tr');
+      for(const name of ['操作','次數','估計省時'])add(header,'th',name).scope='col';
+      const body=add(table,'tbody');
+      for(const k of kinds){
+        const row=add(body,'tr');
+        row.title='每次估計 '+catalog[k][1]+' 分鐘';
+        add(row,'th',catalog[k][0]).scope='row';
+        view.cells[k]={row,times:add(row,'td'),saved:add(row,'td')};
       }
-      add(dialog, 'small', '本機按月計次，時間為估算。試填與複製草稿不代表已發布或寄信。統計不作為送件或歸檔證明。');
-      const message = add(dialog, 'p');
-      message.setAttribute('role', 'status');
+      add(dialog,'small','依本機留存紀錄估算。試填與草稿不代表已發布或寄信。');
+      const message=add(dialog,'p');
+      message.setAttribute('role','status');
+      for(const name of ['本月','今年','累計']){
+        const tab=add(nav,'button',name);
+        tab.type='button';
+        view.tabs.push(tab);
+        tab.addEventListener('click',()=>{
+          view.period=name;
+          message.textContent='';
+          scroll.scrollTop=0;
+          paint(data);
+        });
+      }
       const footer = add(dialog, 'footer');
       function action(label, fn) {
         const button = add(footer, 'button', label);
@@ -161,8 +227,10 @@
       }
       view.copy = action('複製小報告', async () => {
         if (!data || data.month !== month()) return refresh();
-        const report = [view.summary.textContent, ...kinds.map(k => names[k] + ' ' + data[k] + ' 次'),
-          '時間為估算，試填與複製不代表已發布或寄信。'];
+        const rows=totals(data,view.period);
+        const report=[view.period+'省時小統計（'+data.month+'）',view.summary.textContent,view.meta.textContent,
+          ...kinds.filter(k=>rows[k]).map(k=>catalog[k][0]+' '+rows[k]+' 次，約 '+rows[k]*catalog[k][1]+' 分鐘'),
+          '時間為估算，試填與草稿不代表已發布或寄信。'];
         try {
           await win.navigator.clipboard.writeText(report.join('\n'));
           message.textContent = '已複製統計。';

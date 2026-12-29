@@ -18,6 +18,7 @@ const sender = (url, frameId = 0, top = frameId ? frame : url) => ({
   id: extensionId, url, origin: new URL(url).origin, frameId, documentId: randomUUID(),
   documentLifecycle: 'active', tab: { id: url === school ? 12 : 7, url: top },
 });
+const newEditorKinds=['submit','consult','finish','review','decide','gmail'];
 const zero = { month: '2026-12', sign: 0, archive: 0, save: 0, post: 0, email: 0 };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -72,10 +73,10 @@ function fixture(t, omitStats = false) {
     assert.ok(f.reads.every(key => key === 'gwStats'));
     for (const change of f.writes) {
       assert.deepEqual(Object.keys(change), ['gwStats']);
-      assert.deepEqual(Object.keys(change.gwStats).sort(), Object.keys(zero).sort());
+      assert.deepEqual(Object.keys(change.gwStats).filter(k=>k!=='history' && !newEditorKinds.includes(k)).sort(), Object.keys(zero).sort());
       assert.match(change.gwStats.month, /^\d{4}-\d{2}$/);
       for (const [key, value] of Object.entries(change.gwStats)) {
-        if (key !== 'month') assert.ok(Number.isSafeInteger(value) && value >= 0);
+        if (key !== 'month' && key !== 'history') assert.ok(Number.isSafeInteger(value) && value >= 0);
       }
     }
   });
@@ -88,11 +89,11 @@ test('承辦清單、主管清單、SPEED 與校網各自僅可回報指定操�
   for (const [from, allowed] of [
     [sender(clerk), clerkKinds], [sender(clerk + '?demo=1', 3), clerkKinds],
     [sender(manager), ['reset']], [sender(manager, 4), ['reset']],
-    [sender(editor + '?demo=1'), ['sign', 'email', 'save']], [sender(editor, 1), []],
+    [sender(editor + '?demo=1'), ['sign', 'email', 'save',...newEditorKinds]], [sender(editor, 1), []],
     [sender(frame), []], [sender(school), []], [sender(clerk, 0, frame), []],
     [sender(manager, 1, clerk), []], [sender(clerk, 2, manager), []], [sender(editor, 0, clerk), []],
   ]) {
-    for (const kind of ['sign', 'archive', 'save', 'post', 'email', 'reset']) {
+    for (const kind of ['sign', 'archive', 'save', 'post', 'email', 'reset',...newEditorKinds]) {
       const before = f.writes.length;
       assert.deepEqual(await f.count(from, kind), { ok: allowed.includes(kind) });
       assert.equal(f.writes.length, before + Number(allowed.includes(kind)));
@@ -130,7 +131,7 @@ test('只接受操作名稱，拒絕夾帶文號、主旨、附件或指定數�
   assert.deepEqual(f.writes, []);
 });
 
-test('併發回報保持次序，舊資料多餘欄位不存回，歸零與跨月只保留本月計數', async t => {
+test('併發回報保持次序，舊資料多餘欄位不存回，跨月保留前月分類次數', async t => {
   const f = fixture(t);
   f.data = { ...zero, archive: 1, extra: '測試資料' };
   const results = await Promise.all([
@@ -144,7 +145,7 @@ test('併發回報保持次序，舊資料多餘欄位不存回，歸零與跨�
   await f.count(sender(editor), 'save');
   f.now = new Date(2027, 0, 1).getTime();
   await f.count(sender(clerk), 'email');
-  assert.deepEqual(f.data, { ...zero, month: '2027-01', email: 1 });
+  assert.deepEqual(f.data, { ...zero, month: '2027-01', email: 1, history:{'2026-12':{save:1,sign:0,email:0,archive:0,post:0}} });
   assert.equal(f.writes.length, 8);
 });
 

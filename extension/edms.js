@@ -1582,7 +1582,13 @@
           sameOutcome,
           phase:fromList && transmit ? code=>{task.listPhase=code;} : undefined,
           onRouteOpen:()=>{task.routeOpened=true;},
-          onSent:fromList && transmit && !trialOnly ? e.onSent : undefined,
+          onSent:transmit && !trialOnly ? ()=>{
+            // 關閉原站提示後可能立即換頁，先送出計數，不等統計寫入。
+            const kind=request.plan.action==='會辦'?'consult':request.plan.action==='會畢'?'finish':
+              request.plan.action==='決行'?'decide':['WaitAuditArea','SubPreFlowArea'].includes(request.reviewRole)?'review':'submit';
+            globalThis.GW_NTPC_STATS?.record(kind);
+            if(fromList)return e.onSent?.();
+          } : undefined,
           hasOpinion: () => task.existing?.returned || (replace ?
             sameDraft(document.querySelector('#flow-opinion-input')?.textContent,text) :
             !!document.querySelector('#flow-opinion-input')?.textContent.trim()),
@@ -1634,7 +1640,6 @@
           task.confirmedSent=true;
           task.maskedStop=()=>sameOutcome(task.docNo,'display');
           if(fromList)task.listSent=true;
-          globalThis.GW_NTPC_STATS?.record('sign');
           if(fromList && e.newReviewWindow && result.noticeClosed)closeReviewSoon(task,text);
         }
         // 只填入後能接續第一次存檔，已核實存檔後則沿用原稿。兩者都不延長原來的三分鐘。

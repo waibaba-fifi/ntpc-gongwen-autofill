@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.151　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.152　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -57,6 +57,12 @@
 | 我送出去會辦的公文回來了 | [承辦，狀態為會畢](#會辦回來後怎麼接續) | 看主旨下方的會辦意見，再按簽辦 |
 | 主管已決行，我要通知、公告或歸檔 | [已決待歸](#已決待歸清單) | 校網、存檔、寄信、判存 |
 | 我是主管，要核閱承辦或受會同仁送來的公文 | [待審核、會辦陳核](#主管清單) | 存檔、快填、如擬陳核、如擬決行 |
+
+### 省時小統計
+
+按清單上方的「本月估計省下」可切換本月、今年與累計，查看次數和估計省時，也能複製當期小報告。每個工作天以 8 小時計。批次逐件計算，Gmail 草稿、校網試填連帶存檔不重複算作一鍵存檔。同一個 Chrome 工作階段內，同案同類意見每月只計一次。
+
+統計留在這台電腦，從現有紀錄開始累加。舊版簽辦不回推角色。歸零只清除本月，會同步扣除今年與累計中的本月數字。
 
 ## 承辦清單
 
@@ -245,7 +251,7 @@
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .150 升級至 1.9.63.151，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .151 升級至 1.9.63.152，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

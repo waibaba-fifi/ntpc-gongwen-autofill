@@ -1132,7 +1132,7 @@ function receiveMessage(msg, sender, sendResponse) {
       ((isClerk(sender) && ['email','archive','reset'].includes(msg.kind)) ||
        (isManager(sender) && msg.kind==='reset') ||
        (sender.frameId===0 && atPage(sender.url,EDITOR_PAGE,sender.origin) && atPage(sender.tab.url,EDITOR_PAGE) &&
-        ['sign','email','save'].includes(msg.kind)));
+        ['sign','email','save','submit','consult','finish','review','decide','gmail'].includes(msg.kind)));
     if (!stats || !permitted) { sendResponse({ok:false}); return false; }
     stats.bump(msg.kind).then(sendResponse,()=>sendResponse({ok:false}));
     return true;

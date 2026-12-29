@@ -372,6 +372,7 @@
     const finish=async (ok,message,complete=false)=>{
       if(!live(j))return;
       try{
+        if(ok)root.GW_NTPC_STATS?.bump('files');
         const reply=await relay({type:'GWL_FILE_DONE',ok,message});
         if(complete && ack(reply) && live(j))await j.temp?.finish(j.saving,j.nonce,'files');
       }catch{}finally{clear(j);}

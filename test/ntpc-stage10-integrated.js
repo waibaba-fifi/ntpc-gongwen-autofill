@@ -123,7 +123,9 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
       return root;};
     const tab=i===1&&fromList?newTab:{id:i,url,...(i===2?{openerTabId:1}:{})};
     const source={id,tab,frameId:0,documentId:randomUUID(),origin:host,url};
-    w.chrome={runtime:{id,onMessage:event(),sendMessage:m=>{if (m.type==='NTPC_STAT') assert.deepEqual({...m},{type:'NTPC_STAT',kind:'sign'});
+    w.chrome={runtime:{id,onMessage:event(),sendMessage:m=>{if (m.type==='NTPC_STAT') assert.ok(m.kind===((fromList+'').includes('-auto-') && /^(audit|supervisor)/.test(fromList) ?
+          fromList.includes('consult')?'consult':fromList.includes('finish')?'decide':'review':
+          /^review-auto-finish/.test(fromList)?'finish':count?'consult':'submit') && Object.keys(m).length===2);
         steps.push(m.phase||m.type);
         if(m.type==='GWL_REVIEW' && noticeMode==='交接中手打'){
           beforeEdit({isTrusted:true,type:'beforeinput',target:input});
@@ -690,7 +692,8 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
           assert.equal(sent.length+opened+closed.length,0);
           return;
         }
-        await until(()=>steps.includes('NTPC_STAT'));
+        await until(()=>closed.length && steps.includes('NTPC_STAT') && (batch || reloads));
+        assert.equal(steps.filter(s=>s==='NTPC_STAT').length,1);
         assert.equal(input.textContent.trim(),custom?'敬悉，請核示。':fromList.endsWith('redraw')?'':boss?'如擬。':'知悉。');
         assert.equal(menu.querySelector('.panel'),null);
         assert.deepEqual(sent,finish?[[finalLabel]]:[['確定',0,false]]);
@@ -1001,7 +1004,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
     assert.equal(steps.some(x=>['department','person','move'].includes(x)),false);
   }
   assert.equal(steps.filter(x=>x==='ready').length,1);
-  assert.deepEqual(steps.filter(x=>!['GWL_RESULT','GWL_RECHECK'].includes(x)).slice(-2),['GWS_END','NTPC_STAT']);
+  assert.deepEqual(steps.filter(x=>!['GWL_RESULT','GWL_RECHECK'].includes(x)).slice(-2),['NTPC_STAT','GWS_END']);
   if(!fromList)assert.equal(steps.includes('GWL_RESULT'),false);
   assert.equal(steps.filter(x=>x==='NTPC_STAT').length,1);
 }

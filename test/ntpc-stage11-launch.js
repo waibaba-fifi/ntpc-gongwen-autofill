@@ -41,7 +41,8 @@ function fixture(t){
     query:()=>[...f.pages.values()],
     respond:()=>({ok:true})
   };
-  const ctx=vm.createContext({URL,Date:{now:()=>f.now},
+  f.stats=[];
+  const ctx=vm.createContext({GW_NTPC_STATS:{bump:k=>f.stats.push(k)},URL,Date:{now:()=>f.now},
     setTimeout(fn,ms){timers.set(fn,ms);return fn;},clearTimeout(fn){timers.delete(fn);},
     fetch:forbidden,console:{log:forbidden,error:forbidden,warn:forbidden},
     chrome:{runtime:{id:ext},storage:{local:{get:forbidden,set:forbidden}},tabs:{
@@ -976,6 +977,7 @@ for(const mode of ['原函及歷程','拒絕不同原函','下載數量不足','
     await settle();
     assert.equal(events.filter(x=>x==='核對原函及附件').length,1);
     const final=f.calls.find(c=>c.m.type==='GWL_FILE_DONE');
+    assert.deepEqual(f.stats,final?.m.ok?['files']:[]);
     if(mode==='取消作業')assert.equal(final,undefined);
     else {
       assert.equal(final.m.message.includes('簽辦歷程 PDF 1 件'),mode==='原函及歷程');

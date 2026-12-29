@@ -1120,6 +1120,7 @@
           try{
             const r=await api.sendMessage({type:'CH_GMAIL_DRAFT',request,message,files,...warning});
             if(!r?.ok)return fail(errors[r?.reason]||'未能確認 Gmail 草稿，請查看寫信頁。');
+            globalThis.GW_NTPC_STATS?.record('gmail');
             if(r.count===files.length && authorized())await result.releaseReport?.();
             // 只將已核對的 Gmail 檔名與本次歷程的開啟位置交給面板，檔案內容留在本次工作。
             return {ok:true,count:r.count,reused,added:missing.length,fileNames:files.map(f=>f.name),reveal:result.reveal,

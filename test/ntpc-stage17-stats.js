@@ -104,7 +104,7 @@ async function fixture(t, data) {
   return f;
 }
 
-test('背景序列化跨分頁計次及重設，儲存只有本月與五個整數', async () => {
+test('背景序列化跨分頁計次及重設，儲存只有本月與分類次數', async () => {
   const f = worker({ ...initial, extra: '其他資料' });
   const jobs = Array.from({ length: 50 }, (_, i) => f.bump(kinds[i % kinds.length]));
   const results = await Promise.all(jobs);
@@ -128,7 +128,7 @@ test('資料跨月或毀損不累加錯誤，儲存失敗不中斷後續工作',
   f.failWrite = false;
   f.now = new Date(2027, 0, 1);
   await f.bump('archive');
-  assert.deepEqual(f.data, { ...initial, month: '2027-01', archive: 1 });
+  assert.deepEqual(f.data, { ...initial, month: '2027-01', archive: 1, history:{'2026-12':{sign:1,archive:0,post:0,save:0,email:0}} });
   assert.equal(f.writes.length, 2);
 });
 
@@ -153,7 +153,7 @@ test('清單只傳操作代碼，拒絕物件、任意欄名、頁面直接寫�
 
 test('原版估算權重、明細、複製小報告及歸零，未把試填和複製算成發布或寄件', async t => {
   const f = await fixture(t);
-  const expected = [2, 4, 9, 11, 12];
+  const expected = [2, 3.5, 8.5, 10.5, 11.5];
   for (const [i, kind] of kinds.entries()) {
     await f.bump(kind);
     assert.equal(f.pill().textContent, '本月估計省下 ' + expected[i] + ' 分鐘');
@@ -161,7 +161,7 @@ test('原版估算權重、明細、複製小報告及歸零，未把試填和�
   f.pill().click();
   assert.equal(f.doc.querySelector('.gw-ntpc-stats'), null);
   await f.open();
-  assert.equal(f.detail.querySelectorAll('tbody tr').length, 5);
+  assert.equal(f.detail.querySelectorAll('tbody tr').length, 14);
   assert.match(f.detail.textContent, /不代表已發布或寄信/);
   assert.equal(f.confirms, 0);
   await f.press(f.button('複製小報告'));
@@ -225,4 +225,42 @@ test('統計讀取或重設失敗不冒稱歸零，不影響其他操作', async
   assert.equal(f.button('歸零').disabled, true);
   assert.equal(f.button('複製小報告').disabled, true);
   assert.equal(f.writes.length, 0);
+});
+
+test('三個期間使用同一份紀錄，歸零只扣本月，保留前月及去年', async t=>{
+  const f=await fixture(t,{...initial,sign:1});
+  f.now=new Date(2027,0,1);
+  await f.bump('gmail');
+  f.now=new Date(2027,1,1);
+  await f.bump('files');
+  await f.open();
+  const summary=()=>f.detail.querySelector('strong').textContent;
+  assert.equal(summary(),'估計省下 2 分鐘');
+  await f.press(f.button('今年'));
+  assert.equal(summary(),'估計省下 5 分鐘');
+  assert.ok(f.button('歸零').hidden);
+  await f.press(f.button('累計'));
+  assert.equal(summary(),'估計省下 7 分鐘');
+  await f.press(f.button('複製小報告'));
+  assert.match(f.copied[0],/舊版簽辦 1 次/);
+  await f.press(f.button('本月'));
+  f.approve=true;
+  await f.press(f.button('歸零'));
+  assert.equal(summary(),'估計省下 0 分鐘');
+  await f.press(f.button('累計'));
+  assert.equal(summary(),'估計省下 5 分鐘');
+});
+
+test('11 項估時及同案自動讀取去重，手動批次逐件累加',async t=>{
+  const f=await fixture(t);
+  for(const k of ['submit','consult','finish','review','decide','archive','files','gmail','post'])await f.bump(k);
+  for(const k of ['decisionRead','consultRead'])await Promise.all([f.bump(k,'1159900001'),f.bump(k,'1159900001')]);
+  assert.equal(f.data.decisionRead,1);
+  assert.equal(f.data.consultRead,1);
+  assert.ok(!JSON.stringify(f.data).includes('1159900001'));
+  await f.open();
+  assert.equal(f.detail.querySelector('strong').textContent,'估計省下 20.5 分鐘');
+  assert.equal(f.detail.querySelectorAll('tbody tr:not([hidden])').length,11);
+  await Promise.all(Array.from({length:40},()=>f.bump('review')));
+  assert.equal(f.detail.querySelector('strong').textContent,'估計省下 1 小時 0.5 分鐘');
 });

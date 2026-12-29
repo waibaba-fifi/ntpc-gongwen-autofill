@@ -366,7 +366,7 @@
       if(!sameNumber() || read.changed)return stop('原函已切換，請查看原頁。');
       if(!handling.value && !co.value && !(handling.empty && co.empty))return stop('未讀到承辦或會辦意見。');
       const section=(title,r)=>title+(r.value?'\n'+r.value:r.empty?'　目前無意見':'　未讀到');
-      return {subject:a.subject,note:section('承辦擬辦',handling)+'\n'+section('會辦意見',co)};
+      return {subject:a.subject,consultRead:!!co.value,note:section('承辦擬辦',handling)+'\n'+section('會辦意見',co)};
     }
     // 已決待歸只用核判結果快選。校長決行時，順帶讀承辦分頁的主任意見。
     // 同一頁讀不到主任也不影響已取得的決行，不切會辦、不另開原函。
@@ -821,6 +821,7 @@
               if(!await confirm())return failed('清單已變更');
               const reply={ok:true,note:result.note,decision:result.decision,docNo:m.docNo,subject:a.subject,...scope(m)};
               record=remember(key,m.subject,reply);
+              if(!m.reviewRole || result.consultRead)root.GW_NTPC_STATS?.bump(consult?'consultRead':'decisionRead',m.docNo);
               await saveSession(s);
               return {...reply,expires:record.expires};
             }

@@ -595,7 +595,8 @@ for(const mode of ['長主旨上限','長主旨超限','長主旨完整','長主
 test('已決行案件沿用原函後共用歷程：清單補存，再讓 Gmail 附同一份',async t=>{
   const f=setup(t,{side:''});
   const no=docNo,subject='示範原函',bytes=Buffer.from('%PDF-1.7\n%%EOF'),b64=bytes.toString('base64');
-  const calls=[],written=[];
+  const calls=[],written=[],stats=[];
+  f.w.GW_NTPC_STATS={record:k=>stats.push(k)};
   let localHistory;
   const nativePrint=f.native('print');
   nativePrint.dataset.action='開列印';
@@ -629,6 +630,7 @@ test('已決行案件沿用原函後共用歷程：清單補存，再讓 Gmail �
   const draft=await mail.gmail({title:'示範',text:'示範',to:[]},()=>true,()=>true,()=>{},true);
   assert.equal(draft.ok,true,draft.message||calls.join('/'));
   assert.equal(draft.historyMode,'reused');
+  assert.deepEqual(stats,['gmail']);
   assert.equal(calls.filter(x=>x==='NTPC_HISTORY_EXPORT').length,1);
   assert.equal(calls.filter(x=>x==='NTPC_HISTORY_COMPLETE').length,1);
   mount();

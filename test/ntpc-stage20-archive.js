@@ -34,9 +34,10 @@ function fixture(t,mode){
   let finishCheck;
   const focused=[],progress=[];
   let registered;
-  const saved={},changes=event();
-  const storage={get:async k=>({[k]:saved[k]}),set:async delta=>{
+  const saved={},stats={},changes=event();
+  const storage={get:async k=>({[k]:k==='gwStats'?stats.local:saved[k]}),set:async delta=>{
     for(const [key,value] of Object.entries(delta)){
+      if(key==='gwStats'){stats.local=structuredClone(value);continue;}
       assert.ok(key.startsWith('ntpcArchive'));
       saved[key]=structuredClone(value);
       changes.fire({[key]:{newValue:saved[key]}},'local');
@@ -601,7 +602,7 @@ function fixture(t,mode){
     saved.gwConfig={office,title,classes,classRules,baseRules,templates:[{label:'測試',text:'測試'}]};
     changes.fire({gwConfig:{newValue:saved.gwConfig}},'local');
   }
-  return {actions,start,until,calls,labels,filters,open,saved,saveProfile,get doc(){return doc;},get menu(){return menu;},press,tabs,
+  return {actions,start,until,calls,labels,filters,open,saved,stats,saveProfile,get doc(){return doc;},get menu(){return menu;},press,tabs,
     finishCheck:()=>finishCheck(),focused,progress,
     expireJob:()=>vm.runInContext('Date.now = ((now) => () => now() + 180001)(Date.now)',bg),
     temporary,boot,closeSource:()=>api.tabs.onRemoved.fire(1),
@@ -658,6 +659,7 @@ for(const mode of ['managerRedraw','managerCo'])test('主管清單兩組意見�
   await f.until(ready,16000);
   assert.equal(f.doc.querySelector('.archive,.batch-archive'),null);
   assert.equal(f.doc.querySelector('tbody tr').cells[7].textContent,'測試主題1');
+  assert.equal(f.stats.local.consultRead,2);
   const owners='承辦擬辦\n閱後存查。\n【承辦處室】原案補充完整內容。\n【承辦處室】原案補充完整內容。\n';
   assert.ok(f.labels.get(no).textContent.startsWith(owners+'會辦意見\n'),f.labels.get(no).textContent);
   assert.doesNotMatch(f.labels.get(no).textContent,/顯示全部|測試職務/);
@@ -809,6 +811,7 @@ test('批次判存遇到通知字樣，只辦選定兩案且不另確認通知',
   await f.until(()=>f.state?.status==='done',12000);
   assert.deepEqual([...f.state.done],['1159900001','1159900003']);
   assert.deepEqual(f.actions.filter(a=>a.startsWith('確定')),['確定1159900001 0202','確定1159900003 0101']);
+  assert.equal(f.stats.local.archive,2);
   assert.ok(!f.progress.some(s=>s.includes('已通知')));
   assert.deepEqual(f.errors,[]);
 });
@@ -1317,6 +1320,7 @@ test('進待歸自動逐件讀批示，關閉本次原函，不改主旨、不�
   await f.until(()=>f.actions.length===6 && [...f.labels.values()].every(r=>r.textContent==='主管批示　如擬'),11000);
   assert.deepEqual(f.actions,[1,2,3].flatMap(i=>['開115990000'+i,'讀畢關窗115990000'+i]));
   assert.ok(f.calls.every(x=>['preview','release'].includes(x)));
+  assert.equal(f.stats.local.decisionRead,3);
   assert.equal(f.doc.querySelector('tbody tr').cells[5].textContent,'測試主題1');
   f.press(f.doc.querySelector('.batch-archive'));
   assert.deepEqual([...f.menu.querySelectorAll('.gw-note-pill')].map(n=>n.textContent),['如擬','如擬','如擬']);
