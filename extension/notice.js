@@ -59,7 +59,13 @@
     if (!data || !['title', 'body', 'mode', 'code'].every(k => typeof data[k] === 'string') ||
         Object.keys(data).length !== 4 || !Object.hasOwn(available, data.code) ||
         !['text', 'html'].includes(data.mode)) return fail('請指定一個公告分類和內容格式。');
-    const { title, body, mode } = data;
+    let { title, body, mode } = data;
+    const cleanLinks=text=>text.replace(/https?:\/\/[^\s，。、；（）「」<>"']+/gi,token=>{
+      const url=token.replace(/[.,;]+$/,'');
+      return publicLink(url.normalize('NFKC'))?token:'【連結已略過，請核對】'+token.slice(url.length);
+    });
+    title=cleanLinks(title);
+    body=cleanLinks(body);
     if (!title.trim() || !body.trim() ||
         /[\x00-\x1f<>]/.test(title) || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(body))
       return fail('請填寫公開標題和內文。');
@@ -75,10 +81,7 @@
     const template = document.createElement('template');
     template.innerHTML = html;
     const links = [...template.content.querySelectorAll('a')].map(a => a.getAttribute('href'));
-    const explicit = (raw.match(/https?:\/\/[^\s，。、；（）「」<>"]+/gi) || []).map(url=>url.replace(/[.,;]+$/,''));
-    if (!explicit.every(publicLink) || !links.every(publicLink))
-      return fail('有連結無法辨識或疑似內部、登入網址。請移除後再核對。');
-    return { ok: true, value: mode === 'html' ? html : body.replace(/\r\n?/g, '\n'), links, html };
+    return { ok: true, title, value: mode === 'html' ? html : body.replace(/\r\n?/g, '\n'), links, html };
   }
   // 只把已辨識的活動欄位交給原解析器，避免回頭從主旨或其他段落拾取行政期限。
   const adminDate = /報名|截止|截至|限辦|限期|期限|回[覆復報傳]|填[報復覆寫]|繳[交回費]|收件|提報|送達|發文|發函|來文|依據|函示|(?:日|時|分)(?:以前|前(?!往)|止)/;
@@ -337,7 +340,7 @@
     subject:'未讀到說明，內文暫用主旨，請補上公告內容。',
     partial:'說明不完整，已帶入可讀段落，請核對原函。',
     long:'說明超過 16,000 字，已完整帶入，請核對排版。',
-    truncated:'說明超過校網試填上限，只帶入前 30,000 字，請核對及刪修。'
+    truncated:'請核對校網內文長度。'
   });
   root.GW_NOTICE = Object.freeze({bodyReminder,noticeCard,showProgress, readWarnings, categories, fresh, uuid, background, prepare, calendar,publicBody,attachmentLink,includeLinks,urlKey,rpageTitle });
 })(globalThis);

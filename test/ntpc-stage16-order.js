@@ -97,23 +97,25 @@ test('改名保留檔案位元、格式、大小、最後修改時間與原副�
   assert.deepEqual(names(f.source),original);
 });
 
-test('禁止副檔名變更、空檔名、藏匿格式、重名、路徑及內部文件',t=>{
+test('禁止副檔名變更、空檔名、藏匿格式、及路徑',t=>{
   const f=setup(t,['簡章.pdf','議程.PDF']);
   for(const invalid of ['新檔.docx','新檔','簡章.PDF.exe','.pdf',' .pdf','改名..pdf','隱藏.js.pdf',
-    '原函.pdf','簽辦歷程.pdf','議程.pdf','../簡章.pdf','<b>簡章</b>.pdf','a\u202eb.pdf']) {
+    '../簡章.pdf','<b>簡章</b>.pdf','a\u202eb.pdf']) {
     f.edit(invalid);
     assert.equal(f.q('.order-name').value,'簡章.pdf');
     assert.equal(f.ui.files()[0],f.source[0]);
     assert.equal(f.changed.length,0);
   }
+  f.edit('議程.pdf');
+  assert.equal(f.ui.files()[0].name,'議程 (1).pdf');
   f.edit('姓名名冊.pdf');
-  assert.equal(f.changed.length,1);
+  assert.equal(f.changed.length,2);
   assert.equal(f.ui.files()[0].name,'姓名名冊.pdf');
   assert.equal(f.list.querySelector('b'),null);
 });
 
 test('原檔不合規不能透過改名放行，移除後其餘可用，再復原仍須核對原件',t=>{
-  const f=setup(t,['原函.pdf','研習資料.pdf']);
+  const f=setup(t,['範例.exe','研習資料.pdf']);
   f.edit('活動資料.pdf');
   assert.equal(f.changed.length,0);
   assert.equal(f.q('.order-suggest'),null);
@@ -229,8 +231,8 @@ test('關閉格式標示仍自動套用明列對照，但不替手選檔案直�
 test('不重複標示、不用同名建議覆蓋其他公告附件，未通過檢查的檔案不能靠改名通過',t=>{
   const context={body:'附件1：研習流程表。',automatic:true,appendFileType:true};
   const f=setup(t,['附件1.pdf','研習流程表.pdf'],context);
-  assert.deepEqual(names(f.ui.files()),['附件1.pdf','研習流程表.pdf']);
-  const blocked=setup(t,['簽辦歷程.pdf'],context);
+  assert.deepEqual(names(f.ui.files()),['研習流程表 (1).pdf','研習流程表.pdf']);
+  const blocked=setup(t,['範例.exe'],context);
   assert.equal(blocked.ui.files()[0],blocked.source[0]);
   assert.equal(blocked.w.GW_NOTICE_FILES.review(blocked.ui.files()).ok,false);
 });

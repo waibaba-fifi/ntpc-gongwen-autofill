@@ -48,13 +48,19 @@
       return copy;
     }
     // SPEED 已按整案命名。校網增減附件不重算原序號，手選檔仍保留建議與手動修改。
+    function uniqueName(name,rows,item){
+      const ext=extension(name), stem=name.slice(0,name.length-ext.length);
+      let index=1;
+      while(rows.some(o=>o!==item && o.file.name.toLowerCase()===name.toLowerCase()))name=stem+' ('+(index++)+')'+ext;
+      return name;
+    }
     function suggest(file,index,entry) {
       if (!parser?.renameAttachment || !review([file]).ok) return '';
       if(context.namedBySpeed && context.automatic?.has(file))return '';
       const meta={};
       const proposed = parser.renameAttachment(file.name,letter,{order:index+1,total:original.length,usedNames,meta});
       if(context.automatic?.has(file)){
-        const target=proposed;
+        const target=uniqueName(proposed,entries,entry);
         if(target!==file.name && extension(target)===extension(file.name)){
           const copy=renamed(file,target);
           const next=entries.map(x=>x===entry?copy:x.file);
@@ -182,7 +188,7 @@
           const stem=input.slice(0,-ext.length);
           if (!stem.trim() || stem.trim()!==stem || stem.endsWith('.'))
             return reject('請輸入完整檔名。');
-          const name=stem+ext;
+          const name=uniqueName(stem+ext,items,item);
           if (name===item.file.name) { edit.value=name;return; }
           const candidate=renamed(source,name);
           const next=files();

@@ -544,13 +544,19 @@ test('登入續填 · 已開登入頁不另開分頁，回同頁後核對來源�
   assert.equal(w.sent('NTPC_PROBE').length,1);
   assert.ok(!JSON.stringify(w.sent('NTPC_PROBE')).includes('示範公告'));
 });
-for(const reason of ['來源換案','三分鐘','分頁關閉','兩份後台','其他模組','非本站','重複登入頁','未開新稿']){
+test('校網登入超過三分鐘仍接續試填一次',async t=>{
+  const w=loginFixture(t);
+  w.afterLogin=()=>{w.now+=600000;};
+  assert.equal((await w.start()).ok,true);
+  assert.equal(w.sent('NTPC_FILL').length,1);
+});
+for(const reason of ['來源換案','分頁關閉','兩份後台','其他模組','非本站','重複登入頁','未開新稿']){
   test('登入續填 · '+reason+' 不交付內文',async t=>{
     const w=loginFixture(t);
     if(reason==='重複登入頁')w.logins.push({id:18,url:loginPage});
     w.afterLogin=()=>{
       if(reason==='來源換案')w.current=()=>({ok:false});
-      if(reason==='三分鐘')w.now+=180000;
+
       if(reason==='分頁關閉')w.pages=[];
       if(reason==='兩份後台')w.pages.push({id:17,url:school});
       if(reason==='其他模組')w.pages[0].url=school+'#other';
@@ -622,7 +628,7 @@ for(const scenario of ['兩個舊頁','含已填稿','舊頁後新頁轉登入',
       return probe(msg);
     };
     const result=await w.start();
-    const reject=scenario==='登入後多開一頁'||scenario==='登入時效已過';
+    const reject=scenario==='登入後多開一頁';
     assert.equal(result.ok,!reject,result.message);
     assert.equal(created,1);
     assert.deepEqual(w.sent('NTPC_FILL').map(m=>m.tab),reject?[]:[8]);

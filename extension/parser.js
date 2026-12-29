@@ -985,8 +985,8 @@
       const result = renameAttachment(file, g, {order:i+1, total:names.length, ordered, unmatched, appendFileType});
       const ext = result.match(/\.[a-z0-9]+$/i)?.[0] || '';
       const stem = result.slice(0, result.length - ext.length);
-      let out = result, suffix = 2;
-      while (used.has(nameKey(out))) out = stem.slice(0, 90) + '（' + suffix++ + '）' + ext;
+      let out = result, suffix = 1;
+      while (used.has(nameKey(out))) out = stem.slice(0, 90) + ' (' + suffix++ + ')' + ext;
       used.add(nameKey(out));
       return out;
     });
@@ -1131,8 +1131,8 @@
         const stem = title.replace(/\.pdf$/i,'').replace(/^[. ]+|[. ]+$/g,'')
           .replace(/\.{2,}|[\x00-\x1f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,'_');
         const ext = name.slice(-4);
-        let candidate = stem + ext, suffix = 2;
-        while (used.has(nameKey(candidate))) candidate = stem + '（' + suffix++ + '）' + ext;
+        let candidate = stem + ext, suffix = 1;
+        while (used.has(nameKey(candidate))) candidate = stem + ' (' + suffix++ + ')' + ext;
         if (acceptable && !acceptable(candidate)) continue;
         used.add(nameKey(candidate));
         names[i] = candidate;

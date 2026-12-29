@@ -84,12 +84,12 @@ test('校網附件檔名只提醒，保留原檔供發布者決定',t=>{
   }
 });
 
-test('擋下空檔、重名、危險格式', (t) => {
+test('接受重名，擋下空檔和危險格式', (t) => {
   const { w, review, file } = fixture(t);
   for (const name of ['示範.di', '巨集.docm', '簡章.exe.pdf', '../說明.pdf', '圖示.svg']) {
     assert.equal(review([file(name)]).ok, false, name);
   }
-  assert.ok(!review([file('海報.pdf'), file('海報.PDF')]).ok);
+  assert.ok(review([file('海報.pdf'), file('海報.PDF')]).ok);
   assert.ok(!review([file('簡章.pdf', 'text/html')]).ok);
   assert.ok(!review([new w.File([], '空檔.pdf')]).ok);
   assert.ok(!review([{ name: '簡章.pdf', size: 1 }]).ok);
@@ -166,6 +166,8 @@ test('正式操作每欄只配置一檔，依序核對，同名同大小重建�
     assert.equal(byIndex(i).files.length, 1);
     assert.equal(byIndex(i).files[0], files[i]);
   }
+  byIndex(0).replaceWith(byIndex(0).cloneNode(true));
+  assert.ok(res.verify());assert.equal(byIndex(0).files[0],files[0]);
   byIndex(0).files = [file('議程.pdf')];
   assert.ok(res.verify());
   byIndex(0).files = [file('其他.pdf')];

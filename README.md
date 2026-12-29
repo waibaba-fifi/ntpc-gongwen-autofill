@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.147　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.148　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -240,7 +240,7 @@
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .146 升級至 1.9.63.147，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .147 升級至 1.9.63.148，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

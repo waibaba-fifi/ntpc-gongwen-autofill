@@ -30,7 +30,6 @@
     if (!files.length) return { ok: true, message: '無附件。', warnings: [] };
     const parser = root.GongwenParser;
     if (!root.File || !parser?.checkAttachmentA11y) return fail('附件檢查未就緒，請先停止。');
-    const seen = new Set();
     for (const file of files) {
       if (!(file instanceof root.File) || !Number.isSafeInteger(file.size) || file.size <= 0) {
         return fail('附件為空檔或不是有效的檔案，請重新選取。');
@@ -41,8 +40,6 @@
           !allowed.test(file.name) || disguised.test(compact) || /html|script|svg|executable|macroenabled|msdownload/i.test(file.type)) {
         return fail('檔名或格式不適合公告，請選擇文件、圖片或壓縮檔。');
       }
-      if (seen.has(name)) return fail('附件檔名重複，請確認內容及檔名。');
-      seen.add(name);
     }
     // 檔名只是一層篩檢，仍須由本人逐件核對公開範圍。
     const { summary } = parser.checkAttachmentA11y(files);
@@ -267,6 +264,12 @@
         if (!now || now.fields.length<selected.length || expected.slice(now.fields.length).some(Boolean)) return false;
         return now.fields.every((input, i) => {
           if (!expected[i]) return !input.files.length && !input.value;
+          if(input!==state.fields[i] && !input.files.length && !input.value){
+            const transfer=new root.DataTransfer();
+            transfer.items.add(expected[i]);
+            input.files=transfer.files;
+            state.fields[i]=input;
+          }
           const actual = input.files[0];
           return input.files.length === 1 && actual &&
             actual.name === expected[i].name && actual.size === expected[i].size;

@@ -47,7 +47,7 @@
    const slots=new Map();
    for(const [slot,group] of aliases.entries())for(const name of group){
      const key=normal(name);
-     if(slots.has(key) && slots.get(key)!==slot)return {reason:'ambiguous'};
+     if(slots.has(key))continue;
      slots.set(key,slot);
    }
    // 舊檔可能只用來源檔名。若來源名恰好是另一個新檔名，優先採用整案配對的結果。
@@ -62,16 +62,13 @@
        if(!slots.has(key))slots.set(key,i);
      });
    }
-   // 「說明 (1).pdf」可能是原檔名，也可能是 Chrome 替「說明.pdf」加的編號。
-   // 兩個名稱能指向不同檔時先停止，避免將其中一份當成另一份的副本。
-   for(const [name,slot] of slots){
-     const other=slots.get(bare(name));
-     if(other!==undefined && other!==slot)return {reason:'ambiguous'};
-   }
+   // 先依完整名稱配對，再處理下載副本的序號。
    const folders=[];
    for await(const [month,monthDir] of dir.entries()){
      if(monthDir.kind!=='directory'||!/^\d{2,3}年\d{2}月$/.test(month))continue;
-     for(const entry of targets)try{folders.push({node:await monthDir.getDirectoryHandle(entry),path:'公文/'+month+'/'+entry});}
+     const candidates=new Set(targets);
+     if(monthDir.entries)for await(const [name,node] of monthDir.entries())if(node.kind==='directory' && name.startsWith(no+'_'))candidates.add(name);
+     for(const entry of candidates)try{folders.push({node:await monthDir.getDirectoryHandle(entry),path:'公文/'+month+'/'+entry});}
      catch(e){if(e.name!=='NotFoundError')throw e;}
    }
    let reusePath;
@@ -98,13 +95,14 @@
      if(!group.length){files.push(null);continue;}
      group.sort((a,b)=>b.lastModified-a.lastModified);
      const best=group[0];
-     if(group.some(other=>other.size!==best.size))return {reason:'ambiguous'};
+     if(group.some(other=>other.size!==best.size)){files.push(null);continue;}
      // 路徑與檔名相同但內容有不同版本時，不能用修改日期猜測。
      const bytes=new Uint8Array(await best.arrayBuffer());
+     let conflict=false;
      for(const other of group.slice(1)){
-       if(!new Uint8Array(await other.arrayBuffer()).every((b,i)=>b===bytes[i]))return {reason:'ambiguous'};
+       if(!new Uint8Array(await other.arrayBuffer()).every((b,i)=>b===bytes[i])){conflict=true;break;}
      }
-     files.push({name:best.name,b64:encode(bytes)});
+     files.push(conflict?null:{name:best.name,b64:encode(bytes)});
    }
    // 同案沿用對應決行狀態的歷程，不比對簽核時間。
    let history;

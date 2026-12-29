@@ -65,12 +65,12 @@
 
   function sameRow(item, expected, isCurrent) {
     try {
-      const {tr,numberCell,link,docNo,subject,date,role} = expected;
+      const {docNo,role} = expected;
       if (!root.chrome?.runtime?.id || !isCurrent()) return false;
+      const {tr,numberCell,link}=item;
       const style = root.getComputedStyle(link);
       return tr.isConnected && tr.contains(numberCell) && numberCell.contains(link) &&
-        item.tr === tr && item.numberCell === numberCell && item.link === link &&
-        item.docNo === docNo && item.subject === subject && item.date === date &&
+        item.docNo === docNo &&
         (item.role == null || item.role === role) &&
         /^\d{10}$/.test(docNo) && link.textContent.trim() === docNo &&
         !link.closest('[hidden],[inert],[disabled],[aria-hidden=true],[aria-disabled=true],.disabled,.k-disabled') &&
@@ -181,7 +181,7 @@
           if (response?.ok !== true || !Number.isSafeInteger(response.startedAt) ||
               response.startedAt < launched || !current() || response.startedAt > last) return cancel();
           startedAt = response.startedAt;
-          if(response.reuse!==true)return link.click();
+          if(response.reuse!==true)return item.link.click();
           if(filesOnly)return;
           return api.sendMessage({type:'GWL_REUSE',nonce:job.nonce}).then(r=>{
             if(!r?.ok && !done)cancel();

@@ -97,10 +97,10 @@ const makeRow=(name,role='承',id=no)=>'<li class="doc-sub-list-item style-7"><s
   '<a href="/SPEED30/EditorFileIO/Download/sample/?docNumber='+id+'&amp;Sequence='+encodeURIComponent(name)+'&amp;fileName='+encodeURIComponent(name)+'">手打簡稱</a></span>'+
   '<span class="doc-sub-list-btn-list"><button class="icon-download" type="button"></button></span></li>';
 const a='研習課程表.pdf',b='說明資料.pdf',extra='其他資料.pdf';
-for(const kind of ['已夾回','下載區補件','補件時同案補排','下載區失效','內會參考附件','無下載區','下載區同名','同名兩筆'])test('承辦存檔原函與參考附件 · '+kind,async t=>{
+for(const kind of ['部分失效','已夾回','下載區補件','補件時同案補排','下載區失效','內會參考附件','無下載區','下載區同名','同名兩筆'])test('承辦存檔原函與參考附件 · '+kind,async t=>{
   const local=['內會參考附件','無下載區','下載區同名','同名兩筆'].includes(kind);
   const f=sample(t,makeRow(a,local?'參':'承')+makeRow(extra,'會')+(kind==='已夾回'?makeRow(b):'')+
-    (kind==='同名兩筆'?makeRow(a,'核').replace('Sequence=', 'Sequence=2'):'')+makeRow('其他案件.pdf','會','1159900009'),kind==='下載區同名'?[a]:[a,b]);
+    (kind==='同名兩筆'?makeRow(a,'核').replace('Sequence=', 'Sequence=2'):'')+makeRow('其他案件.pdf','會','1159900009'),kind==='下載區同名'?[a]:kind==='部分失效'?[a,'失效件.pdf',b]:[a,b]);
   if(kind==='無下載區'||kind==='同名兩筆')f.q('[data-before="附件："]').textContent='詳見說明';
   const {doc,w,calls}=f;
   doc.body.insertAdjacentHTML('afterbegin','<ul class="nav-list"><li><a id="navtop-dropdownmenulink">檔案處理</a>'+
@@ -110,6 +110,7 @@ for(const kind of ['已夾回','下載區補件','補件時同案補排','下載
   const bytes=[],send=w.chrome.runtime.sendMessage;
   w.chrome.runtime.sendMessage=async msg=>{
     if(['內會參考附件','下載區失效'].includes(kind) && msg.type==='GW_PORTAL_OPEN')return {ok:false};
+    if(kind==='部分失效' && msg.type==='GW_PORTAL_READ' && msg.name==='失效件.pdf')return {ok:false};
     if(kind==='補件時同案補排' && msg.type==='GW_PORTAL_OPEN')f.src.append('頁次 1');
     if(msg.type==='GWL_FILE_BYTES')bytes.push(msg.name);
     return send(msg);
@@ -120,9 +121,9 @@ for(const kind of ['已夾回','下載區補件','補件時同案補排','下載
   assert.ok(steps.some(s=>s.includes('匯出原函')));
   assert.ok(result.pdf,result.note);
   assert.equal(count,1);
-  assert.equal(result.outside,['下載區失效','內會參考附件'].includes(kind));
-  assert.deepEqual(bytes,kind==='同名兩筆'?[a,extra,'研習課程表（2）.pdf']:local||kind==='下載區失效'?[a,extra]:[a,b,extra]);
-  const expected=kind.includes('補件')?1:0;
+  assert.equal(result.outside,['部分失效','下載區失效','內會參考附件'].includes(kind));
+  assert.deepEqual(bytes,kind==='同名兩筆'?[a,extra,'研習課程表 (1).pdf']:local||kind==='下載區失效'?[a,extra]:[a,b,extra]);
+  const expected=kind.includes('補件')||kind==='部分失效'?1:0;
   assert.equal(calls.filter(c=>c==='GW_PORTAL_READ').length,expected);
   assert.equal(calls.filter(c=>c==='GW_PORTAL_OPEN').length,['下載區失效','內會參考附件','無下載區','同名兩筆'].includes(kind)?0:1);
 });
@@ -264,16 +265,18 @@ test('下載區同名不同連結各取一份，同網址不重抓，大檔跨 2
   w.AbortSignal=AbortSignal;
   w.btoa=text=>Buffer.from(text,'latin1').toString('base64');
   doc.body.innerHTML='<table>'+[1,2,2].map(i=>'<tr><td>計畫.pdf</td><td><a href="'+base+'Download.aspx?item='+i+'">下載</a></td></tr>').join('')+'</table>';
+  doc.querySelector('tbody').insertAdjacentHTML('beforeend','<tr><td>手動件.pdf</td><td><button>下載</button></td></tr>');
   let listener;
   const runtime={id:'demo',onMessage:{addListener:f=>listener=f},sendMessage:async m=>{
     if(m.type==='GW_PORTAL_HELLO')return {ok:true,id:'job'};
-    assert.deepEqual([...m.names],['計畫.pdf','計畫（2）.pdf']);return {ok:true};
+    assert.deepEqual([...m.skipped],['手動件.pdf']);
+    assert.deepEqual([...m.names],['計畫.pdf','計畫 (1).pdf']);return {ok:true};
   }};
   await w.GW_NTPC_PORTAL.run(doc,runtime);
   const large=Buffer.alloc(24*1024*1024+17,77);data.copy(large);
   const calls=[];
   w.fetch=async url=>{calls.push(url);return new Response(url.endsWith('=1')?large:data);};
-  for(const [name,expected] of [['計畫.pdf',large],['計畫（2）.pdf',data]]){
+  for(const [name,expected] of [['計畫.pdf',large],['計畫 (1).pdf',data]]){
     let offset=0;
     for(;;){
       const response=await new Promise(reply=>listener({type:'GW_PORTAL_BYTES',id:'job',name,offset},{id:'demo'},reply));

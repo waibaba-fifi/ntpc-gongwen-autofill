@@ -207,16 +207,17 @@
         if (!Array.isArray(list)) return [];
         for (const entry of list) {
           const {tr,link,numberCell,wrap,docNo,subjectCell,dueCell} = entry;
-          const subject = clean(entry.subject), date = clean(entry.date);
+          const subject = subjectCell ? read(subjectCell) : clean(entry.subject);
+          let date=clean(entry.date);
           if (tr?.ownerDocument !== doc || !tr.isConnected || tr.closest('[hidden],[aria-hidden=true],[inert],[aria-busy=true]') ||
               !tr.contains(numberCell) || wrap.parentNode!==numberCell || !numberCell.contains(link) ||
               typeof docNo!=='string' || !/^\d{10}$/.test(docNo) || read(link)!==docNo || ids.has(docNo) ||
-              !subject || (subjectCell && (!tr.contains(subjectCell) || read(subjectCell)!==subject))) return [];
+              !subject || (subjectCell && !tr.contains(subjectCell))) return [];
           if (dueCell && date && date !== '待核對') {
             if (!tr.contains(dueCell)) return [];
             const present = [...dueCell.childNodes].filter(n=>!n.classList?.contains('gw-due-pill'))
               .map(n=>n.nodeName==='BR' ? ' ' : n.innerText ?? n.textContent).join('');
-            if (clean(present)!==date) return [];
+            date=clean(present);
           }
           ids.add(docNo);
           items.push({tr,link,wrap,docNo,subject,date,entry});
@@ -225,10 +226,6 @@
       } catch { return []; }
     }
     const same = (first,item) => first && ['tr','link','wrap','docNo','subject','date'].every(k=>first[k]===item[k]);
-    const still = item => {
-      const row = rows.get(item.wrap);
-      return row && (row.host ? row.host.parentNode===item.wrap : ['承辦','已決待歸','待審核','會辦陳核'].includes(lastTab)) && same(row.item,item);
-    };
     // 承辦列保持三個主要操作。上方選單按畫面順序列案，換頁、換列即撤銷原入口。
     function moreTools(items,page) {
       if (more && more.host.parentNode===tools && items.length===more.items.length &&
@@ -245,7 +242,7 @@
       const label=item=>item.docNo+'｜'+item.subject+'（限辦 '+item.date+'）';
       for (const item of items) add(picker,'option','',label(item)).value=item.docNo;
       const previous=old?.items[old.picker.selectedIndex];
-      if (previous && items.some(item=>same(previous,item))) {
+      if (previous && items.some(item=>previous.docNo===item.docNo)) {
         picker.value=previous.docNo;
         host.open=old.host.open;
       }
@@ -253,9 +250,9 @@
       const selected=()=>{
         const option=picker.options[picker.selectedIndex], item=items[picker.selectedIndex];
         if (ended || host!==more?.host || !host.isConnected || !bar.isConnected ||
-            !item || option.value!==item.docNo || option.textContent!==label(item) ||
-            tab(doc)!==page || !still(item)) return null;
-        return rows.get(item.wrap);
+            !item || option.value!==item.docNo || tab(doc)!==page) return null;
+        const latest=current().find(x=>x.docNo===item.docNo);
+        return latest && rows.get(latest.wrap);
       };
       if(openMail){
         const mail=add(actions,'button','gw-ntpc-mail','轉寄與日曆');
@@ -295,12 +292,11 @@
     async function copy(row,kind) {
       if (copying || !tools.isConnected || (row?.host && (row.group.hidden || settings.odisHidden))) return;
       const items = current(), page = tab(doc);
-      if (lastTab!==page || !items.length || items.length!==rows.size || !items.every(still) ||
-          (row && rows.get(row.wrap)!==row)) {
+      const item=row && items.find(x=>x.docNo===row.item.docNo);
+      if (lastTab!==page || !items.length || (row && !item)) {
         text(status,'清單已變更，請重新核對後再複製。');
         return;
       }
-      const item = row?.item;
       const payload = !item ? pageSummary(page,items) : kind==='number' ? item.docNo :
         kind==='subject' ? item.subject : item.docNo + '｜' + item.subject;
       copying = true;

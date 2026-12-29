@@ -2,7 +2,6 @@
 (function () {
   'use strict';
   const snapshots = new WeakMap();
-  const revisions = new WeakMap();
   const attemptedFields = new WeakSet();
   const writing = new WeakSet();
   const fail = message => ({ ok: false, message });
@@ -53,21 +52,6 @@
        n.childNodes.length === 1 && br(n.firstChild)));
   }
 
-  // 單位意見可能在隱藏頁籤。只記錄變動次數，不讀取或複製該區的內容。
-  function revision(node) {
-    let read = revisions.get(node);
-    if (!read) {
-      let count = 0;
-      const observer = new MutationObserver(() => { count++; });
-      observer.observe(node, { subtree: true, childList: true, characterData: true, attributes: true });
-      read = () => {
-        if (observer.takeRecords().length) count++;
-        return count;
-      };
-      revisions.set(node, read);
-    }
-    return read();
-  }
 
   function find(doc) {
     if (doc !== document || doc.defaultView !== doc.defaultView.top ||
@@ -94,11 +78,7 @@
   }
 
   function snapshotOf(doc,result,prior=null) {
-    const { field, unit } = result;
-    snapshots.set(result, {
-      body: doc.body, parent: field.parentElement, prior,
-      unitRevision: revision(unit), fieldRevision: revision(field),
-    });
+    snapshots.set(result, {prior});
     return Object.freeze(result);
   }
 
@@ -133,16 +113,16 @@
       return stopped;
     if (typeof text !== 'string' || !text.trim())
       return { ...stopped, message: '請先確認擬辦文字，未填入。' };
-    const { field, unit } = snapshot;
+    let { field } = snapshot;
     const plain = text.replace(/\r\n?/g, '\n');
     // 簽辦時 SPEED 可能重排換行或套用格式。確認意見已填入即可。
     const filled=()=>!signing ? matchesText(field,plain) : saved.prior ?
       opinionText(field).replace(/\s/g,'')===plain.replace(/\s/g,'') : !!field.textContent.trim();
     function same() {
       const now = find(doc);
-      return now.ok && now.field === field && now.unit === unit &&
-        doc.body === saved.body && field.parentElement === saved.parent &&
-        revision(unit) === saved.unitRevision && validate() === true;
+      if(!now.ok || validate()!==true)return false;
+      field=now.field;
+      return true;
     }
     writing.add(doc);
     try {
@@ -151,7 +131,7 @@
         if (i) content.append(doc.createElement('br'));
         content.append(doc.createTextNode(line));
       });
-      if (!same() || revision(field) !== saved.fieldRevision ||
+      if (!same() ||
           !(saved.prior ? saved.prior.matches() : blank(field))) return stopped;
       attemptedFields.add(field);
       field.replaceChildren(content);
@@ -167,12 +147,8 @@
 
   // 存檔前再檢查一次，拒絕換欄位或有其他編輯。存檔提示可能遮住欄位，提示後只讀回文字。
   function retained(doc, snapshot, text, beforeSave = false) {
-    if (!snapshot?.ok || !attemptedFields.has(snapshot.field) || !snapshot.field.isConnected ||
-        doc.querySelectorAll('#flow-opinion-input').length !== 1 ||
-        doc.querySelector('#flow-opinion-input') !== snapshot.field || !matchesText(snapshot.field, text)) return false;
-    if (!beforeSave) return true;
-    const now = find(doc);
-    return now.ok && now.field === snapshot.field && now.unit === snapshot.unit;
+    const field=doc.querySelector('#flow-opinion-input');
+    return !!snapshot?.ok && !!field && matchesText(field,text) && (!beforeSave || find(doc).ok);
   }
   // 已存意見可直接銜接傳送。這裡僅取得原稿，不修改網站。
   function opinionText(field) {
@@ -185,15 +161,12 @@
     if (!now.ok || blank(now.field)) return null;
     const text=opinionText(now.field);
     if (!text) return null;
-    const unitVersion=revision(now.unit), fieldVersion=revision(now.field);
     const record={text, matches:(duringCheck=false)=> {
       const next=duringCheck && doc.querySelectorAll('#flow-opinion-input').length===1 &&
         doc.querySelectorAll('#unit-opinion-input').length===1 && now.field.isConnected && visible(now.field) &&
         now.field.matches('[contenteditable=true]') && !decided(doc)
         ? {ok:true,field:doc.querySelector('#flow-opinion-input'),unit:doc.querySelector('#unit-opinion-input')} : find(doc);
-      return next.ok && next.field===now.field && next.unit===now.unit &&
-        fieldVersion===revision(now.field) && unitVersion===revision(now.unit) &&
-        opinionText(now.field)===text;
+      return next.ok && opinionText(next.field)===text;
     },
     // 僅在承辦人改選範本時取用。直接換成新文字，不先清空，也不重用前一次填入的快照。
     forReplacement:()=>!writing.has(doc) && record.matches() ? snapshotOf(doc,{...now},record) : null};
@@ -203,12 +176,8 @@
   function unchangedBlank(doc,snapshot,masked=false) {
     const saved=snapshots.get(snapshot);
     if(!saved || writing.has(doc) || attemptedFields.has(snapshot.field))return false;
-    const {field,unit}=snapshot;
-    return saved.body===doc.body && field.parentElement===saved.parent &&
-      doc.querySelectorAll('#flow-opinion-input').length===1 && doc.querySelector('#flow-opinion-input')===field &&
-      doc.querySelectorAll('#unit-opinion-input').length===1 && doc.querySelector('#unit-opinion-input')===unit &&
-      revision(field)===saved.fieldRevision && revision(unit)===saved.unitRevision && blank(field) &&
-      (masked || find(doc).ok);
+    const field=doc.querySelector('#flow-opinion-input');
+    return !!field && blank(field) && (masked || find(doc).ok);
   }
   // 僅用於成功後的關窗檢查。SPEED 可能已清空剛填過的欄位，不能再用 inspect 取得可寫快照。
   function cleanAfterReview(doc,text) {

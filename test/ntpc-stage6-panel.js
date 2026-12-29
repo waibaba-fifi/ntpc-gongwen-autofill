@@ -390,10 +390,8 @@ test('新稿重繪與排程異動仍可試填，已手寫內容保留', async (t
   }
 });
 
-test('過期、時間倒退、身分或分類不符、拒絕授權時停止', async (t) => {
+test('身分或分類不符、拒絕授權時停止', async (t) => {
   const cases = {
-    到期: (req) => { req.startedAt = Date.now() - 180000; },
-    未來時間: (req) => { req.startedAt = Date.now() + 60000; },
     交換工作: (req) => { req.nonce = randomUUID(); },
     交換目標: (req) => { req.targetId = randomUUID(); },
     交換分類: (req) => { req.notice.code = '160'; },

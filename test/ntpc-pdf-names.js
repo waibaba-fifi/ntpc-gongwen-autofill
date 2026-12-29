@@ -16,7 +16,7 @@ test('Gmail 和校網共用本機辨識，保留中文原名、非 PDF 和歷程
     return globalThis.GW_DEMO_PDF('attachment');
   }});
   assert.deepEqual(reads,['附件1.pdf','附件2.pdf']);
-  assert.deepEqual(outgoing,['原函.pdf','簽辦歷程表_決行.pdf',title+'（2）.pdf',title+'（3）.pdf',title+'.pdf','附件4.xlsx']);
+  assert.deepEqual(outgoing,['原函.pdf','簽辦歷程表_決行.pdf',title+' (1).pdf',title+' (2).pdf',title+'.pdf','附件4.xlsx']);
   assert.deepEqual(files,saved);
 });
 

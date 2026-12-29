@@ -283,10 +283,15 @@
     (tab.openerTabId==null || tab.openerTabId===j.source);
   // 重載須同一來源與新的文件時間。未重載的原頁另核對本次領取碼。
   const validParent=(t,j)=>parentOK(t,j) && (!j.reloaded.has(t.id) || t.openerTabId===j.source);
+  function openedByList(j,tabs){
+    const found=tabs.filter(t=>j.createdTabs.has(t.id) && at(t.url,editor));
+    const own=found.filter(t=>j.createdTabs.get(t.id));
+    return own.length===1?own:found;
+  }
   async function unique(j) {
     const tabs=await chrome.tabs.query({url:[editor,editor+'?*']});
     if(!live(j)) return false;
-    const found=tabs.filter(t=>j.createdTabs.has(t.id) && at(t.url,editor));
+    const found=openedByList(j,tabs);
     const t=found[0];
     return found.length===1 && t.id===j.target && validParent(t,j) &&
       !t.pendingUrl && !t.discarded && !t.frozen && t.status!=='loading';
@@ -300,7 +305,7 @@
         if(!live(j))return false;
         const tabs=await chrome.tabs.query({url:[editor,editor+'?*']});
         if(!live(j))return false;
-        const found=tabs.filter(t=>j.createdTabs.has(t.id) && at(t.url,editor));
+        const found=openedByList(j,tabs);
         if(found.length>1){clear(j,'duplicate');return false;}
         const tab=found[0];
         if(!tab || tab.id!==j.target || !validParent(tab,j) || tab.discarded || tab.frozen)return false;
@@ -355,7 +360,11 @@
       } catch { /* 編輯器可能仍在載入。 */ }
       return null;
     }));
+    j.beforeOpen??=new Set(tabs.map(t=>t.id));
     const chosen=found.filter(Boolean);
+    const own=chosen.filter(x=>x.opener===j.source), fresh=own.filter(x=>!j.beforeOpen.has(x.tab));
+    if(fresh.length===1)return fresh[0];
+    if(own.length===1)return own[0];
     return chosen.length===1?chosen[0]:chosen.length>1?{multiple:true}:null;
   }
   async function beginFiles(j,watch) {

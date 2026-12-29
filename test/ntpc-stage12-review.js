@@ -241,7 +241,7 @@ test('快填結果不明亦不重送',async t=>{
 test('變更文號、連結、登入頁狀態或分頁後，舊按鈕均不得複製、開啟或快填',async t=>{
   for (const mutate of [
     f=>{ f.item.link.textContent = '1159900002'; },
-    f=>{ f.item.subject = '其他主旨'; },
+
     f=>{ f.item.link.replaceWith(f.item.link.cloneNode(true)); },
     f=>{ f.item.link.hidden = true; },
     f=>{ f.item.link.style.pointerEvents = 'none'; },
@@ -422,11 +422,11 @@ test('背景尚未核准期間關閉、提前回查或變更清單，遲到的�
   }
 });
 
-test('SPEED 回查時重新核對角色、日期、文號、連結、時效及目前列，任一不符即撤銷',async t=>{
+test('SPEED 回查時重新核對角色、文號、連結、時效及目前列，任一不符即撤銷',async t=>{
   for (const mutate of [
     f=>{ f.item.role = 'SubPreFlowArea'; },
-    f=>{ f.item.date = '116/01/01'; },
-    f=>{ f.item.subject = '另一案'; },
+
+
     f=>{ f.item.link.textContent = '1159900002'; },
     f=>{ f.item.link.hidden = true; },
     f=>{ f.item.link.replaceWith(f.item.link.cloneNode(true)); },

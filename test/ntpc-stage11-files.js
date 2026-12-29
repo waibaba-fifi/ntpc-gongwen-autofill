@@ -320,7 +320,7 @@ test('無附件僅匯出原函，同名附件按各自的下載按鈕各一次',
     const f=setup(t,{side});
     await f.dispose.requestAll(()=>true);
     assert.deepEqual(f.clicked,side?['files','files-pdf',key1,key1]:['files','files-pdf']);
-    if(side)assert.match(f.container.textContent,/示範甲檔（2）/);
+    if(side)assert.match(f.container.textContent,/示範甲檔 \(1\)/);
     else assert.match(f.status(),/側欄未列出來文附件/);
   }
 });

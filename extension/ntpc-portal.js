@@ -4,7 +4,7 @@
   const base='https://doc2-attach.ntpc.gov.tw/ntpc_sodatt/';
   const here=url=>{try{const u=new URL(url);return u.origin==='https://doc2-attach.ntpc.gov.tw' &&
     !u.username && !u.password && u.pathname.toLowerCase().startsWith('/ntpc_sodatt/');}catch{return false;}};
-  const allowed=name=>typeof name==='string' && name.length<=220 && !/[/\\:*?"<>|\x00-\x1f]|\.\./.test(name) &&
+  const allowed=name=>typeof name==='string' && !/[/\\:*?"<>|\x00-\x1f]|\.\./.test(name) &&
     /^[^.].*\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name);
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const fail={ok:false};
@@ -37,7 +37,7 @@
       if(sender.frameId!==0 || !sender.tab?.id || !sender.documentId)return fail;
       if(m.type==='GW_PORTAL_OPEN'){
         if(!editor(sender) || !/^\d{10}$/.test(m.no) || !/^\d{10}[A-Z0-9]?$/i.test(m.post) ||
-           !/^\d{3}[A-Z0-9]{6}$/i.test(m.token) || [...jobs.values()].some(j=>j.owner===sender.documentId))return fail;
+           !/^[A-Z0-9_-]+$/i.test(m.token) || [...jobs.values()].some(j=>j.owner===sender.documentId))return fail;
         const tab=await tabs.create({url:base,active:false});
         return new Promise(reply=>{
           const j={tab:tab.id,owner:sender.documentId,editor:sender.tab.id,reply,no:m.no,post:m.post,
@@ -67,12 +67,11 @@
         return {ok:true,id:j.id,query};
       }
       if(m.type!=='GW_PORTAL_LIST' || m.id!==j.id || sender.documentId!==j.page)return fail;
-      if(!Array.isArray(m.names) || !m.names.length || !m.names.every(allowed) ||
-         new Set(m.names.map(n=>n.toLowerCase())).size!==m.names.length){finish(j);return fail;}
-      j.names=m.names;
+      j.names=Array.isArray(m.names)?m.names.filter(allowed):[];
+      if(!j.names.length){finish(j);return fail;}
       clearTimeout(j.timer);
       j.timer=setTimeout(()=>finish(j),Math.max(1,180000-(Date.now()-j.time)));
-      j.reply({ok:true,names:j.names,id:j.id});j.reply=null;
+      j.reply({ok:true,names:j.names,id:j.id,skipped:m.skipped||[]});j.reply=null;
       return {ok:true};
     }
     tabs.onRemoved?.addListener(id=>{
@@ -102,16 +101,17 @@
          !/下載|download/i.test([a.textContent,a.title,a.getAttribute('aria-label'),a.querySelector('img')?.alt,u.pathname].join(' '))))continue;
       if(urls.has(u.href))continue;
       urls.add(u.href);
-      let key=name,index=2;
-      while(used.has(key.toLowerCase()))key=name.replace(/\.[^.]+$/,ext=>'（'+index+++'）'+ext);
+      let key=name,index=1;
+      while(used.has(key.toLowerCase()))key=name.replace(/\.[^.]+$/,ext=>' ('+(index++)+')'+ext);
       used.add(key.toLowerCase());
       map.set(key,{url:u.href,a});
     }
-    // 同一表上混有無法自動下載的列時，不能把局部結果當成全部。
+    // 其餘無法直接下載的列留在原站，已取得的連結仍逐件處理。
+    map.skipped=[];
     for(const tr of doc.querySelectorAll('tr')){
-      if(!tr.getClientRects().length)continue;
-      const file=Array.from(tr.querySelectorAll(':scope > td'),td=>td.textContent.trim().normalize('NFC')).find(allowed);
-      if(file && !map.has(file) && tr.querySelector('button,input[type=button],a[href^="javascript:"]'))return null;
+      if(!tr.getClientRects().length || [...tr.querySelectorAll('a[href]')].some(a=>urls.has(a.href)))continue;
+      const name=Array.from(tr.querySelectorAll(':scope > td'),td=>td.textContent.trim()).find(allowed);
+      if(name)map.skipped.push(name);
     }
     return map;
   }
@@ -151,7 +151,7 @@
       if(s.id===api.id && !s.tab && m?.type==='GW_PORTAL_FINISH' && m.id===task.id && !touched)reply({id:task.id});
       return false;
     });
-    const list=names=>api.sendMessage({type:'GW_PORTAL_LIST',id:task.id,names});
+    const list=(names,skipped=[])=>api.sendMessage({type:'GW_PORTAL_LIST',id:task.id,names,skipped});
     const initial=scan(doc);
     if(task.query){
       const form=doc.querySelector('form#frmMain');
@@ -174,7 +174,7 @@
             if(touched || s.id!==api.id || s.tab || m?.type!=='GW_PORTAL_BYTES' || m.id!==task.id)return false;
             read(result.get(m.name),m.name,doc,m.offset).then(reply,()=>reply(fail));return true;
           });
-          return list([...result.keys()]);
+          return list([...result.keys()],result.skipped);
         }
         last=key;
       }else last=null;

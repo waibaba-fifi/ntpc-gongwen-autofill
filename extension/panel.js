@@ -141,7 +141,6 @@
       if (snapshot.title.value || snapshot.body.value) return fail('已經有標題或詳細說明，不會覆寫。請另開空白新稿。');
       const targetId = crypto.randomUUID();
       pending = { nonce: msg.nonce, targetId, snapshot, opened: Date.now() };
-      setTimeout(() => { if (pending?.targetId === targetId) pending = null; }, 180000);
       return { ok: true, targetId };
     }
     // 只重讀欄位。已經開啟的新稿不再經過新增入口，待原站裝好編輯器才交接。
@@ -163,7 +162,7 @@
       filling = true;
       const s = job.snapshot;
       const state = s.state.slice();
-      const valid = () => pageActive && shared.fresh(job.opened) && shared.fresh(msg.startedAt) && same(s, state);
+      const valid = () => pageActive && same(s, state);
       let attachments;
       const verify = async consume => {
         if (!valid()) return false;
@@ -181,7 +180,7 @@
         const prepared = shared.prepare(msg.notice,labels);
         if (!prepared.ok) return prepared;
         const html = msg.notice.mode === 'html';
-        const heading=shared.rpageTitle(msg.notice.title);
+        const heading=shared.rpageTitle(prepared.title || msg.notice.title);
         const shortened=heading===msg.notice.title?'':'已縮短標題，請核對。';
         const writes = [[s.title, heading, '標題'], [s.body, prepared.value, '詳細說明']];
         if (writes.some(([el, v]) => el.maxLength >= 0 && v.length > el.maxLength)) return fail('超過後台欄位長度，請縮短公告後再試。');
@@ -215,7 +214,7 @@
         // 遺漏的附件另行提示。已通過核對的檔案先放進未公開稿，正式發布仍由 ready() 把關。
         if(incoming.files.length && files.review(incoming.files).ok){
           // 切換附件頁籤時基本資料會隱藏，回到原頁後再做完整比對。
-          const draft=()=>pageActive && here() && shared.fresh(msg.startedAt) && shared.fresh(job.opened) &&
+          const draft=()=>pageActive && here() &&
             s.form.isConnected;
           const result=await files.prepareSlots(s.form,incoming.files.length,draft,true);
           if(!valid())return partial();
@@ -453,7 +452,7 @@
     const intact=()=>!mismatch && (!staged || staged.verify());
     const sameDraft=()=>intact() && same(s,state,!!staged);
     let localPick=[];
-    const equalFiles=(a,b)=>a?.length===b.length && b.every((file,i)=>a[i]===file);
+    const equalFiles=(a,b)=>a?.length===b.length && b.every((file,i)=>a[i]===file || (a[i]?.name===file.name && a[i]?.size===file.size));
     const samePick=()=>equalFiles(input.files,localPick) && equalFiles(order?order.files():originals,selected);
     const scheduleOK=()=>expires.value>s.start && expires.validity.valid &&
       Date.parse(expires.value+':00+08:00')>Date.now();
@@ -563,6 +562,18 @@
     const choose = picked => {
       order?.destroy();
       order=null;
+      const used=new Set();
+      picked=picked.map(file=>{
+        let name=file.name, index=1;
+        const dot=name.lastIndexOf('.'), stem=dot>0?name.slice(0,dot):name, ext=name.slice(stem.length);
+        while(used.has(name.toLowerCase()))name=stem+' ('+(index++)+')'+ext;
+        used.add(name.toLowerCase());
+        if(name===file.name)return file;
+        const copy=new File([file],name,{type:file.type,lastModified:file.lastModified});
+        if(automatic.has(file))automatic.add(copy);
+        sources.set(copy,sources.get(file)||file);
+        return copy;
+      });
       originals=picked;
       fileList.replaceChildren();
       if (picked.length && globalThis.GW_NTPC_ATTACHMENT_ORDER) {

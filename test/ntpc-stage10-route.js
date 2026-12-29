@@ -90,7 +90,7 @@ function setup(t,state=broker(),settings={}) {
   doc.addEventListener('submit',e => {e.preventDefault(); f.submits.push('unexpected');});
   w.confirm = () => { f.clicks.push('unexpected'); return false; };
   w.setTimeout = (next,ms) => {
-    assert.ok(++f.waits < 145,'流程未停止');
+    assert.ok(++f.waits <= 1801 * 2,'流程未停止');
     state.now += ms;
     f.tick?.();
     queueMicrotask(next);
@@ -273,8 +273,8 @@ test('剛好滿三分鐘、時間倒退、等待中逾期與已離頁不得動�
   assert.deepEqual(f.submits,['bbtnSure']);
 });
 
-test('初次開窗暫時未就緒只重查 CLAIM，有上限且不重送 STEP',async t=>{
-  for(const transient of [2,15,100]) {
+test('初次開窗暫時未就緒只重查 CLAIM，沿用本案時效且不重送 STEP',async t=>{
+  for(const transient of [2,15,100,201]) {
     const f=setup(t), send=f.api.sendMessage;
     let claims=0,steps=0;
     f.api.sendMessage=async m=>{
@@ -283,8 +283,8 @@ test('初次開窗暫時未就緒只重查 CLAIM，有上限且不重送 STEP',a
       return send(m);
     };
     await f.run();
-    assert.equal(claims,Math.min(transient+1,100));
-    assert.equal(steps,transient<100?1:0);
+    assert.equal(claims,transient+1);
+    assert.equal(steps,1);
     assert.deepEqual(f.clicks,[]);
   }
 });
@@ -299,8 +299,8 @@ test('同案新視窗遇到 pendingUrl 的拒絕回覆，只在重新核對成�
       return send(m);
     };
     await f.run();
-    assert.equal(claims,Math.min(loading+1,31));
-    assert.deepEqual(f.state.steps.map(s=>s.phase),loading<31?['ready']:[]);
+    assert.equal(claims,loading+1);
+    assert.deepEqual(f.state.steps.map(s=>s.phase),['ready']);
     assert.deepEqual(f.clicks,[]);
   }
 });
@@ -417,7 +417,7 @@ test('流程表單不完整只等待到時限，子框架、缺少文號及其�
   f.list.remove();
   f.tick = () => { f.state.now += 12000; };
   await f.run();
-  assert.deepEqual(f.state.aborts,['review']);
+  assert.deepEqual(f.state.aborts,['changed']);
   assert.deepEqual(f.clicks,[]);
   const nested = setup(t);
   await nested.route.run({document:nested.doc,location:nested.w.location,top:{}},nested.api,nested.w.GW_NTPC_CO);

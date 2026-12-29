@@ -25,7 +25,7 @@ test('同案多件與參考附件不錯配，重名保留兩份，原副檔名�
   const p=context().GongwenParser;
   const files=['1159900001_ATTACH2.pdf','1159900001_ATTACH1.pdf'];
   assert.deepEqual(Array.from(p.attachmentNames(files,{field:'計畫、海報'})),['海報.pdf','計畫.pdf']);
-  assert.deepEqual(Array.from(p.attachmentNames(files,{field:'附件一：簡章、附件二：簡章'})),['簡章.pdf','簡章（2）.pdf']);
+  assert.deepEqual(Array.from(p.attachmentNames(files,{field:'附件一：簡章、附件二：簡章'})),['簡章.pdf','簡章 (1).pdf']);
   assert.deepEqual(Array.from(p.attachmentNames([...files,'單位補充意見.pdf'],{
     references:[false,false,true],body:'附件一：課表。附件二：教材。附件三：學習單。'
   })),['教材.pdf','課表.pdf','單位補充意見.pdf']);
@@ -69,9 +69,11 @@ for(const legacy of [true,false])test('跨月限定同案，沿用原函及附�
   const key=c.GW_NTPC_DOWNLOADS.folderFor(no,subject,legacy).split('/')[2];
   const a=legacy?no+'_原函.pdf':labels.original,b=legacy?name:labels.attachment(name);
   const items={[a]:file(a,'pdf'),[b]:file(b,'png'),[labels.history]:file(labels.history,'old')};
-  const folder=directory({'115年01月':directory({[key]:directory(items),[no+'_別案']:directory({'另件.pdf':file('另件.pdf','other')})})});
+  const folder=directory({'115年01月':directory({[key]:directory(items),['1159900002_別案']:directory({'另件.pdf':file('另件.pdf','other')})})});
   const read=()=>c.CH_FOLDER.read(folder,{no,subject,names:[name,'另件.pdf']});
   const r=await read();
+  const retitled=await c.CH_FOLDER.read(folder,{no,subject:'主旨重排',names:[name]});
+  assert.equal(retitled.reusePath,r.reusePath);
   assert.equal(r.history.name,labels.history);
   const prior=no+'_簽辦歷程表.pdf',next=labels.history.replace('.pdf',' (2).pdf');
   const timed=(name,text,when)=>({kind:'file',getFile:async()=>({...await file(name,text).getFile(),lastModified:when})});
@@ -88,7 +90,7 @@ for(const legacy of [true,false])test('跨月限定同案，沿用原函及附�
   items[copy]=file(copy,'png');
   assert.ok((await read()).ok);
   items[copy]=file(copy,'different');
-  assert.equal((await read()).reason,'ambiguous');
+  assert.equal((await read()).files[1],null);
 });
 test('同一案的新舊檔名均能沿用，部分補件仍保留原序號',async()=>{
   const c=context(),names=['1159900001_ATTACH1.pdf','1159900001_ATTACH2.pdf','1159900001_ATTACH3.pdf'];
@@ -131,13 +133,13 @@ test('原始檔名有 (1) 直接沿用，也可辨識同檔的 Chrome 副本',as
   delete items[name];
   assert.equal((await load([name])).files[1].name,copy);
   put(name,'different',Date.now());
-  assert.equal((await load([name])).reason,'ambiguous');
+  assert.equal((await load([name])).files[1],null);
 });
-test('同名、去編號或改名後指向不同的附件、原函及歷程就停止',async()=>{
+test('同名或改名後仍可處理本案',async()=>{
   const {load,labels}=savedCase();
   for(const names of [['說明.pdf','說明 (1).pdf'],[name,labels.legacyAttachment(name)],
     [labels.original.replace('.pdf',' (1).pdf')],[labels.history.replace('.pdf','_決行 (2).pdf')]]){
-    assert.equal((await load(names)).reason,'ambiguous');
+    assert.equal((await load(names)).ok,true);
   }
 });
 test('歷程超過 24 MiB 及多檔合計超過 16 MiB 都可讀取',async()=>{

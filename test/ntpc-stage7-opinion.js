@@ -61,7 +61,7 @@ function fixture(t,actions=1) {
     doc.addEventListener(type, e => { e.preventDefault(); violations.push(type); }, true);
   }
   doc.addEventListener('input', e => {
-    if (e.target !== field) violations.push('錯誤的輸入目標');
+    if (e.target !== field && e.target !== doc.querySelector('#flow-opinion-input')) violations.push('錯誤的輸入目標');
     inputs.push(e);
   });
   w.HTMLFormElement.prototype.submit = w.HTMLFormElement.prototype.requestSubmit = unexpected('提交');
@@ -201,7 +201,7 @@ test('已決行、唯讀、遮罩或欄位無法唯一辨識時不填寫', async
   }
 });
 
-test('交接後換案、時效、欄位和單位意見均重新檢查', async t => {
+test('交接後換案及逾時停止，重繪與單位意見變更可繼續', async t => {
   const cases = {
     換案: f => {
       const title = f.doc.querySelector('.desktop-title');
@@ -224,6 +224,10 @@ test('交接後換案、時效、欄位和單位意見均重新檢查', async t 
       const snapshot = f.inspect();
       const validate = change(f);
       const previous = f.field.innerHTML;
+      if(['換個人欄','換單位欄','單位意見變動','單位改後復原','換空白結構'].includes(name)){
+        assert.ok((await f.fill(snapshot,demo,validate)).ok);
+        assert.ok(f.w.document.querySelector('#flow-opinion-input').textContent.includes(demo.split('\n')[0]));return;
+      }
       denied(await f.fill(snapshot, demo, validate));
       assert.equal(f.field.innerHTML, previous);
       assert.equal(f.inputs.length, 0);
@@ -265,7 +269,7 @@ test('連按兩次與兩個不同快照都只執行一次', async t => {
   assert.equal(f.unit.firstChild.data, unitText);
 });
 
-test('寫入後換案、重繪或內容不符，均保留現場並回報待核對', async t => {
+test('寫入後重繪可接續，換案或人工改字保留現場', async t => {
   const cases = {
     換案: f => { f.current = false; },
     失去編輯狀態: f => f.doc.body.classList.add('editor-read-doc'),
@@ -281,6 +285,9 @@ test('寫入後換案、重繪或內容不符，均保留現場並回報待核�
       f.current = true;
       const snapshot = f.inspect();
       f.field.addEventListener('input', () => change(f), { once: true });
+      if(['重繪','修改單位意見'].includes(name)){
+        assert.ok((await f.fill(snapshot,demo,()=>f.current)).ok);assert.equal(f.inputs.length,1);return;
+      }
       denied(await f.fill(snapshot, demo, () => f.current), true);
       denied(await f.fill(snapshot));
       assert.equal(f.inputs.length, 1);

@@ -100,7 +100,7 @@ function isTarget(job, sender, targetId) {
 
 function live(job) {
   const age = Date.now() - job.startedAt;
-  return pendingPreview === job && age >= 0 && age < PREVIEW_TTL;
+  return pendingPreview === job && age >= 0 && (job.direct || age < PREVIEW_TTL);
 }
 
 const missingReceiver = err=>/Receiving end does not exist/i.test(err?.message||'');
@@ -218,7 +218,7 @@ async function resumeAfterLogin(job){
   // 跳轉時瀏覽器可能暫時沒有網址。只對已載入的後台查詢狀態，不向登入或過渡頁傳送案情。
   while(live(job)){
     let page=await chrome.tabs.get(job.targetTab).catch(()=>null);
-    if(!live(job) || (job.files && Date.now()-job.files.start>=PREVIEW_TTL))return false;
+    if(!live(job))return false;
     if(page && (page.id!==job.targetTab || page.discarded || !!page.incognito!==job.incognito))return false;
     if(page && ![page.url,page.pendingUrl].every(url=>atPage(url,job.home) || loginPage(job,url) || schoolTransition(job,url)))return false;
     // 有些登入流程另開後台。僅接手登入頁直接開出的唯一新分頁，排除本次之前的舊稿。
@@ -313,7 +313,7 @@ async function saveNoticeCopy(job){
   try{
     if(!src || !live(job) || !await copyPreference() || !await stillCurrent(job) ||
        !(await editorTabs({incognito:job.incognito},null,true))?.has(src.editor) ||
-       !live(job) || Date.now()<src.start || Date.now()-src.start>=PREVIEW_TTL)return failed;
+       !live(job) || Date.now()<src.start)return failed;
     const receipt=await chrome.tabs.sendMessage(src.editor,
       {type:'NTPC_NOTICE_COPY',nonce:src.nonce,targetId:src.targetId},{frameId:0});
     if(receipt?.ok===false && receipt.conflict===true)return '本機同名附件和原函附件內容不同，已保留原檔，請核對。';
@@ -348,10 +348,10 @@ async function dispatchPreview(job, notice) {
   if(job.files)await prepareNoticeFiles(job);
   if(!live(job))return refused();
   if(job.direct && !await openNoticeTab(job))return refused(job.resumed ?
-    '登入後未能核對原分頁或已超過三分鐘。請保留一個校網後台分頁，再按「校網」。' :
+    '登入後未能接回原分頁。請保留一個校網後台分頁，再按「校網」。' :
     '請確認校網後台已登入，只保留一個公告模組分頁，再按試填公告。');
   if (!await uniqueRPage(job)) return refused('請只開啟一個校網後台分頁，停在公告模組清單或空白新稿。');
-  const { nonce, startedAt } = job;
+  const { nonce } = job;
   const connect=()=>schoolMessage(job,job.targetTab,
     {type:'NTPC_PROBE',nonce,code:notice.code,...(job.label?{label:job.label}:{}),...(job.direct?{waitForModule:true}:{})});
   let probe, retries=0;
@@ -392,7 +392,7 @@ async function dispatchPreview(job, notice) {
   // 只送一次。工作紀錄只含路由資訊、時效及驗證進度，絕不暫存正文。
   job.phase = 'ready';
   const fill = chrome.tabs.sendMessage(job.targetTab,
-    { type: 'NTPC_FILL', nonce, notice, targetId: job.targetId, startedAt, ...(job.files?.warning?{warning:job.files.warning}:{}),
+    { type: 'NTPC_FILL', nonce, notice, targetId: job.targetId, startedAt:job.resumed?Date.now():job.startedAt, ...(job.files?.warning?{warning:job.files.warning}:{}),
       ...(job.files?.issued?{issued:job.files.issued}:{}) }, { frameId: 0 });
   notice = null;
   let result;
@@ -436,7 +436,7 @@ async function startPreview(msg, sender) {
   if(collect){
     const src=noticeSources.get(msg.filesFor);
     if(!src || src.tab!==job.sourceTab || src.frame!==job.sourceFrame || src.doc!==job.sourceDoc ||
-       src.incognito!==job.incognito || job.startedAt<src.start || job.startedAt-src.start>=PREVIEW_TTL)
+       src.incognito!==job.incognito || job.startedAt<src.start)
       return refused('同案附件連線已失效，請重新按「校網」。');
     noticeSources.delete(msg.filesFor);
     job.files=src;
@@ -450,7 +450,7 @@ async function startPreview(msg, sender) {
       resolve(refused());
     };
   });
-  const timer = setTimeout(job.cancel, PREVIEW_TTL);
+  const timer = job.direct ? null : setTimeout(job.cancel, PREVIEW_TTL);
   try {
     const delivery = dispatchPreview(job, msg.notice);
     msg = null;
@@ -516,7 +516,7 @@ async function confirmPreview(msg, sender) {
       if(!live(job) || !await stillCurrent(job) || !await uniqueRPage(job) || !live(job))return refused();
       job.phase='consumed';
       const elapsed=Date.now()-src.start;
-      return {ok:true,attachments:elapsed>=0 && elapsed<PREVIEW_TTL && packet?.ok===true &&
+      return {ok:true,attachments:elapsed>=0 && packet?.ok===true &&
         onlyFields(packet,['ok','files','skipped','outside']) ? packet : {ok:false}};
     }
     job.phase = msg.consume ? 'consumed' : 'verified';
@@ -643,6 +643,7 @@ async function editorTabs(source,progress,notice=false) {
     if (!Number.isSafeInteger(tab.id) || tab.id < 0 || tab.id === source.id || ids.has(tab.id) ||
         tab.discarded || tab.frozen || tab.pendingUrl || tab.status === 'loading') return null;
     ids.add(tab.id);
+    if(progress && tab.openerTabId===source.id)(progress.own??=new Set()).add(tab.id);
   }
   return ids;
 }
@@ -656,6 +657,7 @@ function editorLive(job) {
   return true;
 }
 
+const lastEditors=new Map();
 async function matchEditor(job, { type, nonce, docNo, due }, source) {
   const progress={};
   const candidates = await editorTabs(source.tab,progress,type==='NTPC_READ_NOTICE');
@@ -665,6 +667,9 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
   const noticeLoading=r=>notice && onlyFields(r,['ok','loading']) && r.ok===false && r.loading===true;
   if (!editorLive(job))return editorStopped();
   if (!candidates)return (mail || decision || notice) && progress.loading?{ok:false,loading:true}:editorStopped();
+  const last=lastEditors.get(source.tab.id);
+  const prior=last?.doc===source.documentId && last.no===docNo ? last.ids : null;
+  if(!prior)lastEditors.set(source.tab.id,{doc:source.documentId,no:docNo,ids:candidates});
   if (notice && !candidates.size && progress.loading)return {ok:false,loading:true};
   if (!candidates.size && (mail || decision || notice)) return {ok:false,needEditor:true};
   if (!candidates.size) return refused('請先開啟這份公文的 SPEED 編輯器，再從承辦清單預覽。');
@@ -699,7 +704,10 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
   if (!editorLive(job))return editorStopped();
   // SPEED 分頁可能先顯示 complete。校網只接受明確的「載入中」，拒絕讀取或重複文號立即停止。
   if(matches.includes(null) && !((gmail || notice) && matches.some(Boolean)))return gmail?{ok:false,loading:true,code:progress.noReceiver?'noReceiver':'heading'}:editorStopped();
-  const selected = matches.filter(Boolean);
+  const matched = matches.filter(Boolean), own=matched.filter(x=>progress.own?.has(x.tabId));
+  const fresh=prior?own.filter(x=>!prior.has(x.tabId)):[];
+  const selected=fresh.length===1?fresh:own.length===1?own:matched;
+  if(selected.length)lastEditors.delete(source.tab.id);
   if(notice && !selected.length && progress.loading)return {ok:false,loading:true};
   if (!selected.length && (mail || notice)) return {ok:false,needEditor:true};
   if((gmail || notice) && selected.length>1)return {ok:false,code:'duplicate'};
@@ -738,9 +746,10 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
         typeof text.body!=='string' || !text.body.trim()) return editorStopped();
     const check=await chrome.tabs.sendMessage(source.tab.id,{type:'NTPC_SOURCE_CURRENT',nonce},{documentId:source.documentId});
     if (!editorLive(job) || !onlyFields(check,['ok']) || check.ok!==true) return editorStopped();
+    for(const [key,src] of noticeSources)if(src.tab===source.tab.id && src.frame===source.frameId)noticeSources.delete(key);
     noticeSources.set(nonce,{tab:source.tab.id,frame:source.frameId,doc:source.documentId,
       editor:tabId,nonce,targetId,start:job.startedAt,incognito:!!source.tab.incognito,...warning,...issue});
-    setTimeout(()=>noticeSources.delete(nonce),PREVIEW_TTL);
+
     return {ok:true,subject:text.subject,body:text.body,...warning};
   }
   if(mail){

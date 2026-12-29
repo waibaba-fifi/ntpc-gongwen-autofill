@@ -13,8 +13,7 @@
  const paths=new Map();
  root.CH_CASE_PATH=(sender,no,subject)=>{
    const match=paths.get(sender.documentId);
-   return match && match.no===no && match.subject===subject && Date.now()>=match.at &&
-     Date.now()-match.at<180000 ? match.path : undefined;
+   return match && match.no===no ? match.path : undefined;
  };
  const fail=reason=>({ok:false,reason});
  const validSender=s=>s?.id===api.id && !s.tab?.incognito && s.frameId===0 && Number.isInteger(s.tab?.id);
@@ -77,7 +76,7 @@
    if(m.type==='CH_OPEN_SETUP'){await openTab(setup());return {ok:true};}
    if(m.type==='CH_GMAIL_DRAFT')return open(m,s,demo);
    if(m.type==='CH_CASE_FILES' && !demo){
-     for(const [key,p] of paths)if(Date.now()-p.at>=180000||key===s.documentId)paths.delete(key);
+     paths.delete(s.documentId);
      const result=await root.CH_FOLDER.read(await root.CH_FOLDER.handle(),m);
      if(result.ok && result.reusePath)paths.set(s.documentId,{no:m.no,subject:m.subject,path:result.reusePath,at:Date.now()});
      delete result.reusePath;

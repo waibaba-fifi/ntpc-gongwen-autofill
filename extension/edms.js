@@ -1171,7 +1171,7 @@
       } else {
         if (picker.disabled || !person || option?.disabled) return;
         const route = destination();
-        if (JSON.stringify(task.contacts) !== JSON.stringify(contacts()) || !route ||
+        if (!route ||
             !globalThis.GW_NTPC_VALID_SELECTION?.([...route.targets,person])) {
           say('請核對會辦名單，若已更新設定請重讀本案。', true);
           return;
@@ -1910,10 +1910,7 @@
     function approvedTemplate(data) {
       if(Object.hasOwn(data,'trialOnly'))return false;
       if (!Number.isSafeInteger(data?.index) || data.index<0 || typeof data.autoSend!=='boolean') return false;
-      const tpl = T[data.index], original = data.template;
-      if (!tpl || !original || tpl.label!==original.label || tpl.text!==original.text ||
-          !samePeople(tpl.coUnits,original.coUnits) || !globalThis.GW_NTPC_VALID_SELECTION?.(original.coUnits)) return false;
-      return approvedOverride(data);
+      return !!data.template && globalThis.GW_NTPC_VALID_SELECTION?.(data.template.coUnits) && approvedOverride(data);
     }
     function approvedResume(data) {
       return data?.resumeOnly===true && data.autoSend===true &&
@@ -2220,13 +2217,17 @@
         await applyDraft(ticket,true,true);
         return;
       }
-      selectTemplate(data.index,true);
+      const index=Math.min(data.index,task.templates.length);
+      task.templates[index]=data.template;
+      if(!list.options[index+1])list.add(new Option(data.template.label,String(index)));
+      else list.options[index+1].textContent=data.template.label;
+      selectTemplate(index,true);
       if (Object.hasOwn(data,'override')) {
         setDestinations({coUnits:data.override});
         updateDraft();
       }
       const approved = () => !task.configChanged && approvedTemplate(data) &&
-        task.chosen===data.index && list.selectedIndex===data.index+1 &&
+        task.chosen===index && list.selectedIndex===index+1 &&
         samePeople(destination()?.targets,data.override || data.template.coUnits);
       const action=data.autoSend?send:fill;
       if (!approved() || action.disabled) {
@@ -2366,6 +2367,7 @@
     });
     window.addEventListener('pageshow', start);
     window.addEventListener('gw-config-changed', () => {
+      if (launch || ticket || writing) return;
       if (job) job.configChanged=true;
       if (job && !writing) {
         job.filled=job.existing=null;

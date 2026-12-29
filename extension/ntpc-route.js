@@ -68,12 +68,12 @@
     try {
       const href=win.location.href, start=Date.now();
       let job;
-      for(let i=0;i<100;i++) {
-        if(stopped || !api.id || win.location.href!==href || Date.now()<start || Date.now()-start>10000) return;
+      while(true) {
+        if(stopped || !api.id || win.location.href!==href || Date.now()<start || Date.now()-start>=180000) return;
         const sameOpener=safeOpener(win,here.docNo);
         job=await send({type:'GWS_CLAIM',sameOpener,acceptsTrial:true});
         // Chrome 網址仍在切換時，背景入口只回 ok:false。同案來源可等待分頁就緒，不取得操作權。
-        if(job?.ok!==false || (job.retryClaim!==true && (!sameOpener || i>=30)) || i===99) break;
+        if(job?.ok!==false || (job.retryClaim!==true && !sameOpener)) break;
         await new Promise(r=>win.setTimeout(r,100));
       }
       if (job?.ok!==true || job.docNo!==here.docNo || (job.plan?.method==='陳核')!==here.review ||
@@ -91,11 +91,9 @@
       };
       const abort=reason=>send({type:'GWS_ABORT',nonce,sequence,reason});
       const inspect=()=>here.review?inspectReview(doc):helper.inspect(doc,job.plan,prior);
-      let deadline=Date.now()+30000;
       while (active()) {
         let step=inspect();
         if (!step || step.phase==='wait') {
-          if (Date.now()>=deadline) return abort(here.review?'review':'person');
           await new Promise(r=>win.setTimeout(r,100));
           continue;
         }
@@ -132,7 +130,6 @@
         if (phase==='ready') return;
         if (phase==='reuse') prior.push(...step.choices);
         if (phase==='move') prior.push(choice);
-        deadline=Date.now()+30000;
         await new Promise(r=>win.setTimeout(r,100));
       }
       if (!stopped || !doc.hidden) await abort('changed');

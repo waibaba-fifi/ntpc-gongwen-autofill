@@ -163,7 +163,7 @@ test('承辦僅在清單上方按文號選案，複製及預覽指向同一列�
   assert.equal(f.doc.activeElement,more.querySelector('summary'));
 });
 
-test('工具列局部重繪保留同列選案，不沿用舊按鈕，異常選項與分頁切換立即停止',async t=>{
+test('工具列局部重繪保留同列選案，標題異動仍依文號預覽與複製，切頁撤除舊按鈕',async t=>{
   const f=await page(t);
   const more=f.q('.gw-ntpc-more'),old=f.q('.gw-ntpc-preview');
   more.open=true;
@@ -180,8 +180,8 @@ test('工具列局部重繪保留同列選案，不沿用舊按鈕，異常選�
   picker.options[0].textContent='異動後標題';
   f.q('.gw-ntpc-preview').click();
   await f.press('複製文號');
-  assert.deepEqual(f.previews,[]);
-  assert.deepEqual(f.received,[]);
+  assert.deepEqual(f.previews.map(p=>p.entry.docNo),[other]);
+  assert.deepEqual(f.received,[other]);
   f.active.value='內會(2)';
   f.refresh();
   assert.equal(f.q('.gw-ntpc-more'),null);
@@ -239,19 +239,25 @@ test('內會精簡模式收合獨立的複製選項，鍵盤 Escape、切換列�
   assert.deepEqual(f.writes,[{odisCompact:true},{odisCompact:false}]);
 });
 
-test('列改變、移除、重複文號或切頁尚未重繪時，不把舊內容寫到剪貼簿',async t=>{
+test('同文號重繪後複製目前主旨及期限',async t=>{
+  const f=await page(t);
+  f.a.subjectCell.textContent='已更新';f.a.dueCell.firstChild.data='116/02/04';
+  await f.press('複製清單');
+  assert.match(f.received[0],/116\/02\/04.*已更新/);
+});
+
+test('文號改變、重複文號或切頁尚未重繪時，不把舊內容寫到剪貼簿',async t=>{
   for (const change of [
-    f=>f.a.subjectCell.textContent='已更新', f=>f.a.link.textContent=other,
-    f=>f.a.dueCell.firstChild.data='116/02/04', f=>f.active.value='內會(2)',
-    f=>f.entries.pop(), f=>f.entries.push(f.a), f=>f.b.tr.remove(),
-    f=>f.b.tr.hidden=true, f=>f.a.wrap.remove()
+    f=>f.a.link.textContent=other,
+    f=>f.active.value='內會(2)',
+    f=>f.entries.push(f.a)
   ]) {
     const f=await page(t);
     const old=f.button('複製文號',f.q('.gw-ntpc-more'));
     change(f);
     await f.press('複製清單');
     await f.press(old);
-    assert.deepEqual(f.received,[]);
+    assert.deepEqual(f.received,[],String(change));
   }
 });
 

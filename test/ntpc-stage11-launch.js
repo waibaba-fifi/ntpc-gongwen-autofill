@@ -140,6 +140,7 @@ test('試跑接手同案已開 SPEED 須同時核對原視窗、本次能力、�
     const f=fixture(t);
     const {nonce,due}=f.start,targetId=randomUUID();
     f.start={type:'GWL_TRIAL',nonce,docNo,due,autoSend:true};
+    if(mode==='正確')f.pages.set(77,{...f.child.tab,id:77,openerTabId:99});
     f.pages.set(f.child.tab.id,f.child.tab);
     f.respond=type=>type==='NTPC_IDENTIFY'?{ok:true,docNo,targetId}:
       type==='GWL_CURRENT'?{ok:true,trialOnly:true}:{ok:true};

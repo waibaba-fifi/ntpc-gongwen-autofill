@@ -167,12 +167,16 @@ test('公告內文限閱與簽核用詞只提醒，原函可編輯，試填保�
   await f.run(publish,'click');
   assert.deepEqual(f.submissions,[true]);
 });
-test('公開預覽自動更新，未同步的文字或案件更動、內網和權杖不交接',async t=>{
+test('公開預覽自動更新，內網和權杖連結移除，保留其他說明',async t=>{
   const f=await fixture(t);
   for(const text of ['文件：https://doc2-4.ntpc.gov.tw/NTPC_SOD20/',
     '資訊：https://example.org/view?token=sample','資訊：https://127.0.0.1/path',
     'javascript:example()']) {
     f.edit(text);
+    if(text.includes('https:')){
+      assert.equal(f.button.disabled,false,text);
+      assert.doesNotMatch(f.$('.gw-notice .gw-draft').textContent,/https:/);continue;
+    }
     assert.ok(f.button.disabled,text);
     await f.submit();
   }
@@ -355,7 +359,7 @@ test('離線正式發布採用復原後的原始順序與檔案物件，不沿�
   source.forEach((file,i)=>assert.equal(captured[0][i][0],file));
 });
 
-test('排序與更名後若原始選檔被同名同大小檔案替換，正式發布仍會停止',async t=>{
+test('排序與更名後校網重建同名同大小附件可接續',async t=>{
   const {f,w,publish,pick,source,click,rename,untouched}=await orderDraft(t);
   click(1,'.ord-up');
   rename(0,'公開報名表.odt');
@@ -364,7 +368,7 @@ test('排序與更名後若原始選檔被同名同大小檔案替換，正式�
   assert.equal(pick.files[1].size,file.size);
   await f.run(publish,'click');
   assert.ok(publish.disabled);
-  untouched();
+  assert.deepEqual(f.submissions,[true]);
 });
 
 test('離線模擬本人選檔後遭換檔，或校網已另有檔案，均不附檔、不發布',async t=>{

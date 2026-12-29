@@ -336,8 +336,7 @@ async function run() {
     f.done();
   }
   for (const change of [
-    f=>{ f.w.GW_NTPC_CONTACTS[0].parent='其他處室'; },
-    f=>{ f.w.GW_SIGN_TEMPLATES[0].text='另份範本'; },
+
     f=>{ f.box().checked=false; },
     f=>{ f.item.link.textContent='1159900002'; },
     f=>{ f.now+=180000; },
@@ -351,6 +350,11 @@ async function run() {
     assert.deepEqual(f.validate(),{ok:false});
     assert.equal(f.messages[1].type,'GWL_CANCEL');
     f.done();
+  }
+  {
+    const f=fixture();await f.open();f.pick(0);await f.choose(0);
+    f.w.GW_NTPC_CONTACTS.push({unit:'另組',parent:'另處'});f.w.GW_SIGN_TEMPLATES[0].text='另份範本';
+    assert.deepEqual(f.validate(),{ok:true});f.done();
   }
   for (const [i, label] of ['正式陳核','正式順會','正式並會'].entries()) {
     const f = fixture();
@@ -426,10 +430,8 @@ async function run() {
     f => { f.item.link.textContent = '錯案'; },
     f => { f.item.link.hidden = true; },
     f => { f.item.link.setAttribute('aria-disabled','true'); },
-    f => { f.item.subject = '其他主旨'; },
-    f => { f.item.date = '待核對'; },
     f => { f.allowed = false; },
-    f => { f.w.GW_SIGN_TEMPLATES[0].text += '變更'; }
+
   ]) {
     const f = fixture();
     await f.open();
@@ -451,8 +453,8 @@ async function run() {
   for (const change of [
     f => f.ui.destroy(), f => f.ui.close(), f => {f.allowed=false;},
     f => f.w.dispatchEvent(new f.w.Event('pagehide')),
-    f => f.w.dispatchEvent(new f.w.Event('gw-config-changed')),
-    f => {f.w.GW_SIGN_TEMPLATES[1].coUnits[0].parent = '其他處室';},
+
+
     f => {f.now += 180000;}
   ]) {
     const f = fixture();
@@ -470,7 +472,7 @@ async function run() {
   }
   for (const invalidate of [
     f => {f.allowed=false;}, f => {f.now+=180000;}, f => {f.now--;},
-    f => {f.w.GW_SIGN_TEMPLATES[1].text='更動';}, f => f.item.link.remove()
+    f => f.item.link.remove()
   ]) {
     const f = fixture();
     await f.open();

@@ -58,7 +58,7 @@
       await close();
       return checks.verifyPortal(source,no,info.rows.map(r=>r.name));
     }
-    const saved={no,id,start,close,rows:[]};
+    const saved={no,id,start,close,rows:[],skipped:reply.skipped||[]};
     saved.rows=pending.map((name,index)=>{
       const row={name,code:name,href:id+'-'+index,button:Symbol(),remote:true,no};
       row.read=async()=>{
@@ -221,8 +221,8 @@
 
   // SPEED 會收合整個下拉清單。只接受同一筆「來文附件」的識別文字和下載圖示。
   function numbered(name,used){
-    let next=name,i=2;
-    while(used.has(next.toLowerCase()))next=name.replace(/(\.[^.]+)?$/,(_,ext)=>'（'+i+++'）'+(ext||''));
+    let next=name,i=1;
+    while(used.has(next.toLowerCase()))next=name.replace(/(\.[^.]+)?$/,(_,ext)=>' ('+(i++)+')'+(ext||''));
     used.add(next.toLowerCase());
     return next;
   }
@@ -284,10 +284,7 @@
       const file=attachmentLink({anchor},no);
       if(!button || !file)continue;
       const name=file.name;
-      let localName=name,ordinal=2;
-      while(used.has(localName.toLowerCase()))
-        localName=name.replace(/(\.[^.]+)?$/,(_,ext)=>'（'+ordinal+++'）'+(ext||''));
-      used.add(localName.toLowerCase());
+      const localName=numbered(name,used);
       refs.push({anchor,button,code:localName,name:localName,localName,reference:true,localOnly:true});
     }
     if(!refs.length)return rows;
@@ -1267,7 +1264,7 @@
     for (const el of lines) {
       const s=value(el), t=s.replace(/\s/g,'');
       if(portal && root.GW_SPEED_RECEIPT.portalLine(t)){
-        if(!portal.ready && !saved){outside=true;}
+        if(saved?.skipped?.length || !portal.ready && !saved){outside=true;}
         continue;
       }
       if(!/(?:附件|附檔|檔案|簡章|表件|資料|另行|網站|自行|請至|逕至|請上|下載區).{0,60}下載|下載.{0,24}(?:附件|附檔|檔案|區|網站|網址|連結|專區|簡章|表件|專頁|驗證碼)|附件.{0,18}https?:/i.test(t)) continue;
@@ -1295,7 +1292,7 @@
     }
     // 可辨識的公開直連逐一帶入，另有網站指示不阻擋本案。
     const mailLinks=[...direct.keys()].filter(url=>/\.pdf$/i.test(root.GW_EDITION.publicAttachment(url)?.name));
-    return {expected,outside,routes,direct,mailLinks};
+    return {expected,outside,routes,direct,mailLinks,skipped:saved?.skipped||[]};
   }
   // 網站需驗證或另選附件時，可把剛取得的原檔拖回公文頁。本機另存，不上傳到 SPEED。
   function mountLocalDrop(doc,card,valid,no,subject){
@@ -1314,12 +1311,12 @@
     async function save(files){
       if(busy || !files.length)return;
       if(!current())return say('本案已切換或逾時。請回原函核對。');
-      const names=files.map(f=>'外站_'+f.name.normalize('NFC'));
-      if(files.length>20 || new Set(names.map(n=>n.toLowerCase())).size!==files.length ||
+      const used=new Set(),names=files.map(f=>numbered('外站_'+f.name.normalize('NFC'),used));
+      if(files.length>20 ||
          files.some((f,i)=>!f.size || names[i].length>120 ||
            /[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(names[i]) ||
            !/\.(pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(names[i])))
-        return say('請檢查檔案格式、大小或重名，一次至多 20 件。');
+        return say('請檢查檔案格式及大小，一次至多 20 件。');
       const nonce=crypto.randomUUID();
       const send=(type,fields={})=>root.chrome.runtime.sendMessage({type,nonce,...fields});
       let start=false;
@@ -1366,7 +1363,7 @@
     card.style.cssText='position:fixed;left:14px;bottom:84px;max-width:330px;background:white;color:#103831;border:2px solid #197568;border-radius:12px;padding:14px;font:15px/1.55 Microsoft JhengHei,sans-serif;z-index:2147483646;box-shadow:0 3px 12px #0002';
     card.style.maxHeight='70vh';card.style.overflow='auto';
     card.textContent=(requested.size?'已要求下載 '+requested.size+' 件外站直連，請看清單完成件數。':'原函另有網站下載指示。')+
-      '外站檔名加「外站_」。請核對原檔，再依需要補附。';
+      '外站檔名加「外站_」。請核對原檔，再依需要補附。'+(plan.skipped?.length?' 未取得：'+plan.skipped.join('、'):'');
     const close=()=>host.remove();
     const started=Date.now();
     const active=()=>host.isConnected && Date.now()>=started && Date.now()-started<180000 && current();
@@ -1414,6 +1411,29 @@
       await new Promise(r=>doc.defaultView.setTimeout(r,180));
     }
     if(!rows || stable<3 || busy(doc))return {ok:false,code:'unsettled'};
+    const portal=catalogues.get(doc);
+    let existing;
+    if(portal && rows.some(r=>r.remote)){
+      if(nonce && !plan.direct.size){
+        const names=rows.map(r=>attachmentLink(r,docNo)?.name),subject=caseSubject(doc,source);
+        if(subject && names.every(Boolean))existing=await root.chrome.runtime.sendMessage({type:'CH_CASE_FILES',no:docNo,subject,names,...await naming(source,docNo,subject,names,rows),...legacyOriginal(source,docNo,subject)}).catch(()=>null);
+      }
+      for(const row of rows.filter(r=>r.remote)){
+        if(!current())return {ok:false,code:'changed'};
+        if(existing?.files?.[rows.indexOf(row)+1])continue;
+        progress('正在取回下載區附件 '+row.name);
+        if(!await row.read().catch(()=>false)){
+          portal.skipped.push(row.name);
+          portal.rows=portal.rows.filter(r=>r!==row);
+        }
+      }
+      await portal.close();
+      const total=rows.length;
+      rows=rowsFor(doc);
+      if(!rows)return {ok:false,code:'changed'};
+      if(rows.length!==total)existing=null;
+      plan=requirements(source);
+    }
     const marker=doc.createElement('div');
     marker.hidden=true;
     doc.body.append(marker);
@@ -1449,12 +1469,12 @@
         if(subject && entries.size===rows.length){
           const extra=plan.mailLinks.map(url=>root.GW_EDITION.publicAttachment(url).name);
           progress('正在核對同案資料夾，已存的檔案會沿用。');
-          const local=await root.chrome.runtime.sendMessage({type:'CH_CASE_FILES',no:docNo,subject,names:[...targets,...extra],...prefs,...legacyOriginal(source,docNo,subject)}).catch(()=>null);
+          const local=existing || await root.chrome.runtime.sendMessage({type:'CH_CASE_FILES',no:docNo,subject,names:[...targets,...extra],...prefs,...legacyOriginal(source,docNo,subject)}).catch(()=>null);
           const valid=()=>stillHere() && same(rows,rowsFor(doc)) &&
             JSON.stringify(requirements(source).mailLinks.sort())===JSON.stringify([...plan.mailLinks].sort());
           if(!valid())return {ok:false,code:'changed'};
-          if(local?.reason==='ambiguous' || local?.reason==='size')
-            return {ok:false,note:local.reason==='size'?'同案檔案超過核對上限，未重複下載。':'同案有不同內容的同名檔，未重複下載。'};
+          if(local?.reason==='size')
+            return {ok:false,note:'同案檔案超過核對上限，未重複下載。'};
           if(local?.ok && (local.history || local.files?.some(Boolean))){
             const authorize=async()=>valid() && (await root.chrome.runtime.sendMessage({type:'GWL_FILE_CACHED',nonce}))?.ok===true && valid();
             const tools=dispose.mail(subject);
@@ -1639,7 +1659,7 @@
         if(!current())return failed;
         const local=await root.chrome.runtime.sendMessage({type:'CH_CASE_FILES',no:docNo,subject,
           names:links.map(link=>link.name),...prefs}).catch(()=>null);
-        if(!current() || ['size','ambiguous','unavailable'].includes(local?.reason))return failed;
+        if(!current() || ['size','unavailable'].includes(local?.reason))return failed;
         if(local?.ok && (local.history || local.files?.some(Boolean))){
           if(partial || prepared.size!==rows.length || local.files.length!==rows.length+1)return failed;
           for(const [i,row] of rows.entries()){

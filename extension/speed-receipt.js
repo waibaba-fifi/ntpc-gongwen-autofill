@@ -232,7 +232,7 @@
   function portalRequest(source,no){
     const field=declaration(source),state=portalInfo(source,no,field);
     if(!state || state.ready || state.invalid)return null;
-    const token=compact(field).split(portalMarker)[1]?.match(/^(\d{3}[A-Z0-9]{6})(?![A-Z0-9])/i)?.[1];
+    const token=compact(field).split(portalMarker)[1]?.match(/^([A-Z0-9_-]+)/i)?.[1];
     const entry=only(all(source,':scope > div').filter(el=>visible(el) &&
       /^發文字號:/.test(compact(pseudo(el)+raw(el))) && !el.querySelector(blocked)));
     const post=entry && compact(raw(entry)).match(/第(\d{10}[A-Z0-9]?)號/i)?.[1];

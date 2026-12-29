@@ -64,7 +64,7 @@
   const contacts = () => (root.GW_NTPC_CONTACTS || []).map(({unit,parent,duty}) => ({unit,parent,...(duty?{duty}:{})}));
 
   function mount(doc, wrap, item, isCurrent, follow, returnedClerk) {
-    const { docNo, date:due, link, tr, numberCell, subject } = item;
+    const { docNo, date:due, subject } = item;
     const host = doc.createElement('span');
     host.className = 'gw-ntpc-sign';
     const shadow = host.attachShadow({mode:'closed'});
@@ -89,9 +89,10 @@
     function current() {
       try {
         if (destroyed || !chrome.runtime.id || !isCurrent()) return false;
+        const {link,tr,numberCell}=item;
         return !destroyed && host.isConnected && host.parentNode === wrap && numberCell.contains(wrap) &&
           tr.contains(numberCell) && numberCell.contains(link) && link.ownerDocument === doc &&
-          item.link === link && item.docNo === docNo && item.subject === subject && item.date === due &&
+          item.docNo === docNo &&
           /^\d{10}$/.test(docNo) && link.textContent.trim() === docNo &&
           !link.closest('[hidden],[inert],[disabled],[aria-hidden=true],[aria-disabled=true],.disabled,.k-disabled') &&
           link.getClientRects().length > 0 && root.getComputedStyle(link).pointerEvents !== 'none';
@@ -126,11 +127,10 @@
       return session === s && s.job === job && current() && session === s &&
         s.box.checked === job.autoSend && s.picker.value === '' &&
         (job.override ? root.GW_NTPC_VALID_SELECTION?.(job.override) &&
-          JSON.stringify(job.override) === JSON.stringify(s.selected.map(({unit,parent})=>({unit,parent}))) &&
-          JSON.stringify(s.pool) === JSON.stringify(contacts()) : !s.selected.length) &&
+          JSON.stringify(job.override) === JSON.stringify(s.selected.map(({unit,parent})=>({unit,parent}))) : !s.selected.length) &&
         (job.type==='GWL_RESUME' || job.type==='GWL_TRIAL' ? job.autoSend===true &&
           (!!job.override || JSON.stringify(returnedClerk?.())===JSON.stringify(job.returned)) :
-          JSON.stringify(snapshot(root.GW_SIGN_TEMPLATES?.[job.index])) === JSON.stringify(job.template));
+          true);
     }
     async function start(s, index, template, button, trial=false) {
       if (session !== s || s.job || s.busy || button.disabled || !button.isConnected ||
@@ -219,7 +219,7 @@
           if(!reply?.ok && session===s)fail(s,'既有原函已變更，保留原頁。未送件。');
           return;
         }
-        link.click();
+        item.link.click();
       } catch { fail(s, '未能開啟簽辦，請重新整理清單後再試。'); }
     }
     function renderPeople(s) {
@@ -324,7 +324,7 @@
       const dismiss = () => { close(); trigger.focus({preventScroll:true}); };
       exit.addEventListener('click', dismiss);
       root.addEventListener('pagehide', close, options);
-      root.addEventListener('gw-config-changed', close, options);
+      root.addEventListener('gw-config-changed', ()=>{if(!session?.job)close();}, options);
       doc.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.stopPropagation(); dismiss(); }
       }, {...options, capture:true});
@@ -357,17 +357,14 @@
           picker.value = '';
           if (!e.isTrusted || s.job || s.busy || session !== s || picker.disabled || !person ||
               option?.disabled || !current()) return;
-          if (JSON.stringify(s.pool) !== JSON.stringify(contacts()) ||
-              !root.GW_NTPC_VALID_SELECTION?.([...s.selected,person])) return fail(s,'名單已變更，請重新開啟簽辦。');
+          if (!root.GW_NTPC_VALID_SELECTION?.([...s.selected,person])) return fail(s,'名單已變更，請重新開啟簽辦。');
           s.selected.push(person);
           render(s);
           place();
         });
-        const raw = stored.gwConfig?.templates;
-        s.templates = templates.map((t, i) => {
-          const value = snapshot(t);
-          if (raw?.length && JSON.stringify(value) !== JSON.stringify(snapshot(raw[i]))) return null;
-          return value;
+        s.templates = templates.map((t,i)=>{
+          const raw=stored.gwConfig?.templates?.[i];
+          return raw?.coUnits?.some(x=>!x?.unit && !x?.duty) ? null : snapshot(t);
         });
         s.labels = templates.map(t => typeof t?.label === 'string' ? t.label : '');
         s.recommended = root.GW_RECOMMEND_TEMPLATE?.(templates, subject)?.index;

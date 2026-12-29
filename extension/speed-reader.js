@@ -94,11 +94,6 @@
       if (!validText(subject)) return fail(unknown);
       let reason='';
       const trialLetter=(text,warning)=>{
-        // 校網既有內文欄位最多 30,000 字，預覽提醒與正文分開。
-        if(text.length>30000){
-          text=text.slice(0,30000).replace(/[\uD800-\uDBFF]$/,'').trimEnd();
-          warning='truncated';
-        }
         return {ok:true,editor,subject,body:text||subject,warning:text?warning:'subject'};
       };
       const partial = why => trial ? trialLetter('','subject') : fail('僅辨識主旨，說明不完整。'+(why || reason || '說明區有隱藏內容或無法讀取的格式。'), false, subject);

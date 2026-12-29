@@ -2080,6 +2080,19 @@
       }
       const today = new Date();
       today.setHours(0, 0, 0, 0);
+      // 同頁重畫時將原有操作與進度移到同文號的新列。
+      const byNo=new Map([...ready.values()].map(item=>[item.docNo,item]));
+      const moved=[];
+      for (const [tr,entry] of entries) {
+        const next=byNo.get(entry.docNo);
+        if(!next || (entry.tr===next.tr && entry.link===next.link && entry.numberCell===next.numberCell && entry.dueCell===next.dueCell) || entry.role!==key || counts.get(entry.docNo)!==1 || entry.day!==today.getTime())continue;
+        if(entry.wrap.parentNode!==next.numberCell)next.numberCell.append(entry.wrap);
+        if(entry.pill && entry.pill.parentNode!==next.dueCell)next.dueCell.append(entry.pill);
+        entries.delete(tr);
+        Object.assign(entry,next);
+        moved.push(entry);
+      }
+      for(const entry of moved)entries.set(entry.tr,entry);
       for (const [tr, entry] of entries) {
         const now = ready.get(tr);
         if (!now || entry.role!==key || counts.get(entry.docNo) !== 1 || entry.day !== today.getTime() ||
@@ -2357,7 +2370,6 @@
     const title = add(add(box, 'label', '公開標題'), 'input');
     const body = add(add(box, 'label', '內容（可包含活動日期與時間）'), 'textarea');
     title.maxLength = 200;
-    body.maxLength = 30000;
     body.rows = 3;
     title.autocomplete = body.autocomplete = 'off';
     const actions = add(box, 'div');
@@ -2576,7 +2588,7 @@
       view.hidden = false;
       const reminder=shared.bodyReminder(n.body);
       if(reminder)add(view,'p',reminder,'gw-note').style.color='#92400e';
-      const heading=shared.rpageTitle(n.title);
+      const heading=shared.rpageTitle(result.title || n.title);
       add(view, 'strong', school.categories[n.code] + '　' + heading);
       if(heading!==n.title)add(view,'p','已縮短公告標題，請核對上方預覽。','gw-note');
       if (n.mode === 'html') {
@@ -2594,10 +2606,10 @@
     for (const field of [mode, category]) field.addEventListener('change', render);
     function current(msg, sender, reply) {
       if (msg?.type !== 'NTPC_CURRENT' || !shared.background(sender)) return false;
-      const ok=!!job && job.nonce === msg.nonce && shared.fresh(job.startedAt) && field.isConnected &&
+      const ok=!!job && job.nonce === msg.nonce && field.isConnected &&
         job.preview === JSON.stringify(read()) && isCurrent();
       if(ok && msg.waitingLogin===true)
-        status.textContent='請在剛才的校網分頁登入。按「校網」後三分鐘內登入會自動接續試填。';
+        status.textContent='請在剛才的校網分頁登入。登入後會自動接續試填。';
       reply({ok});
       return false;
     }
