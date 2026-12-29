@@ -20,7 +20,21 @@
         /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:[. ]|$)/i.test(value)) stop(invalid);
     return value.normalize('NFC');
   }
-  // 位元組數要求完全一致。KB、MB、GB 沿用原版的 1024 進位，按畫面的小數位四捨五入。
+  // 原站標示可能四捨五入，差異超過 20% 才提醒。實際寫入後仍逐位元組讀回。
+  function sizeWarning(entries,queue) {
+    const issues=[];
+    for(const [i,{name,file}] of queue.entries()){
+      const label=String(entries[i].size??'').normalize('NFKC').trim();
+      const match=/^(\d+(?:\.\d+)?)\s*(K|M|G)?(?:i?B|位元組|Bytes?)?$/i.exec(label.replace(/,/g,''));
+      if(!match)continue;
+      const unit=1024 ** ['','K','M','G'].indexOf((match[2]||'').toUpperCase());
+      const bytes=Number(match[1])*unit;
+      const rounding=unit/2*10**-(match[1].split('.')[1]?.length||0);
+      if(bytes>0 && Math.abs(bytes-file.size)>Math.max(bytes*0.2,rounding))
+        issues.push(name+'（原站 '+label+'，選取 '+file.size.toLocaleString('zh-TW')+' 位元組）');
+    }
+    return issues.length?' ⚠ 大小差異超過 20%，請核對下載是否完整。'+issues.join('、'):'';
+  }
   function expected(files) {
     if (!Array.isArray(files) || !files.length) stop(invalid);
     const seen = new Set();
@@ -123,7 +137,7 @@
     const say = message => { if (bound()) note.textContent = message; };
     const check = () => {
       if (!bound() || current() !== true || files.length !== entries.length ||
-          entries.some((e,i) => e.original !== files[i]?.name || e.size !== files[i]?.size) ||
+          entries.some((e,i) => e.original !== files[i]?.name) ||
           !selected || input.files.length !== selected.length || selected.some((file,i) => file !== input.files[i])) stop(changed);
     };
     const cleanup = () => {
@@ -153,10 +167,10 @@
       try {
         selected = Array.from(input.files);
         check();
-        pair(entries, selected);
+        const warning=sizeWarning(entries,pair(entries, selected));
         button.disabled = !supported;
         say('已選 ' + selected.length + ' 件，檔名相符。' +
-          (supported ? '將另存至 ' + month() + '/' + docNo + '/，不覆蓋已有檔案。' : '目前僅能核對，無法選取資料夾。'));
+          (supported ? '將另存至 ' + month() + '/' + docNo + '/，不覆蓋已有檔案。' : '目前僅能核對，無法選取資料夾。')+warning);
       } catch (error) {
         selected = null;
         say(error instanceof Stop ? error.message : changed);
@@ -188,7 +202,7 @@
           await copyFile(dir, target, check);
           done++;
         }
-        say('已另存至 ' + folder + '/' + docNo + '/。' + done + ' 件已逐一讀回，與選取的檔案逐位元組相符。');
+        say('已另存至 ' + folder + '/' + docNo + '/。' + done + ' 件已逐一讀回，與選取的檔案逐位元組相符。'+sizeWarning(files,queue));
         if (done>0 && done===queue.length) root.GW_NTPC_STATS?.record('save');
       } catch (error) {
         const reason = error instanceof Stop ? error.message :

@@ -7,9 +7,20 @@
   const disguised = /\.(?:di|exe|com|msi|bat|cmd|ps1|scr|js|vbs|hta|html?|svg|lnk|url|docm|xlsm|pptm)(?:\.|$)/i;
   // 名稱只供提醒，是否公開由發布者決定。
   const internal = /(?:^|[_-])(?:原函|原文|來函|來文|擬辦|簽核|簽辦|機密|密件|限閱)(?:[.(_-]|$)|簽核歷程|簽辦歷程|個人意見|內部意見|內部簽辦|不公開/;
+  const sensitive = /原函|簽核|機密|密件|限閱/;
+  function confirmPublic(files,sources) {
+    const names=[];
+    for(const file of files){
+      const source=sources?.get(file);
+      const hits=name=>sensitive.test(name.normalize('NFKC').replace(/\s/g,''));
+      if(hits(file.name))names.push(file.name);
+      else if(source && hits(source.name))names.push(file.name+'（原名 '+source.name+'）');
+    }
+    return !names.length || root.confirm('以下附件可能含有非公開資料，發布後可能供他人下載。\n\n'+names.join('\n')+'\n\n確定要公開這些附件嗎？按「取消」保留草稿。');
+  }
   function needsReview(name) {
     const compact=name.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
-    return !!root.GongwenParser?.isMainDocName?.(compact) || internal.test(compact) ||
+    return sensitive.test(compact) || !!root.GongwenParser?.isMainDocName?.(compact) || internal.test(compact) ||
       /名單|名冊|學號|不得公開|內部使用|限閱/.test(compact.replace(/[_()-]/g,''));
   }
   // 核對提示跟著來源 File，公告副本改名或換序後仍用目前序號，不保留原函的附件說明。
@@ -324,5 +335,5 @@
       return {files,issue:issue?issue+'請補選要公開的附件，或清空後自行決定附檔。':''};
     }catch{return error;}
   }
-  root.GW_NOTICE_FILES = { LIMIT, review, attach, prepareSlots, stage, unpack, odfWarnings, needsReview, reviewReminder };
+  root.GW_NOTICE_FILES = { LIMIT, review, attach, prepareSlots, stage, unpack, odfWarnings, needsReview, reviewReminder, confirmPublic };
 })(globalThis);

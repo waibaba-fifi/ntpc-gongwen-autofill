@@ -135,6 +135,7 @@ test('SPEED 大小未列或經過四捨五入仍可選取非空附件',t=>{
     const f=setup(t,[{name:first,size}]);
     f.select([data(first,bytes)]);
     assert.equal(!f.button.disabled,true,String(size)+' '+bytes);
+    assert.doesNotMatch(f.status(),/差異超過/);
     assert.deepEqual(f.pickers,[]);
   }
 });
@@ -200,7 +201,7 @@ test('讀回能攔下超過 1 MiB 後的最後一個位元組不符、長度不�
   }
 });
 test('選取後換案、清單異動或 File 被換掉，不啟動另存',async t=>{
-  for (const change of [f=>{f.valid=false;}, f=>{f.files[0].size=8;}, f=>f.set(sources())]) {
+  for (const change of [f=>{f.valid=false;}, f=>{f.files[0].name=second;}, f=>f.set(sources())]) {
     const f=setup(t);
     f.select();
     change(f);
@@ -429,4 +430,17 @@ test('沿用歷程與取得新歷程共用文號核對，不再逐關判斷',t=>
     const [a,b]=structuredClone([pdf,proof]);change(a,b);
     assert.equal(verify(a,b).ok,true,String(change));
   }
+});
+
+test('原站大小差異選檔及寫入後都提醒，大小更新不擋另存',async t=>{
+  const f=setup(t,[{name:first,size:'1.00 KB'}]);
+  f.select([data(first,512)]);
+  assert.match(f.status(),/差異超過 20%.*虛構表格.*512/);
+  assert.equal(f.button.disabled,false);
+  f.files[0].size='2,048 B';
+  await f.save();
+  assert.match(f.status(),/1 件已逐一讀回.*差異超過 20%.*2,048 B/);
+  const g=setup(t,[{name:first,size:'1,000 bytes'}]);
+  g.select([data(first,800)]);
+  assert.doesNotMatch(g.status(),/差異超過/);
 });

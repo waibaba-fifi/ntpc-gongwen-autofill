@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.148　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.149　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -173,6 +173,7 @@
 
 若資料夾未連結、授權到期或檔案移動，可能需要重新下載。校網是否同步存檔可在「我的設定 → 校網公告」調整。
 
+- 使用「選資料夾並另存附件」時，檔案大小與原站標示相差超過 20% 且超出四捨五入範圍，會提醒核對，仍可另存。
 - 遇到新北附件下載區，依下載頁列出的檔案逐件比對，已夾回的沿用，只補缺件。「如說明三」代表說明項次，不能用來推算附件數量。同名不同連結分開編號，大檔分段傳遞。按「存檔」只存到電腦。從承辦清單正式自動陳核或會辦時，缺少的附件會先夾回 SPEED，原站回報存檔成功就接續簽辦。此流程已通過模擬測試，待實案驗證。
 - 預設放在 `下載／公文／年月／文號_精簡主旨`。優先取第一組「」或『』內的完整名稱。沒有引號時，略過「檢送」「轉知」等開頭套語，取到第一個逗號或句末。例如「檢送教師研習實施計畫，請查照。」會取「教師研習實施計畫」。舊資料夾仍可沿用。
 - 原函名為 `原函.pdf`，附件優先採原函附件欄的名稱，再找說明中的名稱、原有中文檔名，最後才用「附件1」「附件2」等。
@@ -183,6 +184,8 @@
 ### 校網切換分類時如何確認附檔
 
 小幫手先從同案原函取得附件，再依 RPage 當前的公告模組切換分類，等附件頁籤及加欄按鈕載入。其他未回應的原函視窗可保持開啟。
+
+透過小幫手試填後，附件檔名含「原函」「簽核」「機密」「密件」或「限閱」時，發布前會列出檔名，整份公告只確認一次。取消會保留草稿。僅含「名單」「名冊」或「學號」時只提醒。
 
 公告內文含「不得公開」「內部使用」「簽核歷程」「限閱」或擬辦等字樣時，小幫手會提醒，仍保留原文。請由承辦人確認內容可公開後再發布。
 
@@ -240,7 +243,7 @@
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .147 升級至 1.9.63.148，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .148 升級至 1.9.63.149，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

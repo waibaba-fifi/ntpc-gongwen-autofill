@@ -751,3 +751,41 @@ test('不同校網自訂分類可從清單試填同一分類，保留原本的�
     assert.deepEqual(f.submissions,[]);
   }
 });
+
+test('多件敏感附件只問一次，取消保留草稿，確認後只提交一次',async t=>{
+  const {f,w,pick,publish}=await orderDraft(t);
+  const confirmations=[];
+  w.confirm=msg=>{confirmations.push(msg);return confirmations.length>1;};
+  pick.files=['通知原函.pdf','電子簽核單.pdf','列為機密.pdf','密件.pdf','限閱附件.pdf'].map(name=>new w.File(['示範'],name));
+  f.run(pick,'change');
+  assert.equal(confirmations.length,0);
+  await f.run(publish,'click');
+  assert.equal(confirmations.length,1);
+  for(const file of pick.files)assert.ok(confirmations[0].includes(file.name));
+  assert.deepEqual(f.submissions,[]);
+  assert.equal(publish.disabled,false);
+  pick.files=pick.files.slice(0,2);
+  f.run(pick,'change');
+  await f.run(publish,'click');
+  assert.equal(confirmations.length,2);
+  assert.deepEqual(f.submissions,[true]);
+});
+
+for(const id of ['AddReturn','addContinue'])test('校網原生 '+id+' 敏感附件取消不提交，名單學號只提醒',async t=>{
+  const f=await fixture(t,id);
+  f.edit();await f.submit();
+  const w=f.target,input=w.document.createElement('input');
+  input.type='file';input.name='ptaFile_0';
+  f.at('#C11_RightList_sm_div_ptattach').append(input);
+  const files=[new w.File(['示範'],'限閱資料.pdf')];
+  Object.defineProperty(input,'files',{get:()=>files});
+  let asks=0;
+  w.confirm=()=>{asks++;return false;};
+  f.at('#'+id).click();
+  assert.equal(asks,1);
+  assert.deepEqual(f.submissions,[]);
+  files[0]=new w.File(['示範'],'名單學號.pdf');
+  f.at('#'+id).click();
+  assert.equal(asks,1);
+  assert.deepEqual(f.submissions,id==='AddReturn'?[true]:[]);
+});

@@ -5,6 +5,7 @@
 (function () {
   'use strict';
   if (window.__gongwenPanel) return;
+  const nativePublishGuards=new WeakMap();
   // 新北版只接收背景程式一次性交接，不掛載 XOOPS 的下載、暫存及表單流程。
   if (globalThis.GW_EDITION?.id === 'ntpc-chshs') {
     if (globalThis.GW_EDITION.stage === 16) installRPage();
@@ -604,6 +605,22 @@
     } });
     panel.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName!=='BUTTON') e.preventDefault(); });
     panel.addEventListener('click', e => e.stopPropagation());
+    // 原站也可直接新增。只看這張表單實際附上的檔案，關閉浮窗後仍有效。
+    let publishing=false;
+    const confirmNative=event=>{
+      if(publishing || !event.target.matches('.commbutton input#AddReturn[name=QuickAdd], .commbutton input#addContinue[name=addContinue]'))return;
+      const form=event.currentTarget;
+      if(!form.querySelector('#pt_acti1:checked'))return;
+      const attached=[...form.querySelectorAll('input[type=file][name^=ptaFile_]')].flatMap(input=>Array.from(input.files));
+      if(!files.confirmPublic(attached,sources)){
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    };
+    const previousGuard=nativePublishGuards.get(s.form);
+    if(previousGuard)s.form.removeEventListener('click',previousGuard,true);
+    nativePublishGuards.set(s.form,confirmNative);
+    s.form.addEventListener('click',confirmNative,true);
     publish.addEventListener('click', async event => {
       if (!event.isTrusted || spent || publish.hidden || detail.hidden) return;
       const canSubmit=()=>s.submit.form===s.form && !s.submit.matches(':disabled') &&
@@ -613,6 +630,10 @@
       if (!ready() || !sameDraft() || !canSubmit()) {
         update();
         note.textContent = available ? '已停止。請核對新稿、排程及附件，確認校網沒有另外選檔。' : locked;
+        return;
+      }
+      if(!files.confirmPublic(selected,sources)){
+        note.textContent='已取消發布，草稿及附件已保留。';
         return;
       }
       spent = true;
@@ -646,7 +667,8 @@
         if (!attached.ok) { note.textContent = attached.message + '　已停止，請人工核對。'; return; }
         if (!ok() || !attached.verify() || !canSubmit()) throw new Error();
         attempted = true;
-        s.submit.click();
+        publishing=true;
+        try{s.submit.click();}finally{publishing=false;}
         note.textContent = '已按一次「新增並返回」。'+
           (Date.parse(s.start+':00+08:00')>Date.now()?'設定為未來發佈，請核對排程。':'請核對前臺是否公開。')+
           '提交結果待查，勿重送。';
