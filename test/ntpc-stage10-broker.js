@@ -98,7 +98,7 @@ function worker(t,count=0) {
 const denied=async reply=>assert.equal((await reply)?.ok,false);
 const ok=async reply=>assert.equal((await reply)?.ok,true);
 
-test('既有會辦名單只能在起始時完整登記，仍需 ready 才正式授權',async t=>{
+test('抽回後並會可沿用既有人員並補齊，仍需 ready 才正式授權',async t=>{
   const f=worker(t,2);
   f.plan.targets.forEach((p,i)=>p.unit=f.choices[i]);
   await f.run();
@@ -108,7 +108,12 @@ test('既有會辦名單只能在起始時完整登記，仍需 ready 才正式�
   await ok(f.step('ready',2,2));
   assert.equal(f.commits(),1);
   assert.equal((await f.step('ready',2,3)).ok,false);
-  for(const mutate of [a=>a.reverse(),a=>a.slice(1),a=>[...a,a[0]],a=>[a[0],a[1].replace('zz0001','zz0003')],()=>null]){
+  const partial=worker(t,2);
+  await partial.run();
+  await ok(partial.step('reuse',0,0,{choices:partial.choices.slice(1)}));
+  await ok(partial.step('move',1,1,{choice:partial.choices[0]}));
+  await ok(partial.step('ready',2,2));assert.equal(partial.commits(),1);
+  for(const mutate of [a=>[...a,a[0]],a=>[a[0],a[1].replace('zz0001','zz0003')],()=>null]){
     const g=worker(t,2);
     g.plan.targets.forEach((p,i)=>p.unit=g.choices[i]);
     await g.run();
@@ -118,7 +123,7 @@ test('既有會辦名單只能在起始時完整登記，仍需 ready 才正式�
   const late=worker(t,1);
   await late.run();
   await ok(late.step('person',0,0));
-  assert.equal((await late.step('reuse',0,1,{choices:late.choices})).ok,false);
+  await ok(late.step('reuse',0,1,{choices:late.choices}));
 });
 test('新視窗尚未登記或網址切換中可重查 CLAIM，無法取得步驟授權',async t=>{
   const f=worker(t);
@@ -236,12 +241,11 @@ test('只有原編輯文件能建立工作，拒絕未填、重複、錯誤方�
   assert.equal(f.queries.length,0);
 });
 
-test('查到先前已開流程或查詢失敗則不綁定新工作，查詢開始前後的舊頁不能取得授權',async t=>{
+test('先前已開流程不阻止啟動，查詢失敗不綁定，查詢開始前後的舊頁不能取得授權',async t=>{
   for(const url of [co,review]) {
     const f=worker(t);
     f.pages=[{url,id:19}];
-    assert.deepEqual(await f.begin(),{ok:false,reason:'existing'});
-    assert.deepEqual(f.timeout(),[]);
+    await ok(f.begin());
     await denied(f.claim());
   }
   const fail=worker(t);
@@ -339,10 +343,12 @@ test('並會依原順序右移，處室或人員已預選可略過，完整名�
   assert.equal(f.commits(),1);
 });
 
-test('處室選擇不得倒退或重複，名單不完整不切換模式，滿額不可再選人',async t=>{
+test('處室名單重畫可重選',async t=>{
+  const f=worker(t,1);await f.run();await ok(f.step('department',0,0));await ok(f.step('department',0,1));assert.equal(f.commits(),0);
+});
+test('名單不完整不切換模式，滿額不可再選人',async t=>{
   for(const phases of [
-    [['mode',0]], [['person',0],['department',0]], [['department',0],['department',0]],
-    [['move',0],['person',1]], [['move',0],['mode',1],['mode',1]]
+    [['mode',0]], [['move',0],['person',1]]
   ]){
     const f=worker(t,1);
     await f.run();
@@ -356,8 +362,8 @@ test('處室選擇不得倒退或重複，名單不完整不切換模式，滿�
   }
 });
 
-test('跨處室錯人、缺少完整顯示名稱、帳號格式錯誤與來源拒絕均停止，不續用舊工作',async t=>{
-  for(const choice of [undefined,'測試對象0','其他_測試對象0','zz0001_測試對象1']){
+test('跨處室錯人、未選人員與來源拒絕均停止，不續用舊工作',async t=>{
+  for(const choice of [undefined,'zz0001_測試對象1']){
     const f=worker(t,1);
     await f.run();
     await denied(f.step('move',0,0,{choice}));

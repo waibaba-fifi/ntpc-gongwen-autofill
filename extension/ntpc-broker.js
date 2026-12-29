@@ -86,14 +86,15 @@
       chrome.tabs.onCreated.addListener(j.created);
       chrome.tabs.onRemoved.addListener(j.removed);
       const tabs = await chrome.tabs.query({url:[host+co+'*',host+review+'*']});
-      if (tabs.length || !live(j)) { clear(j); return {ok:false,reason:'existing'}; }
+      if (!live(j))return deny();
+      j.reused=new Set(tabs.filter(t=>parse(t.url)?.docNo===j.docNo && parse(t.url)?.path===j.path).map(t=>t.id));
+      for(const id of j.reused)j.tabs.add(id);
       j.phase='opening';
       return {ok:true,...mode(j)};
     } catch { clear(j); return deny(); }
   }
   function qualified(s,j) {
-    if (s.tab.id === j.id || !j.tabs.has(s.tab.id) || !!s.tab.incognito !== j.incognito ||
-        (s.tab.openerTabId != null && s.tab.openerTabId !== j.id)) return false;
+    if (s.tab.id === j.id || !j.tabs.has(s.tab.id) || !!s.tab.incognito !== j.incognito) return false;
     return [s.tab.url,s.url].every(url=>{
       const u=parse(url);
       return u?.path === j.path && u.docNo === j.docNo;
@@ -118,7 +119,7 @@
     if (m.type === 'GWS_CLAIM') {
       if (j.trialOnly && m.acceptsTrial!==true) return stop(j,'changed');
       if (j.phase === 'opening') {
-        if (s.tab.openerTabId !== j.id && m.sameOpener !== true) return deny();
+        if (s.tab.openerTabId !== j.id && (s.tab.openerTabId!=null || m.sameOpener !== true) && !j.reused?.has(s.tab.id)) return deny();
         j.popup=s.tab.id;
       } else if (j.phase !== 'working' || s.tab.id !== j.popup || !j.reloadable ||
           s.documentId === j.child || j.old?.has(s.documentId)) return deny();
@@ -142,21 +143,24 @@
         (m.phase==='ready' && m.index!==j.plan.targets.length)) return deny();
     if (m.trialOnly!==j.trialOnly) return stop(j,'changed');
     if (m.phase==='mode' && m.index!==j.plan.targets.length ||
-        !['mode','ready'].includes(m.phase) && m.index>=j.plan.targets.length ||
-        m.phase==='department' && j.used.has('person/'+m.index)) return stop(j,'changed');
+        !['mode','ready'].includes(m.phase) && m.index>=j.plan.targets.length) return stop(j,'changed');
     const key=m.phase+'/'+m.index;
-    if (j.used.has(key)) return stop(j,'duplicate');
+    if (['move','reuse','ready'].includes(m.phase) && j.used.has(key)) return stop(j,'duplicate');
     // 既有右欄只能在首次接手時登記。先逐人對照本案計畫，沿用和右移均不核發送出授權。
     const adopting=m.phase==='reuse';
     const choices=adopting?m.choices:m.phase==='move'?[m.choice]:[];
-    if (adopting && (j.sequence!==0 || j.prior.length || !Array.isArray(choices) ||
-        choices.length!==j.plan.targets.length)) return stop(j,'prefilled');
-    const accounts=new Set(j.prior.map(s=>s.split('_')[0].toLowerCase()));
-    for(let i=0;i<choices.length;i++){
-      const choice=choices[i],t=j.plan.targets[m.index+i];
-      const parsed=typeof choice==='string' && /^([a-z]{2}\d{4})_([^_\r\n]+)$/i.exec(choice);
-      if (!t || !parsed || (t.unit.split('_')[0].toLowerCase()!==parsed[1].toLowerCase() && t.unit!==parsed[2]) || accounts.has(parsed[1].toLowerCase()))
+    if (adopting && (j.prior.length || !Array.isArray(choices) || !choices.length ||
+        choices.length>j.plan.targets.length)) return stop(j,'prefilled');
+    const accounts=new Set();
+    const remaining=[...j.plan.targets];
+    for(const selected of [...j.prior,...choices]){
+      const choice=selected;
+      const parsed=typeof choice==='string' && /^([^_\s]+)_(.+)$/.exec(choice) || (typeof choice==='string' && choice.trim() && [choice,choice,choice]);
+      const pos=parsed ? remaining.findIndex(t=>t.unit.includes('_') ?
+        t.unit.split('_')[0].toLowerCase()===parsed[1].toLowerCase() : t.unit===parsed[2]) : -1;
+      if (pos<0 || accounts.has(parsed[1].toLowerCase()))
         return stop(j,adopting?'prefilled':'person');
+      remaining.splice(pos,1);
       accounts.add(parsed[1].toLowerCase());
     }
     j.busy=true;

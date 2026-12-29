@@ -456,7 +456,7 @@
       for(const pair of renames){
         if(!Array.isArray(pair) || pair.length!==2)continue;
         const [source,target]=pair;
-        if(typeof source!=='string' || typeof target!=='string' || target.length>=165 ||
+        if(typeof source!=='string' || typeof target!=='string' ||
            /[\\/:*?"<>|\x00-\x1f\u007f\u202a-\u202e\u2066-\u2069]|\.\.|^\./.test(target) ||
            !/\.[a-z0-9]{2,5}$/i.test(target) || target.slice(target.lastIndexOf('.'))!==source.slice(source.lastIndexOf('.')))continue;
         names.set(source.normalize('NFC').toLowerCase(),target);
@@ -568,19 +568,21 @@
     normalizeCreateUrl,schoolPattern,schoolScripts,schoolTopics,schoolTopic,schoolConfig,announcementNumber,readSchoolCategories,
     // 外站直連僅接受無參數、無登入資訊的公立機關或學校靜態檔案。
     publicAttachment(input) {
-      if(typeof input!=='string'||input.length>1200||!/^[a-z]+:\/\/[a-z0-9.-]+\//i.test(input)||
-        /[?#\\\x00-\x20]|%(?:25|2f|5c|3f|23|2e)|\/\.{1,2}\//i.test(input))return null;
+      if(typeof input!=='string'||!/^[a-z]+:\/\/[a-z0-9.-]+\//i.test(input)||
+        /[\\\x00-\x20]|%(?:25|2f|5c|3f|23|2e)|\/\.{1,2}\//i.test(input))return null;
       try {
         const url=new URL(input);
         if(url.protocol!=='https:' || url.username || url.password || url.port ||
-          !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:edu|gov)\.tw$/i.test(url.hostname) ||
+          !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:edu\.tw|gov\.tw|org\.tw|org)$/i.test(url.hostname) ||
           /^(?:doc[\d-]*|govcloud|cloud\d*)\.ntpc\.gov\.tw$/i.test(url.hostname) ||
           /(^|\.)(?:auth|login|sso|mail|admin|vpn|account|webmail)\./i.test(url.hostname))return null;
         const path=decodeURIComponent(url.pathname).normalize('NFC');
-        if(path.length>420 || !/^\/[a-zA-Z0-9_./ ()（）\u3400-\u9fff、，+~-]+$/.test(path) ||
-          /(?:login|sso|auth|token|ticket|session|password|logout|delete|submit|\/(?:update|save|admin|api|private|account)(?:\/|$)|驗證碼|密碼|簽辦歷程|簽核歷程|不得公開)/i.test(path))return null;
-        const name=path.split('/').pop();
-        if(name.length>106 || !/^[^ .][^/]*\.(?:pdf|docx|xlsx|pptx|od[tsp]|png|jpe?g)$/i.test(name) ||
+        url.hash='';
+        if(/(?:^|\/)(?:login|sso|auth|logout|delete|submit|update|save|admin|private|account)(?:[./]|$)/i.test(path) ||
+           /[?&](?:token|ticket|session|password|key|pin|code|sid)(?:=|&|$)/i.test(url.search) || /驗證碼|密碼/.test(path))return null;
+        const queryName=['filename','fileName','file','name'].map(k=>url.searchParams.get(k)).find(n=>n && /\.[a-z0-9]+$/i.test(n));
+        const name=queryName||path.split('/').pop();
+        if(!/^[^ .][^/\\:*?"<>|\x00-\x1f]*\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp|json|xml|tar|gz|bz2|m4v|opus|dxf|dwg|psd|ai|indd|pub|eml|msg)$/i.test(name) ||
             /\.(?:exe|html?|js|vbs|cmd|bat|scr|lnk|msi|docm|xlsm|pptm)\./i.test(name))return null;
         return {url:url.href,name:'外站_'+name};
       } catch { return null; }

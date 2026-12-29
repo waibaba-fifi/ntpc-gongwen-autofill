@@ -109,7 +109,7 @@
           let reply;
           try{reply=await chrome.runtime.sendMessage({type:'NTPC_UPDATE_SETTINGS_STATE',tabId:c.tabId});}catch{}
           if(reply?.dirty===true)return blocked('另一個「我的設定」分頁有未儲存的修改，請先儲存。');
-          if(reply?.dirty!==false)return blocked('另一個「我的設定」分頁沒有回應，請確認內容已儲存再關閉該頁。');
+          if(!manual && reply?.dirty!==false)return blocked('另一個「我的設定」分頁沒有回應，請確認內容已儲存再關閉該頁。');
         }else if(c.documentUrl?.split('#')[0]===chrome.runtime.getURL('local-preview.html')){
           return blocked('「本機預覽」仍開啟，重新載入會清除預覽內容，請先完成預覽。');
         }else if(c.documentUrl?.split('#')[0]!==chrome.runtime.getURL('mail-setup.html')){

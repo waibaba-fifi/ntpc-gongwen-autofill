@@ -181,7 +181,7 @@
       if(trial){
         const readable=paragraphs.filter(p=>validText(p.text));
         const text=readable.map(p=>p.text).join('\n');
-        if(incomplete || readable.length!==paragraphs.length || !text || text.length>16000)
+        if(incomplete || readable.length!==paragraphs.length || !text)
           return trialLetter(text,incomplete || readable.length!==paragraphs.length?'partial':'long');
       }
       if (paragraphs.some(p => !validText(p.text))) return partial('說明含其他公文欄位或附件下載驗證資料。');

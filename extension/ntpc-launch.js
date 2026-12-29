@@ -565,7 +565,7 @@
       // 原站有時只把舊視窗移到前景，或被快顯視窗設定擋下，沒有新的文件可領案。
       j.openTimer=setTimeout(()=>{
         if(live(j) && !j.probe && !j.createdTabs.size){j.noWindow=true;clear(j,'window');}
-      },60000);
+      },ttl);
       j.timer=setTimeout(()=>clear(j,j.probed?'claim':'loading'),ttl);
       if(!review || manager(data.role) && data.reviewAction){
         const existing=await findEditor(j,true);

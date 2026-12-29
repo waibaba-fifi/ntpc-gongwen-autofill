@@ -165,7 +165,8 @@ function fixture(t,mode){
       if(ms>=180000)timer.unref();
       return timer;
     },clearTimeout,
-      importScripts:name=>vm.runInContext(read(name),bg)});
+      // 未開窗案例縮短等待，仍經過正式的逾時處理。
+      importScripts:name=>vm.runInContext(mode==='emptyReadNoForm' ? read(name).replace('ms=180000','ms=2000') : read(name),bg)});
     vm.runInContext(read('background.js'),bg);
   }
   boot();

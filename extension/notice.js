@@ -28,7 +28,7 @@
   }
   const fresh = (stamp) => {
     const age = Date.now() - stamp;
-    return Number.isSafeInteger(stamp) && age < 180000;
+    return Number.isSafeInteger(stamp) && age < 600000;
   };
   const uuid = value => typeof value === 'string' && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(value);
   function background(sender) {
@@ -67,13 +67,12 @@
     title=cleanLinks(title);
     body=cleanLinks(body);
     if (!title.trim() || !body.trim() ||
-        /[\x00-\x1f<>]/.test(title) || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(body))
+        /[\x00-\x1f]/.test(title) || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(body))
       return fail('請填寫公開標題和內文。');
     const raw = (title + '\n' + body).normalize('NFKC');
     if(/doc2-attach\.ntpc\.gov\.tw|驗證碼:/i.test(raw.replace(/\s/g,'')))return fail('公告不可包含附件下載區的驗證資料。');
-    if (/(?:javascript|data|vbscript|blob|file|ftp|chrome-extension)\s*:|\\{2}|(?:doc[\d-]*|govcloud)\.ntpc\.gov\.tw|\/(?:ntpc_sod20|speed30)\//i.test(raw) ||
-        (mode === 'text' && /<\/?[a-z][^>]*>/i.test(body)))
-      return fail('請使用公開的網頁連結，純文字模式不可含標記。');
+    if (/(?:javascript|data|vbscript|blob|file|ftp|chrome-extension)\s*:|\\{2}|(?:doc[\d-]*|govcloud)\.ntpc\.gov\.tw|\/(?:ntpc_sod20|speed30)\//i.test(raw))
+      return fail('請使用公開的網頁連結。');
     const lines = body.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
       .map(text => ({ level: parser.markerLevel(text), text }));
     const g = { subject: title, sectionOrder: ['主旨', '說明'], paragraphs: { 說明: lines }, links: [] };

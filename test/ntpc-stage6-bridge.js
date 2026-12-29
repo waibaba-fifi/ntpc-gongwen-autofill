@@ -58,7 +58,7 @@ function worker(t, editionMissing = false) {
     URL, Date: class extends Date { static now(){return w.now;} },
     setTimeout(fn, ms) {
       if([150,250,500].includes(ms)){w.now+=ms;queueMicrotask(fn);return fn;}
-      assert.equal(ms, 180000); timers.add(fn); return fn;
+      assert.equal(ms, 600000); timers.add(fn); return fn;
     },
     clearTimeout(fn) { timers.delete(fn); },
     fetch: block('fetch'), indexedDB: { open: block('indexedDB') },
@@ -323,12 +323,12 @@ for(const type of ['NTPC_DIRECT','NTPC_PREVIEW'])test('試填會接替尚未開�
   assert.equal((await b).ok,true);assert.equal(w.sent('NTPC_FILL').length,1);
 });
 
-test('三分鐘邊界與等待逾時依起始時間，時鐘倒退可接續', async (t) => {
-  for (const delay of [179999, 180000, -1]) {
+test('十分鐘邊界與等待逾時依起始時間，時鐘倒退可接續', async (t) => {
+  for (const delay of [599999, 600000, -1]) {
     const w = worker(t);
     w.probe = () => { w.now += delay; return { ok: true, targetId: w.targetId }; };
-    assert.equal((await w.send(preview())).ok, delay < 180000);
-    assert.equal(w.sent('NTPC_FILL').length, delay < 180000 ? 1 : 0);
+    assert.equal((await w.send(preview())).ok, delay < 600000);
+    assert.equal(w.sent('NTPC_FILL').length, delay < 600000 ? 1 : 0);
   }
   const w = worker(t);
   const reached = wait();
@@ -354,7 +354,7 @@ test('寫入後來源驗證尚未返回時取消或過期，不得補記試填�
     const pending = w.send(msg);
     await reached.until;
     if (cancel) assert.ok((await w.send({ type: 'NTPC_CANCEL', nonce: msg.nonce })).ok);
-    else w.now += 180000;
+    else w.now += 600000;
     paused.release();
     assert.equal((await completed.until).ok, false);
     assert.equal((await pending).ok, false);

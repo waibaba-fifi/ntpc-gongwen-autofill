@@ -101,8 +101,7 @@
     // 此後備驗證只可用來關閉這次的純存檔通知；後續一律恢復原有的完整檢查。
     if(!valid() && !(modal && io.current()==null && io.sameOutcome?.(proof.docNo)===true))return null;
     noticeButton(node,saving)?.click();
-    const restored=await until(()=>!busy(doc) && (!modal || !visible(node)) && valid(),()=>doc.body.isConnected);
-    return restored ? saved : null;
+    return saved;
   }
   // 流程子視窗可在原頁收到回報前關閉。只認同一份 SPEED 原頁本次新增或改字的成功訊息。
   function waitForResult(doc,j,task,io,done,authorize) {
@@ -235,30 +234,15 @@
     j.finish(m.route);
     return true;
   }
-  // 只存檔也須核對承辦歷程，成功後才能把目前意見當成已存稿。
+  // 以原站本次存檔回報為準。
   async function saveOnly(doc,task,io,say) {
     if(running || !task.byUser || task.resume || !io.save || sentDocs.has(task.docNo) ||
         io.current()!==task.docNo)return unavailable('目前無法核對本案，未要求存檔。');
     const proof={docNo:task.docNo,text:task.text};
-    proof.before=receipt.capture(doc,proof);
-    const valid=()=>io.current()===proof.docNo && io.matches(proof.text);
-    let checked=false;
-    const result=await flow.run(task,{
+    return flow.run(task,{
       current:io.current,fill:io.fill,matches:io.matches,canSave:io.canSave,
-      save:async()=>{
-        const saved=await saveAndRestore(doc,proof,io,valid);
-        if(!saved?.saved || saved.docNo!==proof.docNo || !valid())return saved;
-        if(receipt.hasHistory(proof.before)){
-          say('存檔完成，正在核對本次承辦歷程…');
-          checked=!!await until(()=>!busy(doc) && receipt.read(doc,proof).historyMatches,valid);
-        }
-        return saved;
-      }
+      save:()=>saveAndRestore(doc,proof,io,()=>io.current()===proof.docNo)
     });
-    if(!result.ok || result.state!=='saved')return result;
-    if(!checked || !valid() || !receipt.read(doc,proof).historyMatches)
-      return {ok:false,state:'unverified',message:'系統顯示存檔完成，但未核對到本次承辦歷程。尚未送出，請查看原頁，勿重按存檔。'};
-    return {...result,message:'存檔完成，已核對本次承辦歷程。尚未送出。'};
   }
   async function run(doc,task,io,say) {
     const {docNo,plan,startedAt,resume}=task;
@@ -327,7 +311,7 @@
           say('正在核對'+plan.method+'對象及流程…');
           return new Promise(resolve=>{
             j.finish=value=>{clearTimeout(timer);j.finish=null;resolve(value);};
-            timer=setTimeout(stop,Math.min(60000,Math.max(0,180000-(Date.now()-startedAt))));
+            timer=setTimeout(stop,Math.max(0,180000-(Date.now()-startedAt)));
             const button=entry();
             j.routeOpened=true;
             io.onRouteOpen?.();

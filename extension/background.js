@@ -44,7 +44,7 @@ const CLERK_PAGE = 'https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OD40/OD4000040_2.ASPX'
 const MANAGER_PAGE = 'https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OD40/OD4000080_2.ASPX';
 const MAIN_PAGE = 'https://doc2-4.ntpc.gov.tw/ntpc_sod20/OdMainFrame.aspx';
 const EDITOR_PAGE = 'https://doc2-4.ntpc.gov.tw/SPEED30/SUPERDESK/SUPERDESK/Editor';
-const PREVIEW_TTL = 180000;
+const PREVIEW_TTL = 180000, SCHOOL_TTL = 600000;
 const seenRequests = new Set();
 let pendingPreview = null;
 let pendingEditor = null;
@@ -100,7 +100,7 @@ function isTarget(job, sender, targetId) {
 
 function live(job) {
   const age = Date.now() - job.startedAt;
-  return pendingPreview === job && (job.direct || age < PREVIEW_TTL);
+  return pendingPreview === job && (job.direct || age < SCHOOL_TTL);
 }
 
 const missingReceiver = err=>/Receiving end does not exist/i.test(err?.message||'');
@@ -470,7 +470,7 @@ async function startPreview(msg, sender) {
       resolve(refused());
     };
   });
-  const timer = job.direct ? null : setTimeout(job.cancel, PREVIEW_TTL);
+  const timer = job.direct ? null : setTimeout(job.cancel, SCHOOL_TTL);
   try {
     const delivery = dispatchPreview(job, msg.notice);
     msg = null;

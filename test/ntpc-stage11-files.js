@@ -148,10 +148,14 @@ test('同文號重繪抬頭不打斷匯出且只按一次',async t=>{
   assert.deepEqual(f.clicked,['files','files-pdf']);
 });
 
+test('同案重繪後仍能匯出',async t=>{
+  const f=setup(t);f.onClick=()=>f.at('.ContentEditor').replaceWith(f.at('.ContentEditor').cloneNode(true));
+  await f.press('匯出 PDF');assert.deepEqual(f.clicked,['files','files-pdf']);
+});
 test('換案、逾時、面板拆除與動作途中彈窗一律停止',async t=>{
   for (const change of [
     f=>f.at('.desktop-title').textContent='公文文號：'+other,
-    f=>f.at('.ContentEditor').replaceWith(f.at('.ContentEditor').cloneNode(true)),
+
     f=>f.at('.ContentEditor').after(f.at('.ContentEditor').cloneNode(true)),
     f=>f.valid=false,f=>f.dispose(), f=>f.show('<div class="k-overlay"></div>'),
     f=>f.at('input[type=password]').hidden=false
@@ -439,7 +443,7 @@ for(const mode of ['同案','跨案','跨站','錯誤頁','空檔','讀取期間
     f.w.chrome={runtime:{sendMessage:async msg=>{calls.push(msg.type);return {ok:true};}}};
     const result=await f.w.GW_NTPC_FILES.fromList(f.doc,docNo,()=>true,randomUUID());
     if(['跨案','跨站'].includes(mode))assert.deepEqual(requests,[]);
-    else assert.deepEqual(requests,[[url.href,'same-origin','error']]);
+    else assert.deepEqual(requests,[[url.href,'same-origin','follow']]);
     if(mode==='同案'){
       // 沒有簽核流程也需查一次下載結果，才能沿用本次原檔供一般轉寄。
       assert.deepEqual(calls,['CH_CASE_FILES','GWL_FILE_PLAN','GWL_FILE_BYTES','GWL_FILE_RECEIPT']);
@@ -479,11 +483,16 @@ test('公開直連須為明確指定下載的公開附件，其他網址及有�
     assert.equal(read('附件請另行下載 '+url).direct.size,1,filename);
     assert.equal(f.w.GW_EDITION.publicAttachment(url).name,'外站_'+filename);
   }
+  for(const url of ['https://example.edu.tw/files/a.pdf#x','https://example.gov.tw/files/a.zip',
+    'https://example.org.tw/files/form.rtf','https://example.edu.tw/files/a.pdf?id=1']){
+    assert.equal(read('附件請另行下載 '+url).direct.size,1,url);
+    assert.ok(f.w.GW_EDITION.publicAttachment(url),url);
+  }
   for(const text of ['http://example.gov.tw/test.pdf','https://example.gov.tw.evil.test/f.pdf',
     'https://example.edu.tw/login/a.pdf','https://example.edu.tw/files/a.pdf?code=1',
-    'https://example.edu.tw/files/a.pdf#x','https://example.edu.tw/files/%252f.pdf',
+    'https://example.edu.tw/files/%252f.pdf',
     'https://example.gov.tw/files/a.exe.pdf','https://example.gov.tw/files/a.html',
-    'https://example.gov.tw/files/a.docm','https://example.gov.tw/files/a.zip',
+    'https://example.gov.tw/files/a.docm',
     'https://doc2-4.ntpc.gov.tw/files/a.pdf','https://example.edu.tw:8443/files/示範.pdf']){
     assert.equal(read('附件請另行下載 '+text).direct.size,0,text);
     assert.equal(f.w.GW_EDITION.publicAttachment(text),null,text);

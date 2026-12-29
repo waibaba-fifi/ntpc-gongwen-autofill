@@ -5,13 +5,13 @@
   const group = 'ctl00$SubPlace$Flow';
   const issued = new WeakMap(), progress = new WeakMap(), submitted = new WeakSet();
   const clean = value => typeof value === 'string' ? value.trim() : '';
-  const person = /^([A-Za-z]{2}\d{4})_([^_\r\n]+)$/;
+  const person = /^([^_\s]+)_(.+)$/;
   const accountOf=s=>person.exec(s)?.[1]?.toLowerCase();
   const matches = (display, unit) => {
     const parsed = person.exec(display);
-    return !!parsed && (accountOf(unit) ? accountOf(display)===accountOf(unit) : parsed[2]===unit);
+    return display===unit || !!parsed && (accountOf(unit) ? accountOf(display)===accountOf(unit) : parsed[2]===unit);
   };
-  const usable = node => node.isConnected && node.getClientRects().length > 0 &&
+  const usable = node => !!node && node.isConnected && node.getClientRects().length > 0 &&
     !node.closest('[hidden],[inert],[disabled],[aria-disabled=true],[aria-hidden=true],.disabled,.k-disabled') &&
     !node.matches(':disabled') && node.ownerDocument.defaultView.getComputedStyle(node).visibility === 'visible' &&
     node.ownerDocument.defaultView.getComputedStyle(node).pointerEvents !== 'none' &&
@@ -53,38 +53,26 @@
     const left = byId('dlReadUsr_LeftListBox'), right = byId('dlReadUsr_RightListBox');
     const serial = byId('rdoFlow'), parallel = byId('rdoSub'), send = byId('bbtnSendFlow');
     const middle = pick(form,'#dlReadUsr_middle_button');
-    const widgets = [dept,left,right,serial,parallel,send];
-    if (!form?.matches('form') || !middle?.matches('table') || !form.contains(middle) ||
-        !widgets.every(w => w && form.contains(w) && w.form === form) ||
-        !dept.matches('select:not([multiple])') || ![left,right].every(w => w.matches('select[multiple]')) ||
-        !send.matches('input[type=submit]') || clean(send.value) !== '送出會辦') {
-      return blocked('會辦表單或必要欄位尚未就緒。');
-    }
-    index = right.options.length;
-    const radioOK = (r, name) => {
-      return r.matches('input[type=radio]') && r.name===group &&
-        [...form.querySelectorAll('label[for="'+r.id+'"]')].some(l=>clean(l.textContent)===name);
-    };
-    if (!radioOK(serial,'順會') || !radioOK(parallel,'並會'))
-      return blocked('未辨識到順會、並會選項。');
-    const image=pick(middle,'a > img[src$="icon-fwd.gif"]');
-    if(!image)return blocked('未辨識到會辦右移箭頭。');
-    const forward=image.parentElement;
-    const { targets } = plan;
+    if(!right?.matches('select'))return wait('等待會辦名單載入。');
+    index=right.options.length;
+    const image=middle && pick(middle,'a > img[src$="icon-fwd.gif"]');
+    const forward=image?.parentElement;
+    const targets = [...plan.targets];
 
 
-    // 抽回後原站可能把上次的整份名單放回右欄。首次接手時先比對，
-    // 只有本次指定的完整名單才可沿用，不補人、不移除或重排原站既有人員。
-    // 並會只比人員，不依賴 SPEED 回填或排序的先後。只排序本機副本，原站不動。
+    // 抽回後沿用已選人員，並會可從任意子集接續，只補尚未選的人。
     const known=prior?.length?prior:prev?.expected;
     const recipients=[...right.options];
     if(plan.method==='並會'){
+      const order=known?.length ? known : index<targets.length ? recipients.map(o=>clean(o.text)) : [];
+      const pos=t=>{const i=order.findIndex(s=>matches(s,t.unit));return i<0?targets.length:i;};
+      targets.sort((a,b)=>pos(a)-pos(b));
       const rank=o=>targets.findIndex((t,i)=>matches(clean(o.text),known?.[i]||t.unit));
       recipients.sort((a,b)=>rank(a)-rank(b));
     }
     const labels=recipients.map(o=>clean(o.text));
     const reuse = !prev && prior?.length === 0 && index > 0;
-    if (reuse && index !== targets.length) return blocked('右側既有人數與本次會辦名單不符。');
+
     const history = reuse ? undefined : prior === undefined ? prev?.expected : prior;
     if (index > targets.length || history !== undefined && (!Array.isArray(history) ||
         history.length > targets.length || index > history.length || history.length - index > 1 ||
@@ -96,7 +84,7 @@
       const label = labels[i], unit = targets[i].unit;
       if (!matches(label,history?.[i] || prev?.expected[i] || unit) || !available(recipients[i]))
         return blocked('右側人員與本次會辦名單不符。');
-      const code = person.exec(label)[1].toLowerCase();
+      const code = accountOf(label)||label.toLowerCase();
       if (codes.has(code)) return blocked('右側人員重複。');
       codes.add(code);
     }
@@ -105,12 +93,14 @@
     function step(phase, node, option, choice) {
       if (!usable(node)) return wait('等待會辦控制項可用。');
       const signature = JSON.stringify([key,...labels.map(accountOf),accountOf(choice)]);
-      return { phase, index, message:'', signature, node, option, choice, key, left, labels };
+      return { phase, index, message:'', signature, node, option, choice, key, left, labels, targetUnit:targets[index]?.unit };
     }
     if (reuse) return step('reuse',right);
     if (index === targets.length) {
       const mode = plan.method === '順會' ? serial : parallel;
-      if (!mode.checked) return prev?.phase === 'mode' ? wait('等待會辦方式更新。') : step('mode',mode);
+      if(!mode)return wait('等待會辦方式。');
+      if (!mode.checked)return step('mode',mode);
+      if(!send || clean(send.value||send.textContent)!=='送出會辦')return wait('等待送出會辦。');
       if (!usable(mode)) return wait('等待會辦方式可用。');
       return step('ready',send);
     }
@@ -119,22 +109,19 @@
     if (options.length !== 1 || !available(options[0])) return blocked('會辦處室不存在、重複或無法使用。');
     const department=options[0];
     if (!department.selected) {
-      if (prev?.index === index && prev.phase !== 'move') return blocked('已選處室發生變更。');
       return step('department',dept,department);
     }
+    if(prev?.loading===left && !prev.refreshed())return wait('等待指定處室的人員清單載入。');
     const found = [...left.options].filter(o => matches(clean(o.text),target.unit));
     if (!found.length) return wait('等待指定處室的人員清單載入。');
-    // 處室下拉改值後，舊名單可能仍留在原處。即使姓名相同也不得套用。
-    if (prev?.oldOptions && found.some(o => prev.oldOptions.has(o) || prev.oldChoices.has(clean(o.text))))
-      return wait('等待原處室人員清單更新。');
     if (found.length !== 1 || !available(found[0])) return blocked('指定人員同名或不可使用，請核對完整帳號與姓名。');
     const option = found[0], choice = clean(option.text);
-    const code = person.exec(choice)[1].toLowerCase();
-    if (codes.has(code) || [...left.options].filter(o => person.exec(clean(o.text))?.[1].toLowerCase() === code).length !== 1)
+    const code = accountOf(choice)||choice.toLowerCase();
+    if (codes.has(code) || [...left.options].filter(o => (accountOf(clean(o.text))||clean(o.text).toLowerCase()) === code).length !== 1)
       return blocked('相同帳號已加入或無法唯一識別。');
-    if (prev?.phase === 'person' && accountOf(prev.choice) !== code) return blocked('指定人員的帳號已變更。');
+    if (prev?.phase === 'person' && (accountOf(prev.choice)||prev.choice.toLowerCase()) !== code) return blocked('指定人員的帳號已變更。');
     if (left.selectedOptions.length !== 1 || !option.selected)
-      return prev?.phase === 'person' ? wait('等待左側人員選取完成。') : step('person',left,option,choice);
+      return step('person',left,option,choice);
     if (!usable(image)) return wait('等待會辦右移箭頭可用。');
     return step('move',forward,option,choice);
   }
@@ -159,10 +146,12 @@
     const {phase,node,option,key,index,choice,left,labels} = now;
     const expected = phase === 'move' ? [...labels,choice] : labels;
     const state = {phase,key,index,choice,expected};
-    if (phase === 'department') {
-      state.oldOptions = new WeakSet(left.options);
-      state.oldChoices = new Set([...left.options].map(o => clean(o.text))
-        .filter(s => matches(s,plan.targets[index].unit)));
+    if(phase==='department' && !accountOf(now.targetUnit) && left.options.length){
+      let changed=false;
+      const watch=new doc.defaultView.MutationObserver(()=>{changed=true;watch.disconnect();});
+      watch.observe(left,{childList:true,subtree:true,characterData:true});
+      state.loading=left;
+      state.refreshed=()=>{if(watch.takeRecords().length){changed=true;watch.disconnect();}return changed;};
     }
     progress.set(doc,state);
     if (phase === 'reuse') return true; // 僅接手名單，不點選任何控制項。

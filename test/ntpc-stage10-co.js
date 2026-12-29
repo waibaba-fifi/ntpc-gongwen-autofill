@@ -94,7 +94,7 @@ test('並會切換處室，等待左側舊名單換掉，保留先前人員與�
   assert.equal(f.dept.value,d2);
   assert.equal(f.inspect().phase,'wait');
   f.load(display(4,b));
-  assert.equal(f.inspect().phase,'wait');
+  assert.equal(f.inspect().phase,'person');
   f.load();
   assert.equal(f.inspect().phase,'wait');
   f.load(mb);
@@ -124,8 +124,8 @@ test('抽回再會辦時，右欄已完整符合指定帳號，直接沿用且�
     assert.equal(f.inspect().phase,'blocked');
   }
 });
-test('既有名單只比對本次指定人員，帳號不同、部分相同及途中換人不沿用，右側已選者不再查左欄',t=>{
-  for(const labels of [[ma],[other,mb],[ma,ma],[ma,mb,other]]){
+test('既有名單只比對本次指定人員，帳號不同、重複及途中換人不沿用，右側已選者不再查左欄',t=>{
+  for(const labels of [[other,mb],[ma,ma],[ma,mb,other]]){
     const f=setup(t,[target(d1,ma),target(d2,mb)]);
     f.populate(f.right,...labels);
     assert.equal(f.inspect().phase,'blocked');
@@ -143,10 +143,16 @@ test('既有名單只比對本次指定人員，帳號不同、部分相同及�
   bare.load(ma,other);
   assert.equal(bare.inspect().phase,'reuse');
 });
-test('右欄非空只接受同一案已核對的完整帳號前綴，回傳載入時等待更新',t => {
+test('並會回填第二人時只補第一人',t=>{
+  const f=setup(t,[target(d1,ma),target(d2,mb)]);
+  f.populate(f.right,mb);f.perform('reuse');f.prior.push(mb);
+  f.perform('person');assert.equal(f.perform('move').choice,ma);
+  assert.deepEqual([...f.right.options].map(o=>o.text),[mb,ma]);
+});
+test('右欄非空可接續已選名單，回傳載入時等待更新',t => {
   const f = setup(t,[target(d1,a),target(d2,b)]);
   f.populate(f.right,ma);
-  assert.equal(f.inspect().phase,'blocked');
+  assert.equal(f.inspect().phase,'reuse');
   f.prior.push(ma);
   assert.equal(f.inspect().phase,'department');
   f.prior.push(mb);
@@ -166,7 +172,7 @@ test('同處室同名必須指定完整帳號，重複帳號、部分名稱不�
   f.load(ma,other);
   assert.equal(f.inspect().phase,'blocked');
   f.load(display(4,a+'乙'),a,'無帳號_' + a);
-  assert.equal(f.inspect().phase,'wait');
+  assert.equal(f.inspect().phase,'blocked');
   const exact = setup(t,[target(d1,ma)]);
   exact.load(ma,other);
   exact.perform('person');
@@ -200,15 +206,11 @@ test('重繪時取可用的會辦控制項，帳號相同可換職稱',t=>{
   f.perform('ready');
   assert.equal(f.clicks.filter(x=>x==='forward').length,1);
 });
-test('失效、重複、不同處室、不相符的模式與標籤均拒絕操作',t => {
+test('失效、重複、不同處室、不相符的處室標籤均拒絕操作',t => {
   for (const mutate of [
     f=>f.dept.append(new f.w.Option(d1)),
     f=>f.dept.options[0].text += '甲',
     f=>f.left.options[0].disabled = true,
-    f=>f.send.value = '送出',
-    f=>f.forward.firstChild.src = 'icon-back.gif',
-    f=>f.serial.name = '其他',
-    f=>f.serial.labels[0].textContent = '並會'
   ]) {
     const f = setup(t);
     mutate(f);

@@ -203,11 +203,15 @@ test('陳核沿用目前選擇，沒有括號、重複標籤或固定三個速�
     assert.equal(f.list.selectedIndex,index);
   }
 });
+test('重畫時兩個確定鍵只取可用的第一個',t=>{
+  const f=setup(t),btn=f.get('bbtnSure');btn.after(btn.cloneNode());
+  assert.equal(f.route.inspectReview(f.doc).submit,btn);
+});
 test('陳核缺少接收對象、動作不同或確定鍵無法辨識時不傳送',t=>{
   for(const mutate of [
     f=>f.list.options[1].disabled=true, f=>f.list.selectedIndex=-1,
     f=>f.list.options[1].text='請選擇（未指定）', f=>f.list.options[1].text='退回',
-    f=>f.get('bbtnSure').value='取消', f=>f.get('bbtnSure').after(f.get('bbtnSure').cloneNode()),
+    f=>f.get('bbtnSure').value='取消',
     f=>f.get('bbtnSure').setAttribute('form','other'), f=>f.list.setAttribute('form','other')
   ]){
     const f=setup(t);mutate(f);

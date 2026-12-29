@@ -1201,7 +1201,7 @@ for(const mode of ['blocked','old']){
     const f=fixture(t);
     assert.ok((await f.begin()).ok);
     if(mode==='old')await f.update();
-    f.expire(60000);
+    f.expire(180000);
     await settle();
     assert.ok(f.quiet());
     assert.equal(f.callsOf('GWL_STOP'),1);

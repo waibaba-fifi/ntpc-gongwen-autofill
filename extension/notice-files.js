@@ -2,8 +2,8 @@
 (function (root) {
   'use strict';
   // 僅限跨分頁的 Base64 訊息量。本機選檔由各校後台依自己的上限處理。
-  const LIMIT = 50_000_000;
-  const allowed = /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i;
+  const LIMIT = 90_000_000;
+  const allowed = /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp|json|xml|tar|gz|bz2|m4v|opus|dxf|dwg|psd|ai|indd|pub|eml|msg)$/i;
   const disguised = /\.(?:di|exe|com|msi|bat|cmd|ps1|scr|js|vbs|hta|html?|svg|lnk|url|docm|xlsm|pptm)(?:\.|$)/i;
   // 名稱只供提醒，是否公開由發布者決定。
   const internal = /(?:^|[_-])(?:原函|原文|來函|來文|擬辦|簽核|簽辦|機密|密件|限閱)(?:[.(_-]|$)|簽核歷程|簽辦歷程|個人意見|內部意見|內部簽辦|不公開/;
@@ -118,8 +118,8 @@
   function moreLink(block) {
     if (!block) return null;
     const links = [...block.querySelectorAll('a')].filter((a) => a.textContent.trim() === '上傳更多附件');
-    if (links.length !== 1) return null;
-    const a = links[0];
+    const a = links.find(displayed)||links[0];
+    if (!a) return null;
     const href = (a.getAttribute('href') || '').trim();
     const handler = (a.getAttribute('onclick') || '').trim();
     if (!/^(?:#|javascript:\s*void\((?:0|null)\);?)?$/i.test(href) || !handler ||
@@ -314,7 +314,7 @@
 
   // Chrome 訊息使用 JSON。解碼與放入校網欄位分開，先完整檢查再交付。
   function unpack(packet) {
-    const error={files:[],issue:'同案附件未能讀回。跨頁帶檔合計須小於 50 MB，可從本機補選或清空待附檔。'};
+    const error={files:[],issue:'同案附件未能讀回。跨頁帶檔合計須小於 90 MB，可從本機補選或清空待附檔。'};
     try{
       if(!packet?.ok || !Array.isArray(packet.files) ||
           !Number.isSafeInteger(packet.skipped) || packet.skipped<0 || typeof packet.outside!=='boolean')return error;

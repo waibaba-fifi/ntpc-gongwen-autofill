@@ -16,7 +16,7 @@ const clerk=doc+'/NTPC_SOD20/OD40/OD4000040_2.ASPX', manager=clerk.replace('0040
 const shell=doc+'/ntpc_sod20/OdMainFrame.aspx';
 const school='https://www.chshs.ntpc.edu.tw/platform/home.php';
 const wait=()=>new Promise(resolve=>setImmediate(resolve));
-test('立即更新接受另一份已儲存的設定，未存、失聯或換頁都說明原因',async t=>{
+test('立即更新接受另一份已儲存的設定，失聯不阻擋手動更新，未存或換頁仍說明原因',async t=>{
   const f=fixture(t),api=f.load(),request={tabId:42,documentId:randomUUID()};
   const settings={...request,contextType:'TAB',frameId:0,documentUrl:'chrome-extension://local/options.html#sec-me'};
   assert.equal(await api.busy(false,request),true);
@@ -26,7 +26,8 @@ test('立即更新接受另一份已儲存的設定，未存、失聯或換頁�
   assert.equal(await api.busy(true,request),false);
   assert.equal(await api.busy(true,{...request,documentId:randomUUID()}),true);
   f.contexts.push({...settings,tabId:43});
-  assert.equal(await api.busy(true,request),true);
+  assert.equal(await api.busy(true,request),false);
+  assert.equal(await api.busy(),true);
   assert.match(api.reason(),/設定.*沒有回應/);
   f.dirty=true;
   assert.equal(await api.busy(false,request),true);

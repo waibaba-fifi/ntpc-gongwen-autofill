@@ -83,8 +83,8 @@
         !confirm('換檔將清除已輸入的公開文字，確定繼續嗎？')) { $('file').value=''; return; }
     clear();
     const token = fileRevision;
-    if (file && (!/\.pdf$/i.test(file.name) || !file.size || file.size > 20*1024*1024)) {
-      say('source','請選擇 20 MB 以內的 PDF 檔。',true); return;
+    if (file && (!/\.pdf$/i.test(file.name) || !file.size || file.size > 50*1024*1024)) {
+      say('source','請選擇 50 MB 以內的 PDF 檔。',true); return;
     }
     say('source','正在本機讀取 PDF…');
     try {

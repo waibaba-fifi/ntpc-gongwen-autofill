@@ -283,7 +283,7 @@
 (function(root){
   'use strict';
   const norm=s=>s.normalize('NFKC').replace(/[\s\u200b\ufeff]/g,'');
-  const limit=16*1024*1024;
+  const limit=32*1024*1024;
   function b64(bytes){
     const parts=[];
     for(let i=0;i<bytes.length;i+=24576)parts.push(root.btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));
@@ -307,12 +307,12 @@
   // 原函由本案目錄或這次 SPEED 匯出取得，掃描件也能沿用。
   async function verifyOriginal(data){return !!data?.length && pdfOk(data);}
   function build({to,title,text},files){
-    if(!clean(title)||title.length>500 || typeof text!=='string'||!text.trim()||text.length>60000 ||
-        typeof to!=='string'||to.length>4096 || (to && !to.split(', ').every(a=>
-        /^[a-z0-9_.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(a)&&a.length<=254)))return;
+    if(!clean(title) || typeof text!=='string'||!text.trim() ||
+        typeof to!=='string' || (to && !to.split(', ').every(a=>
+        /^[a-z0-9.!#$%&'*+\/=?^_{}|~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(a)&&a.length<=254)))return;
     if(!Array.isArray(files) || files.reduce((n,f)=>n+f.bytes.length,0)>limit ||
         new Set(files.map(f=>f.name.normalize('NFC').toLowerCase())).size!==files.length ||
-        files.some(({name,bytes})=>!clean(name)||name.length>180||/[\\/:*?"<>|]/.test(name)||!bytes.length||
+        files.some(({name,bytes})=>!clean(name)||/[\\/:*?"<>|]/.test(name)||!bytes.length||
           (/\.pdf$/i.test(name) && !pdfOk(bytes))))return;
     const mix='=_gw_'+root.crypto.randomUUID();
     const alt='=_alt_'+root.crypto.randomUUID();
@@ -335,7 +335,7 @@
     }
     parts.push('--'+mix+'--','');
     const message=utf8(parts.join('\r\n'));
-    if(message.length>24*1024*1024)return;
+    if(message.length>48*1024*1024)return;
     return b64(message);
   }
   // 核准通知固定需有原函及歷程。一般轉寄只附面板勾選的檔案。

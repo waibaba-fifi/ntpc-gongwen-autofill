@@ -23,11 +23,16 @@
    return url.origin+url.pathname===base && url.searchParams.get('fs')==='1' && ['cm','1'].includes(url.searchParams.get('tf'));
  }
  async function open(m,s,demo){
+   if(active && active.tab!=null && chrome.tabs.get){
+     const previous=active;
+     const tab=await chrome.tabs.get(previous.tab).catch(()=>null);
+     if(!tab && previous===active)active=null;
+   }
    if(active)return fail(active.taken?'uploading':'opening');
    const {message,files}=m;
    if(!message?.title?.trim() || /[\r\n]/.test(message.title) ||
       !message.text?.trim() || typeof message.to!=='string' ||
-      message.to && !message.to.split(', ').every(x=>/^[a-z0-9_.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(x)))return fail('message');
+      message.to && !message.to.split(', ').every(x=>/^[a-z0-9.!#$%&'*+\/=?^_{}|~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(x)))return fail('message');
    if(!Array.isArray(files) || files.length<2)return fail('missing');
    if(files.some(f=>!root.CH_FOLDER.good(f.name)|| typeof f.b64!=='string' || !/^[a-z0-9+/]+={0,2}$/i.test(f.b64) || f.b64.length%4) ||
       !files[0].b64.startsWith('JVBERi0') ||
@@ -91,18 +96,21 @@
    }
    if(m.type==='CH_PUBLIC_PDF' && !demo){
      const file=root.GW_EDITION?.publicAttachment(m.url);
-     if(!file || file.url!==m.url || !/\.pdf$/i.test(file.name))return fail('outside');
-     const r=await fetch(file.url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(180000)});
-     if(!r.ok || r.status!==200 || r.url!==file.url || r.redirected || !r.body)return fail('outside');
+     if(!file || file.url!==m.url)return fail('outside');
+     const r=await fetch(file.url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',redirect:'follow',cache:'no-store',signal:AbortSignal.timeout(180000)});
+     if(!r.ok || ![200,206].includes(r.status) || (r.url!==file.url && !root.GW_EDITION.publicAttachment(r.url)) || !r.body)return fail('outside');
      const pieces=[],reader=r.body.getReader();let n=0;
      for(;;){
        const part=await reader.read();if(part.done)break;
        n+=part.value.length;pieces.push(part.value);
      }
+     if(r.status===206 && r.headers.get('content-range')!=='bytes 0-'+(n-1)+'/'+n)return fail('outside');
      const bytes=new Uint8Array(n);let p=0;
      for(const part of pieces){bytes.set(part,p);p+=part.length;}
-     if(!root.CH_FOLDER.encode(bytes.subarray(0,6)).startsWith('JVBERi0') ||
-        !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024))))return fail('outside');
+     const head=String.fromCharCode(...bytes.subarray(0,1024));
+     if(!bytes.length || /^\s*<(?:!doctype|html|form|script)/i.test(head) ||
+        /\.pdf$/i.test(file.name) && (!head.includes('%PDF-') ||
+        !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024)))))return fail('outside');
      return {ok:true,name:file.name,b64:root.CH_FOLDER.encode(bytes)};
    }
    return fail('sender');

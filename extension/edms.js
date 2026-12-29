@@ -1298,7 +1298,7 @@
         subjectOnly:!!letter.subjectOnly, drafts:new Map(), destinations:new Map(),
         existing:filesOnly || snapshot.ok ? null : opinion.existing?.(document),
         saveButton:filesOnly ? null : flow.button(document,'存檔') };
-      if(link?.returned && snapshot?.ok && !job.review && !keep){
+      if(link?.returned && !job.existing && !job.review && !keep){
         job.existing=globalThis.GW_SPEED_RECEIPT?.returned(document,now.docNo,link.returned,snapshot);
       }
       if (job.subjectOnly) {
@@ -1312,8 +1312,8 @@
       if (globalThis.GW_NTPC_FILES) {
         removeFiles=globalThis.GW_NTPC_FILES.mount(document,find('.file-area'),{
           docNo:owner.docNo, source:owner.editor,
-          current:()=>!writing && stillSame(owner) && timely(owner),
-          currentReport:()=>!writing && !owner.spent && stillSame(owner) && timely(owner)
+          current:()=>!writing && stillSame(owner),
+          currentReport:()=>!writing && !owner.spent && stillSame(owner)
         });
       }
       find('.dates').textContent = '系統限辦日期　' + due;
@@ -1460,15 +1460,15 @@
       const task=job;
       const now=identity(),startedAt=link?.startedAt??Date.now();
       if(!now || (link && (!matches(link,now) || !fresh(startedAt))))return;
-      if ((!link && (task?.filesOnly || filesCase===now.docNo)) || task?.spent || (task && !live(task))) {
+      if ((!link && (task?.filesOnly || filesCase===now.docNo)) || task?.spent || (task && !stillSame(task))) {
         say('請先核對同案原函，必要時按重讀本案。',true);return;
       }
       if(link)show(true);
       // 沒有可沿用的簽辦預覽時，仍可建立獨立的唯讀郵件工作。
       const valid=()=>active && !writing && !launch && matches(now,identity()) &&
-        (task ? !task.spent && stillSame(task) && timely(task) : !job && fresh(startedAt));
+        (task ? !task.spent && stillSame(task) : !job);
       const gmailCurrent=()=>active && !writing && !launch && now.docNo===identity()?.docNo &&
-        (task ? !task.spent && timely(task) : !job && fresh(startedAt));
+        (task ? !task.spent && task===job : !job);
       const opened=openMailPanel(now,valid,find('.ntpc-email'),false,task,gmailCurrent);
       if(!opened.ok)return;
       notify=opened.panel;
@@ -1705,13 +1705,11 @@
         return letter.ok && current.ok;
       };
       const saved=check() && opinion.existing(document);
-      const record=saved && {docNo:now.docNo,text:saved.text,resume:true};
-      if(record)record.before=globalThis.GW_SPEED_RECEIPT?.capture(document,record);
       const clean=()=>{
         if(now.page.matches('.editor-read-doc') && !document.querySelector('#flow-opinion-input[contenteditable=true]'))return true;
         const unit=document.querySelector('#unit-opinion-input');
-        if(!unit || unit.textContent.trim() || unit.querySelector(':not(br,div,p)'))return false;
-        return saved ? saved.matches() && !!globalThis.GW_SPEED_RECEIPT?.read(document,record)?.historyMatches :
+        if(unit && (unit.textContent.trim() || unit.querySelector(':not(br,div,p)')))return false;
+        return saved ? saved.matches() :
           opinion.inspect(document).ok;
       };
       const eligible=check() && !gmailPanel?.visible() && clean() && letter.ok;
@@ -2106,7 +2104,7 @@
       };
       // 已開啟的同案可以帶有舊稿。選範本之後才輸入的內容優先，包括背景尚未領案的時段。
       if(personalEdit?.at>=(data?.clickedAt??data?.startedAt) ||
-         ((edited || job?.filled || job?.savedHere) && ((data?.role && !managerSign) || data?.resumeOnly))) {
+         ((edited || job?.filled || job?.savedHere) && data?.role && !managerSign)) {
         receipt.stop='interrupted';
         show(true);say('個人意見已修改，保留原稿，未送出。',true);
         return;
@@ -2121,9 +2119,7 @@
         const result=await globalThis.GW_NTPC_FILES?.attachPortal?.(document,data.docNo,incoming,safe,
           message=>{show(true);say(message);});
         if(result!==true){
-          receipt.stop=result||'portal';
-          show(true);say(globalThis.GW_EDITION.signStop(receipt.stop)+'。未送出。',true);
-          return;
+          show(true);say('下載區附件尚未補齊，請核對原函。',true);
         }
       }
       while (data?.ok && within()) {

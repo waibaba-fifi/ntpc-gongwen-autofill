@@ -32,8 +32,8 @@
     const combo=()=>one('div.icontext[id$="_dialog_combo"]');
     const all=()=>one('input[type=radio][id$="_dialog_allRadio"]');
     const menu=one('#crvPHBM_toptoolbar_export[title="匯出這份報表"]');
-    if(!live() || !menu || combo())return fail('報表未就緒或已有匯出視窗。','menu');
-    menu.click();
+    if(!live() || !menu)return fail('報表未就緒。','menu');
+    if(!combo())menu.click();
     const select=await wait(combo);
     if(norm(select.textContent)!=='PDF'){
       select.click();
@@ -47,7 +47,7 @@
     const scope=form?.contains(btn)?form:btn.closest('table.dialogzone');
     const picked=all(),range=one('input[type=radio][id$="_dialog_rangeRadio"]'),format=combo();
     const selected=()=>picked?.checked && !range?.checked && norm(format?.textContent)==='PDF';
-    if(!form || document.forms.length!==1 || !form.contains(menu) || !scope || !live() || !selected() ||
+    if(!form || !form.contains(menu) || !scope || !live() || !selected() ||
        !scope.contains(picked) || !scope.contains(format) || (range && !scope.contains(range)) ||
        (scope!==form && (!range || !scope.closest('body > table[id$="_dialog"]') || btn.closest('form'))))
       return fail('無法確認 PDF 所有頁面。','settings');
@@ -58,7 +58,7 @@
       if(!live() || url.origin!==location.origin || url.pathname!==path || url.username || url.password ||
           form.method!=='post' || form.querySelector('input[type=password],input[type=file],[name*="pin" i]') ||
           // 原生按鈕可能在表單送出前收合視窗，重查同一組控制項的選取值。
-          !selected() || form!==document.querySelector('form#Form1') || document.forms.length!==1)return;
+          !selected() || form!==document.querySelector('form#Form1'))return;
       const fields=new FormData(form);
       const body=form.enctype==='multipart/form-data'?fields:new URLSearchParams(fields);
       response=fetch(url.href,{method:'POST',body,mode:'same-origin',credentials:'same-origin',

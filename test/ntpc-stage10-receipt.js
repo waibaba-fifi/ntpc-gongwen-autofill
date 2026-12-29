@@ -101,9 +101,13 @@ test('會畢讀原稿不需任何流程關卡、時間及人員格式，不重�
   assert.equal(copy.matches(),true);
   assert.equal(f.field.textContent,'');
 });
+test('會畢個人意見已有文字時先沿用，之後手動變更仍保留',t=>{
+  const f=returnedFixture(t);f.field.textContent='新意見';
+  const draft=f.read();assert.equal(draft.text,'新意見');
+  f.field.textContent='稍後補充';assert.equal(draft.matches(),false);assert.equal(f.field.textContent,'稍後補充');
+});
 for(const [label,change] of [
   ['會辦意見冒充承辦',f=>f.query('.comment-type-2.comment-list-item').className='comment-list-item comment-type-3'],
-  ['個人意見改動',f=>f.field.textContent='新意見'],
   ['同案文號改變',f=>f.query('.desktop-title').textContent='公文文號：1159900002'],
 ]){
   test('會畢原稿不能用於陳核 · '+label,t=>{

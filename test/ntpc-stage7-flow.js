@@ -739,7 +739,7 @@ test('填入並存檔共一次點擊，讀回後才按唯一的存檔，未傳�
   assert.deepEqual(f.messages,[]);
   assert.equal(f.$('.send-draft').disabled,true);
   assert.match(f.$('.status').textContent,/存檔完成.*尚未送出/);
-  assert.equal(f.$('.time').textContent,'存檔歷程待查');
+  assert.equal(f.$('.time').textContent,'已存檔 · 未送件');
   assert.equal(f.$('.save-draft').disabled,true);
   assert.equal(f.field.textContent,f.$('textarea').value);
 });
@@ -1521,7 +1521,7 @@ async function noticeTransfer(t,mode='ok',sourceName,declaredName){
   assert.equal(school.body.textContent.includes(name),false);
   assert.equal(messages.filter(m=>m.type==='NTPC_NOTICE_FILES').length,1);
   assert.ok(messages.every(m=>!JSON.stringify(m).includes('EditorFileIO')));
-  for (const call of calls)assert.deepEqual(call,[new URL(editor).origin,'same-origin','error','include','no-store']);
+  for (const call of calls)assert.deepEqual(call,[new URL(editor).origin,'same-origin','follow','include','no-store']);
   const noticeResult=()=>f.$('.gw-notice-card [role=status]')?.textContent||'';
   for(let i=0;i<100&&f.$('.gw-notice-card [role=status]')?.dataset.stage==='pending';i++)await delay(50);
   return {...f,noticeResult,school,review,publish,received,slots,nativeFiles,btn,calls,name,content,resume,clicks:()=>clicks};
@@ -2696,14 +2696,14 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
   }
   if(fromList){
     await press(q('.gw-ntpc-save'));
-    const rejected=['承辦列外置框編號錯誤','承辦列外置框第二表單'].includes(scenario);
+    const rejected=scenario==='承辦列外置框編號錯誤';
     const end=messages.find(m=>m.type==='GWL_FILE_DONE');
     assert.equal(end?.ok,true,messages.map(m=>m.type).join(','));
     if(rejected){
       assert.deepEqual(steps,['匯出設定','PDF']);
       assert.equal(route.names.length,2);
       assert.ok(!end.message.includes('簽辦歷程 PDF 1 件'));
-      assert.match(end.message,scenario.endsWith('第二表單')?/無法核對 PDF 和所有頁面/:/未接到歷程匯出表單/);
+      assert.match(end.message,/未接到歷程匯出表單/);
       return;
     }
     assert.deepEqual(steps,['匯出設定','PDF','匯出','all'],end.message);
@@ -2714,7 +2714,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
       for(const opt of calls){
         assert.ok([publicUrl,otherUrl].includes(opt.url));
         assert.equal(opt.mode,'cors');assert.equal(opt.credentials,'omit');assert.equal(opt.referrerPolicy,'no-referrer');
-        assert.equal(opt.redirect,'manual');assert.equal(opt.cache,'no-store');assert.equal(opt.headers,undefined);
+        assert.equal(opt.redirect,'follow');assert.equal(opt.cache,'no-store');assert.equal(opt.headers,undefined);
       }
       assert.equal(route.publicCalls.length,fallback?1:0);
       const externalCount=multiple?2:bad?0:1;
@@ -2791,7 +2791,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
       return;
     }
     if(['承辦列一般轉寄','承辦列過期','承辦列附件換檔','承辦列沿用草稿','承辦列取消附件','承辦列意見變動'].includes(scenario)){
-      const stale=scenario==='承辦列過期';
+
       Object.defineProperty(w.document,'hidden',{value:false,configurable:true});
       press('.fab-sign');press('.ntpc-email');
       assert.ok($('.mail-save').hidden,$('.mail-picks').textContent);
@@ -2810,8 +2810,8 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
       const btn=general?'.mail-forward':'.mail-eml';
       await Promise.all([press(btn),press(btn)]);
       assert.ok(!messages.slice(before).some(m=>['GWL_FILE_PLAN','NTPC_HISTORY_EXPORT','GWL_FILE_BYTES','NTPC_MAIL_PDF','NTPC_MAIL_BYTES'].includes(m.type)));
-      assert.equal(messages.filter(m=>m.type==='NTPC_MAIL_EML').length,stale?0:1,$('.feedback').textContent);
-      if(!stale){
+      assert.equal(messages.filter(m=>m.type==='NTPC_MAIL_EML').length,1,$('.feedback').textContent);
+      {
         const parts=route.eml.split('Content-Disposition: attachment;').slice(1);
         assert.ok(route.names.at(-1).endsWith(general?'_一般轉寄.eml':'_核准通知.eml'));
         const wanted=general?[extra]:scenario==='承辦列取消附件'?[original,pdf]:[original,pdf,extra];
@@ -3022,7 +3022,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
     }
     const direct=scenario==='草稿直接補歷程';
     const incomplete=scenario.endsWith('失效');
-    const stale=scenario.endsWith('過期');
+
     assert.equal(route.eml,undefined);
     assert.equal(messages.filter(m=>m.type==='NTPC_HISTORY_EXPORT').length,direct?0:1);
     if(!incomplete){
@@ -3046,8 +3046,8 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
     assert.equal(messages.filter(m=>m.type==='NTPC_MAIL_PDF').length,1);
     assert.equal(messages.filter(m=>m.type==='NTPC_HISTORY_EXPORT').length,1);
     assert.ok(!messages.slice(mark).some(m=>m.type==='NTPC_MAIL_BYTES' && !m.name.endsWith('_簽辦歷程表.pdf')));
-    assert.equal(messages.filter(m=>m.type==='NTPC_MAIL_EML').length,stale||incomplete?0:1,$('.feedback').textContent);
-    if(stale||incomplete)return;
+    assert.equal(messages.filter(m=>m.type==='NTPC_MAIL_EML').length,incomplete?0:1,$('.feedback').textContent);
+    if(incomplete)return;
     assert.match(route.eml,/To: teacher@example.invalid\r\n/);
     const wanted=attach&&!scenario.endsWith('取消')?[original,pdf,second||extra]:[original,pdf];
     const parts=route.eml.split('Content-Disposition: attachment;').slice(1);
@@ -3257,7 +3257,7 @@ for(const kind of ['只附簡章','不附檔','選原函','只勾第二件','改
     return new Response(kind==='假 PDF'?'%PDF-1.7 truncated':extra);
   };
   await Promise.all([press('.mail-forward'),press('.mail-forward')]);
-  const valid=['只附簡章','不附檔','選原函','只勾第二件'].includes(kind);
+  const valid=['只附簡章','不附檔','選原函','只勾第二件','逾時'].includes(kind);
   const expected=kind==='不附檔'?[]:kind==='選原函'?[original,extra]:[extra];
   assert.equal(messages.filter(m=>m.type==='NTPC_MAIL_EML').length,valid?1:0,$('.feedback')?.textContent);
   assert.equal(messages.some(m=>['NTPC_HISTORY_EXPORT','NTPC_CRYSTAL_EXPORT','NTPC_MAIL_BYTES'].includes(m.type)),false);

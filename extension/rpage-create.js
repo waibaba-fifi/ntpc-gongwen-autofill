@@ -181,7 +181,7 @@
     const {signal} = controller;
     const abort = () => controller.abort();
     const cancelled = new Promise(resolve=>signal.addEventListener('abort',()=>resolve(false),{once:true}));
-    const timeout = setTimeout(abort,180000);
+    const timeout = setTimeout(abort,600000);
     busy = true;
     function here() {
       return !signal.aborted && !!root.chrome?.runtime?.id && doc===root.document &&

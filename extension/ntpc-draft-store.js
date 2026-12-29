@@ -18,8 +18,8 @@
  }
  const normal=s=>s.normalize('NFC').toLowerCase();
  const bare=s=>s.replace(/ \(\d+\)(?=\.[^.]+$)/,'');
- const good=s=>typeof s==='string' && s.length<165 && !/[\x00-\x1f\\/:*?"<>|\u202a-\u202e\u2066-\u2069]|\.\./.test(s)
-    && /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(s);
+ const good=s=>typeof s==='string' && !/[\x00-\x1f\\/:*?"<>|\u202a-\u202e\u2066-\u2069]|\.\./.test(s)
+    && /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp|json|xml|tar|gz|bz2|m4v|opus|dxf|dwg|psd|ai|indd|pub|eml|msg)$/i.test(s);
  function encode(data){
    let out='';
    for(let i=0;i<data.length;i+=24576)out+=btoa(String.fromCharCode(...data.subarray(i,i+24576)));

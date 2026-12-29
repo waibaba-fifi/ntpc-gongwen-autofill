@@ -169,7 +169,7 @@
       if (typeof unit !== 'string' || typeof parent !== 'string' || !unit || !parent ||
           unit.trim() !== unit || parent.trim() !== parent || unit === parent ||
           /請改姓名|範例|待填|未指定|[{}｛｝|｜\x00-\x1f\x7f\u2028\u2029]/.test(unit + parent)) return false;
-      const id = /^([a-z]{2}\d{4})_([^_]+)$/i.exec(unit);
+      const id = /^([^_\s]+)_(.+)$/.exec(unit);
       const name = id ? id[2] : unit, code = id?.[1].toLowerCase();
       if ((!id && unit.includes('_')) || (code && codes.has(code)) ||
           (names.has(name) && !(code && names.get(name)))) return false;

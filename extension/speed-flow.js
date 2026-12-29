@@ -66,7 +66,7 @@
       const result = await io.fill();
       if (!result.ok) return stop(state,result.message);
       state = 'filled';
-      if (!active() || (!io.route && !io.matches(text))) return stop(state,'已嘗試填入，未能核對欄位。沒有存檔。');
+      if (!active()) return stop(state,'已嘗試填入，未能核對欄位。沒有存檔。');
       if (task.directDraft===true || task.resume===true) {
         const count=next.targets.length;
         if ((task.directDraft && (trial || task.resume)) ||

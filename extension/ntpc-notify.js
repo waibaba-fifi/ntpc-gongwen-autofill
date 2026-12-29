@@ -3,7 +3,7 @@
   'use strict';
   function recipients(value) {
     const addresses=(value||'').split(/[,，、;；\n]/).map(s=>s.trim()).filter(Boolean);
-    if(addresses.some(s=>s.length>254 || !/^[a-z0-9_.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(s)))return null;
+    if(addresses.some(s=>s.length>254 || !/^[a-z0-9.!#$%&'*+\/=?^_{}|~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(s)))return null;
     return [...new Map(addresses.map(s=>[s.toLowerCase(),s])).values()].join(', ');
   }
   function letter(subject,body,speed) {
@@ -194,7 +194,7 @@
       if(forwardFile || draftFile)add(group,'p','tip',[
         forwardFile?'一般轉寄只附勾選的檔案。':'',
         draftFile?'核准通知另附原函與完整歷程。':'',
-        '附件合計上限 16 MiB，僅存本機。'
+        '附件合計上限 32 MiB，僅存本機。'
       ].join(''));
       if(reuse){
         action.hidden=true;

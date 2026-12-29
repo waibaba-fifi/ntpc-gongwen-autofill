@@ -810,10 +810,10 @@
           for(const view of rows){
             const {record,box}=view;
             const matches=fresh.filter(r=>r.item.docNo===record.item.docNo);
-            if(matches.length===1){
+            if(matches.length){
               Object.assign(record,matches[0]);
               if(single)s.single=record.entry;
-            }else record.reason='原清單找不到唯一的同案文號。';
+            } // 清單暫時空白時保留原選擇，開案時再依文號取得目前列。
             if((single || box.checked) && record.reason)available=false;
           }
           if(available)return true;

@@ -465,7 +465,7 @@
     for(const tr of shown(document,'table tr')){
       const cells=[...tr.cells].filter(show);
       if(cells.length<2)continue;
-      const key=text(cells[0]).replace(/[:*]/g,'');
+      const key=text(cells[0]).replace(/[：:*\s]/g,'').replace(/^案次$/,'案次號').replace(/^分類$/,'分類號');
       if(!['公文文號','主旨','分類號','案次號','保存年限','併同歸檔紙本類型'].includes(key))continue;
       if(data[key])return null;
       data[key]=cells[1];
@@ -504,7 +504,7 @@
     if(phase==='choose' && !a.cls && !classification && !code(cls.selectedOptions[0]))
       return {stop:'原站沒有預設分類。請保留歸檔註記，從單筆判存選擇分類後接續。尚未按確定。',unsubmitted:true,catalog};
     if(phase==='choose' && a.cls && (classification!==a.cls)){
-      const target=one([...cls.options].filter(o=>code(o)===a.cls && !o.disabled));
+      const target=[...cls.options].find(o=>code(o)===a.cls && !o.disabled);
       if(!target || cls.disabled)return {stop:'找不到指定分類，請在歸檔註記核對。',catalog};
       cls.selectedIndex=target.index;
       cls.dispatchEvent(new Event('change',{bubbles:true}));
@@ -516,7 +516,7 @@
     const record={classification,caseNo,retention,subject:a.subject,defaultsVerified:true,enabled:true};
     if(phase!=='confirm')return catalog?{...record,catalog}:record;
     // 同頁回應用 once。整頁回傳會換掉 window.alert，由原函持有一次性的子視窗參照。
-    const at=Date.now(),until=at+60000;
+    const at=Date.now(),until=at+180000;
     const slot=Symbol.for('gw.ntpc.archive.notice');
     let owner,ticket;
     const clear=()=>{if(ticket && owner[slot]===ticket)delete owner[slot];};
@@ -609,7 +609,7 @@
     function remember(key,subject,result,time=Date.now()){
       const old=decisions.get(key);
       const failures=result.ok?0:1+(old?.subject===subject && time-old.time<180000?old.failures:0);
-      const record={subject,result,time,failures,expires:time+(result.ok?previewLifetime:failures===1?5000:15000)};
+      const record={subject,result,time,failures,expires:time+(result.ok?previewLifetime:failures===1?1000:3000)};
       decisions.set(key,record);
       setTimeout(()=>{if(decisions.get(key)===record)decisions.delete(key);},Math.max(180000,record.expires-Date.now()));
       return record;
@@ -670,11 +670,11 @@
         .filter(t=>!!t.incognito===!!s.tab.incognito && /^https:\/\/doc2-4\.ntpc\.gov\.tw\/NTPC_SOD20\/ODCM\/ODCMSETFILLDATA_1\.aspx(?:[?#]|$)/i.test(t.url||t.pendingUrl||''));
       if(!forms.length)return null;
       for(const t of forms){
-        if(t.frozen || t.discarded || t.status!=='complete' || t.pendingUrl)return stop('歸檔註記尚未就緒。');
+        if(t.frozen || t.discarded || t.status!=='complete' || t.pendingUrl)continue;
         const [r]=await scripting.executeScript({target:{tabId:t.id,frameIds:[0]},world:'ISOLATED',func:form,
           args:['inspect',a,null]}).catch(()=>[]);
         if(r?.result?.stop==='歸檔註記文號不符。')continue;
-        if(!r?.documentId || r.frameId!==0 || !r.result?.same)return stop(r?.result?.stop||'未核對到同案歸檔註記，未重開。');
+        if(!r?.documentId || r.frameId!==0 || !r.result?.same)continue;
         await cacheCatalog(r.result);
         return {tabId:t.id,doc:r.documentId,classification:r.result.classification};
       }
@@ -856,7 +856,7 @@
             // 逾時案件的冷卻時間從本次結束起算，避免關窗觸發清單重整後立刻又開同一件。
             record.result=refused(reason);
             record.time=Date.now();
-            record.expires=record.time+(record.failures===1?5000:15000);
+            record.expires=record.time+(record.failures===1?1000:3000);
           }
           if(target?.fresh && children.has(target.tabId)){
             if(record && check?.reopen)Object.assign(record,{reopen:check.reopen,doc:s.documentId,frame:s.frameId});
@@ -925,7 +925,7 @@
       scope.removed=tabId=>{
         if(!caseData || !(caseData.editor ? caseData.editor.tabId===tabId : watched?.editors?.has(tabId)))return;
         caseData.editorGone=true;
-        engine.editorClosed(caseData.waiting);
+        if(!caseData.awaitForm)engine.editorClosed(caseData.waiting);
       };
       const source=async(item,type='GWA_ROW')=>(await endpoint(type,{
         docNo:item.docNo,subject:item.subject,method:item.method}))?.ok;
@@ -977,7 +977,7 @@
           return r.result;
         }catch{ return null; }
       }
-      async function until(fn,ctx,ms=18000){
+      async function until(fn,ctx,ms=180000){
         const start=Date.now();
         while(ctx.valid() && Date.now()-start<ms){
           const result=await fn();
@@ -1004,7 +1004,7 @@
             if(!interrupted || !await until(async()=>{
               const r=await endpoint('GWA_BIND',{previous:scope.version,reuse:true});
               if(r?.ok && r.version){scope.version=r.version;return source(item);}
-            },ctx,5000))return stop('待歸清單已變更，未找到本件文號。');
+            },ctx,180000))return stop('待歸清單已變更，未找到本件文號。');
           }
           return base;
         }
@@ -1017,11 +1017,12 @@
           const opened=await openedForm(s,c.a);
           if(!ctx.valid())return;
           if(opened?.stop)return opened;
-          if(c.a.resumeDoc){
+          if(c.a.resumeDoc || opened){
             if(!prior.target || !opened)return stop('原函或歸檔註記已換頁，不重開、不送出。');
             if(!c.a.cls && !opened.classification)return stop('原站分類空白，請選擇分類再接續。');
+            c.a.resumeDoc=opened.doc;
             c.resume=opened;
-          }else if(opened)return stop('已有歸檔註記。請重新進入待歸，從單件接續，未重按核判存查。');
+          }
           if(prior.target)pending=async()=>prior.target;
           else {
             pending=watch(id,isEditor,prior.ids);
@@ -1079,14 +1080,15 @@
           c.a.accepted=true;
           const existingPage=await openedForm(s,c.a);
           if(existingPage?.stop)return existingPage;
-          if(c.resume){
+          if(c.resume || existingPage){
             if(!existingPage)return stop('未找到同案歸檔註記，未按確定。');
+            c.a.resumeDoc=existingPage.doc;
             c.resume=existingPage;
             pending=async()=>c.resume;
           }else{
-            if(existingPage)return stop('已有歸檔註記，不重按核判存查。');
             pending=watch(c.editor.tabId,isForm,new Set((await tabs.query({url:['https://doc2-4.ntpc.gov.tw/*']})).map(t=>t.id)));
           }
+          c.awaitForm=true;
           const r=await run(c.editor,speed,c.resume?'attach':'prepare',ctx);
           if(!r?.ok)return r||stop('無法核對核判存查入口。');
           return {...base,ok:true};
@@ -1095,7 +1097,6 @@
           phaseInfo('核對歸檔註記的分類、案次及保存年限。');
           let chosen=false,foundForm=false;
           const result=await until(async()=>{
-            if(c.editorGone)return stop('原函已關閉，尚未自動按歸檔註記的確定。');
             const target=await pending();
             if(!target || target.stop)return target;
             foundForm=true;
@@ -1117,7 +1118,7 @@
           c.a.notice=!!c.releaseNotice;
           // 以歸檔註記的文號、分類、案次、年限與時效為準，不回查原函或清單。
           const unsent=message=>({stop:message+' 小幫手尚未按歸檔註記的「確定」。',unsubmitted:true});
-          await run(c.editor,speed,'watchReceipt',ctx);
+          if(!c.editorGone)await run(c.editor,speed,'watchReceipt',ctx);
           // 原站換窗時沿用這次開啟的最新歸檔註記，仍只按一次確定。
           const latest=c.resume ? await openedForm(s,c.a) : await pending();
           if(latest?.tabId)c.form=latest;

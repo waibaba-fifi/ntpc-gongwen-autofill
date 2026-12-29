@@ -6,11 +6,11 @@
   document.addEventListener('gw-crystal-export',event=>{
     const form=document.querySelector('form#Form1');
     const btn=event.target;
-    if(!form || document.forms.length!==1 || !btn?.matches?.('a.wizbutton[id$="_dialog_submitBtn"]') ||
+    if(!form || !btn?.matches?.('a.wizbutton[id$="_dialog_submitBtn"]') ||
        btn.textContent.trim()!=='匯出' || form.method!=='post' || Object.hasOwn(form,'submit'))return;
     const url=new URL(form.action,location.href);
     if(url.origin!==location.origin || url.pathname!==location.pathname || url.username || url.password)return;
-    // 實站將匯出視窗移到 body，但仍以唯一的 Form1 回傳 Crystal 的匯出事件。
+    // 實站將匯出視窗移到 body，但仍以報表的 Form1 回傳 Crystal 的匯出事件。
     const scope=form.contains(btn)?form:btn.closest('table.dialogzone');
     if(!scope || [form,scope].some(n=>n.querySelector('input[type=password],input[type=file],[name*="pin" i]')))return;
     const only=sel=>{
@@ -47,7 +47,7 @@
       if(closed || (e && e.target!==form))return;
       e?.preventDefault();
       if(handled)return;
-      if(!form.isConnected || document.forms.length!==1 || document.forms[0]!==form ||
+      if(!form.isConnected || document.querySelector('form#Form1')!==form ||
          form.action!==url.href || form.method!=='post' || !all.checked || range?.checked ||
          combo.textContent.trim()!=='PDF' || form.querySelector('input[type=password],input[type=file],[name*="pin" i]')){
         stop();

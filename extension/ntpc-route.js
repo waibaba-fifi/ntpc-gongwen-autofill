@@ -6,7 +6,7 @@
   const review='/NTPC_SOD20/ODCM/ODCMSETDECISPEED.aspx';
   const prefix='ctl00_SubPlace_';
   const txt=e=>(e?.innerText ?? e?.textContent ?? '').trim();
-  const one=(root,s)=>{const x=root.querySelectorAll(s);return x.length===1?x[0]:null;};
+  const one=(root,s)=>{return [...root.querySelectorAll(s)].find(visible);};
   const visible=e=>!!e?.isConnected && e.getClientRects().length>0 &&
     !e.closest('[hidden],[inert],[aria-hidden=true],[aria-disabled=true],:disabled,.disabled') &&
     e.ownerDocument.defaultView.getComputedStyle(e).visibility==='visible' &&
@@ -44,7 +44,7 @@
     try {
       const p=win.opener;
       if (!p || p.closed || p.location.origin!==host || p.location.pathname!=='/SPEED30/SUPERDESK/SUPERDESK/Editor') return false;
-      const title=one(p.document,'div.noselect.desktop-title');
+      const title=p.document.querySelector('div.noselect.desktop-title');
       return txt(title).match(/公\s*文\s*文\s*號(?:\s*[：:]\s*|\s+)(\d{10})(?!\d)/)?.[1]===no;
     } catch {return false;}
   }
@@ -106,7 +106,7 @@
         if (trialOnly && phase==='ready') return;
         if (here.review) {
           const now=inspectReview(doc);
-          if (!now || now.recipient!==step.recipient) return abort('changed');
+          if (!now || now.recipient.replace(/\s/g,'')!==step.recipient.replace(/\s/g,'')) return abort('changed');
           now.submit.click();
           return;
         }

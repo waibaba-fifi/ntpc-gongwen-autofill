@@ -4,7 +4,7 @@
   const ALARM = 'ntpc-local-update';
   const STATE = 'ntpcAutoUpdateV1';
   const MARKER = 'update-ready.json';
-  const RETURN_TTL = 180000;
+  const RETURN_TTL = 600000;
   const NAME = '公文自動填入小幫手（新北版）';
   const requireValid = ok => { if (!ok) throw new Error('本機更新尚未就緒'); };
   let started;

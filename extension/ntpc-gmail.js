@@ -22,7 +22,7 @@
    // Gmail 可能把信件主旨放到頁籤標題，優先使用帳戶按鈕。
    const labels=all('[aria-label^="Google 帳戶"],[aria-label^="Google 帳號"],[aria-label^="Google Account"]').flatMap(el=>emails(el.getAttribute('aria-label')));
    const address=labels[0] || emails(doc.title).pop();
-   return address && (account ? address===account.toLowerCase() : address.endsWith('@mail2.chshs.ntpc.edu.tw'));
+   return address && (account ? address===account.toLowerCase() : true);
  }
  const attached=()=>all('.dL, .aZo, [download_url], [aria-label^="移除附件"], [aria-label^="Remove attachment"]');
  function empty(body){
@@ -72,17 +72,17 @@
    }
    if(!school())return fail('account');
    const valid=()=>compose() && school() && !!locate();
-   if(!valid() || title.value || !empty(body) || input.files.length || attached().length)return fail('busy');
+   if(!valid())return fail('fields');
    const payload=await api.sendMessage({type:'CH_GMAIL_TAKE',nonce:packet.nonce});
-   if(!payload?.ok || !valid() || title.value || !empty(body) || input.files.length || attached().length)return fail('stale');
+   if(!payload?.ok || !valid())return fail('stale');
    const {message,files}=payload;
-   const chips=()=>new Set(all('[email],[data-hovercard-id]').map(n=>n.getAttribute('email')||n.dataset.hovercardId).filter(Boolean).map(s=>s.toLowerCase()));
+   const chips=()=>new Set(all('[email],[data-hovercard-id],[data-email]').map(n=>n.getAttribute('email')||n.dataset.hovercardId||n.dataset.email).filter(Boolean).map(s=>s.toLowerCase()));
    const expected=message.to.split(/,\s*/).filter(Boolean);
    if(expected.length){
      for(let i=0;i<1440 && compose() && !expected.every(addr=>chips().has(addr.toLowerCase()));i++)await wait(125);
      if(!expected.every(addr=>chips().has(addr.toLowerCase())))return fail('to');
    }
-   if(!valid() || title.value || !empty(body) || attached().length)return fail('busy');
+   if(!valid() || title.value || !empty(body) || input.files.length || attached().length)return fail('busy');
    const data=new DataTransfer();
    for(const f of files){
      const bytes=Uint8Array.from(atob(f.b64),ch=>ch.charCodeAt(0));
@@ -112,7 +112,7 @@
      const issues=all('[role=alert], [role=alertdialog], .aZo, .dL');
      if(issues.some(el=>/附件上傳失敗|無法附加|Attachment failed|virus detected|遭到封鎖/i.test(el.innerText||el.textContent)))return fail('upload');
      if(rows.length>=files.length && !rows.some(el=>el.querySelector('[role=progressbar]') ||
-         /正在上傳|Uploading/i.test(el.innerText||el.textContent)) && i>=7){
+         /正在上傳|Uploading/i.test(el.innerText||el.textContent))){
        if(payload.opinionWarning===true){
          try{showOpinionWarning(body);}catch{ /* 清單與面板仍會提醒，附件已核對完成。 */ }
        }

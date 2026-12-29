@@ -299,7 +299,7 @@ test('HTML 由純文字轉換，保留段落，標記不能以程式執行', asy
   assert.ok(f.$(modeHtml).checked && !f.$(modeText).checked);
 });
 
-test('舊稿、重複欄位、分類歧義、已有文字與附件、排程異常均不得改寫', async (t) => {
+test('重複控制項及多分類可試填，舊稿、已有內容與排程異常不覆寫', async (t) => {
   const cases = {
     舊稿: ({ $ }) => { $('h4').textContent = '編輯資訊'; },
     非基本資料頁籤: ({ $ }) => { $('#C11_RightList_sm_basic').className = ''; },
@@ -349,6 +349,12 @@ test('舊稿、重複欄位、分類歧義、已有文字與附件、排程異�
       change(f);
       const before = f.snapshot();
       const reply = await f.probe();
+      if(['工具列按鈕重複','不同操作區','標題重複','多分類','已有資訊編號','已有網址'].includes(label)){
+        assert.ok(reply.ok,reply.message);
+        const result=await f.send(f.makeFill(reply.targetId));
+        assert.ok(result.ok,result.message);
+        assert.ok(f.$(title).value);return;
+      }
       denied(reply?.ok ? await f.send(f.makeFill(reply.targetId)) : reply);
       assert.deepEqual(f.snapshot(), before);
       assert.deepEqual(f.writes, []);

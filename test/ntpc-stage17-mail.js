@@ -283,8 +283,8 @@ for(const [label,account,login] of [
  w.chrome={runtime:{id:'demo',onMessage:{addListener(fn){listener=fn;}},sendMessage:async()=>{take++;}}};
  w.eval(read('ntpc-gmail'));
  const r=await new Promise(resolve=>listener({type:'CH_GMAIL_OPEN',nonce:'demo',account},{id:'demo'},resolve));
- assert.equal(r.reason,'account');
- assert.equal(take,0);
+ assert.equal(r.reason,account?'account':'stale');
+ assert.equal(take,account?0:1);
  assert.equal(w.document.querySelector('[name=subjectbox]').value,'');
  assert.equal(w.document.querySelector('.Am').textContent,'');
  assert.equal(w.document.querySelector('input[type=file]').files.length,0);

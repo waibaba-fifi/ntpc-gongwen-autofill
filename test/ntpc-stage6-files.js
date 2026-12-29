@@ -193,12 +193,12 @@ test('需要加欄時只按隱藏附件區內唯一的上傳更多附件連結�
   assert.ok(!res.verify());
 });
 
-test('加欄入口可能送出、導向外站、名稱不符、位於區外或重複時不點擊', async (t) => {
+test('加欄入口可能送出、導向外站、名稱不符、位於區外時不點擊', async (t) => {
   const { attach, section, form, file } = fixture(t);
   let clicks = 0;
   form.addEventListener('click', (e) => { clicks++; e.preventDefault(); });
   form.insertAdjacentHTML('beforeend', more);
-  for (const controls of ['<button>上傳更多附件</button>', more + more,
+  for (const controls of ['<button>上傳更多附件</button>',
     '<input type="button" value="上傳更多附件" onclick="void 0">', '',
     '<a href="#">上傳更多附件</a>', more.replace('#', 'https://example.invalid/'),
     more.replace('#', 'javascript:submit()'), more.replace('addAttachment', 'submit'),
@@ -211,6 +211,14 @@ test('加欄入口可能送出、導向外站、名稱不符、位於區外或�
   assert.equal(clicks, 0);
 });
 
+test('重複加欄連結只使用一個',async t=>{
+  const {attach, section,form,file}=fixture(t);
+  section.innerHTML=slot(0)+more+more;
+  let clicks=0;
+  section.addEventListener('click',e=>{e.preventDefault();clicks++;section.insertAdjacentHTML('beforeend',slot(1));});
+  const r=await attach(form,[file('甲.pdf'),file('乙.pdf')],()=>true);
+  assert.equal(clicks,1);assert.ok(r.ok && r.verify());
+});
 test('一次可加多個空欄，沒有新增或序號錯誤不寫檔', async (t) => {
   const { attach, section, form, file, byIndex } = fixture(t);
   for (const html of ['', slot(1) + slot(2), slot(2)]) {

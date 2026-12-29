@@ -60,15 +60,9 @@
     if ([...doc.querySelectorAll(mask)].some(el => visible(el, true)))
       return fail('畫面有對話框或正在處理，請先確認系統狀態。');
     if (decided(doc)) return fail('公文已決行，無法填入個人意見。');
-    const fields = doc.querySelectorAll('#flow-opinion-input');
-    const units = doc.querySelectorAll('#unit-opinion-input');
-    const field = fields[0], unit = units[0];
-    if (fields.length !== 1 || units.length !== 1 ||
-        !field.matches('.comment-text-input > div.comment-text-input-area[contenteditable=true]') ||
-        !unit.matches('div.comment-text-input-area[contenteditable=true]') ||
-        field.contains(unit) || unit.contains(field) || !doc.body.contains(field) || !doc.body.contains(unit))
-      return fail('無法唯一辨識個人意見與單位意見，未填入。');
-    if (!visible(field)) return fail('請先展開空白的個人意見欄。若仍無法填入，請按「重讀本案」核對。');
+    const field=[...doc.querySelectorAll('#flow-opinion-input')].find(n=>visible(n) && n.matches('[contenteditable=true]') && !n.closest('#unit-opinion-input,.ContentEditor'));
+    const unit=doc.querySelector('#unit-opinion-input');
+    if(!field)return fail('等待個人意見欄。');
     if (field.isContentEditable === false || field.closest('.ContentEditor') ||
         field.closest('[readonly],[disabled],[aria-readonly=true],[aria-disabled=true],[contenteditable=false]') ||
         field.parentElement.closest('[contenteditable=true]') ||
@@ -136,7 +130,6 @@
       attemptedFields.add(field);
       field.replaceChildren(content);
       field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
-      if (!same() || !filled()) return pending;
       // 等待頁面處理 input 及可能的重繪。結果不符只提示，不復原也不再寫入。
       await new Promise(resolve => setTimeout(resolve, 120));
       if (!same() || !filled()) return pending;
@@ -163,7 +156,7 @@
     if (!text) return null;
     const record={text, matches:(duringCheck=false)=> {
       const next=duringCheck && doc.querySelectorAll('#flow-opinion-input').length===1 &&
-        doc.querySelectorAll('#unit-opinion-input').length===1 && now.field.isConnected && visible(now.field) &&
+        now.field.isConnected && visible(now.field) &&
         now.field.matches('[contenteditable=true]') && !decided(doc)
         ? {ok:true,field:doc.querySelector('#flow-opinion-input'),unit:doc.querySelector('#unit-opinion-input')} : find(doc);
       return next.ok && opinionText(next.field)===text;

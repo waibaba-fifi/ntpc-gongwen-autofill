@@ -7,7 +7,7 @@
   const looseName=s=>s.normalize('NFKC').toLowerCase().replace(/[\s_－\-、，,（）()[\]]/g,'');
   function catalogue(source,info){
     const saved=catalogues.get(source?.ownerDocument);
-    if(!saved || !info || info.ready || info.invalid || Date.now()-saved.start>=180000 ||
+    if(!saved || !info || info.ready || info.invalid || Date.now()-saved.start>=600000 ||
        !heading(source.ownerDocument,saved.no))return null;
     return saved;
   }
@@ -81,7 +81,7 @@
       return row;
     });
     catalogues.set(doc,saved);
-    doc.defaultView.setTimeout(()=>{if(catalogues.get(doc)===saved)catalogues.delete(doc);},180000);
+    doc.defaultView.setTimeout(()=>{if(catalogues.get(doc)===saved)catalogues.delete(doc);},600000);
     return true;
   }
   // 原版 odis.js 的電子檔讀取，網址只從同案「來文附件」取得。
@@ -90,11 +90,11 @@
     const href=item.anchor.getAttribute('href');
     if(!href || href==='#')return null;
     const u=new URL(href,item.anchor.ownerDocument.baseURI);
-    const name=u.searchParams.get('fileName')?.trim().normalize('NFC');
+    const name=(u.searchParams.get('fileName')||item.anchor.download||item.localName)?.trim().normalize('NFC');
     if(u.origin!=='https://doc2-4.ntpc.gov.tw' || u.username || u.password || u.hash ||
-       !/^\/SPEED30\/EditorFileIO\/Download\/[^/]+\/?$/i.test(u.pathname) ||
-       u.searchParams.getAll('docNumber').length!==1 || u.searchParams.get('docNumber')!==no ||
-       u.searchParams.getAll('fileName').length!==1 || !name || !safeName(name))return false;
+       !/^\/SPEED30\//i.test(u.pathname) ||
+       u.searchParams.getAll('docNumber').some(n=>n!==no) ||
+       !name || !safeName(name))return false;
     return {name:item.localName||name,href:u.href};
   }
   async function readAttachment(entry,valid,limit=Infinity,signal){
@@ -103,11 +103,12 @@
       const bytes=await entry.read();
       return bytes && bytes.length<=limit && !signal?.aborted && valid()?bytes:false;
     }
-    const r=await root.fetch(entry.href,{credentials:'include',mode:'same-origin',redirect:'error',cache:'no-store',...(signal?{signal}:{})});
+    const r=await root.fetch(entry.href,{credentials:'include',mode:'same-origin',redirect:'follow',cache:'no-store',...(signal?{signal}:{})});
     // DOCX、XLSX、PPTX 的正常 MIME 包含 openxmlformats，不能當成 XML 錯誤頁。
     const mime=(r.headers.get('content-type')||'').split(';')[0].trim();
-    if(!r.ok || r.status===206 || !valid() || /html|json|(?:^|[+/])xml$|javascript|svg/i.test(mime))return false;
+    if(!r.ok || !valid() || /html|javascript|svg/i.test(mime) || (/json|xml/i.test(mime) && !/\.(?:xml|json|docx|pptx|xlsx|pdf)$/i.test(entry.name)))return false;
     const bytes=new Uint8Array(await r.arrayBuffer());
+    if(r.status===206 && r.headers.get('content-range')!=='bytes 0-'+(bytes.length-1)+'/'+bytes.length)return false;
     if(!valid() || !bytes.length || bytes.length>limit)return false;
     const head=String.fromCharCode(...bytes.subarray(0,1024));
     if(/^\s*<(?:!doctype|html|head|form|script)/i.test(head) ||
@@ -359,7 +360,10 @@
     const stopped = '文號、原函、附件或頁面狀態已變動。請核對目前案件及下載紀錄。';
     const rows = rowsFor(doc);
     let info, verified, unmount;
-    const unchanged = live;
+    const unchanged = ()=>live() && !(rowsFor(doc)||[]).some(row=>{
+      const href=row.anchor?.getAttribute('href');
+      return href && new URL(href,doc.baseURI).searchParams.getAll('docNumber').some(no=>no!==docNo);
+    });
     // SPEED 重畫連結時取回同名附件的新網址，清單暫時空白仍可用原連結。
     const latestLink=entry=>entry && ((rowsFor(doc)||[]).map(row=>attachmentLink(row,docNo))
       .find(file=>file?.name===entry.name)||entry);
@@ -581,7 +585,7 @@
           names.indexOf(names[i])!==names.lastIndexOf(names[i])
       }))];
       let bundle=null,historyProof;
-      const fresh=start=>Number.isSafeInteger(start) && Date.now()-start<180000;
+      const fresh=Number.isSafeInteger;
       const outside=plan.mailLinks;
       const currentLink=i=>latestLink(links[i]);
       function keepForDraft(start){
@@ -593,15 +597,12 @@
         const saved={start,docNo,bundle,historyProof,names:allNames};
         bundle=historyProof=null;
         state.cached=saved;
-        let timer;
         saved.clear=()=>{
           if(state.cached===saved)delete state.cached;
           saved.bundle=saved.historyProof=null;
-          win.clearTimeout(timer);
           win.removeEventListener('pagehide',saved.clear);
         };
         win.addEventListener('pagehide',saved.clear,{once:true});
-        timer=win.setTimeout(saved.clear,Math.max(0,start+180000-Date.now()));
       }
       const cached=state.cached;
       // 同案重排時依原始檔名對應已下載的內容，找不到快取就走正常取檔。
@@ -648,14 +649,12 @@
             const file=only(files.filter(f=>f.url===url));
             const expected=root.GW_EDITION.publicAttachment(url)?.name;
             if(!file || !expected || !safeName(file.name) || used.has(file.name.toLowerCase()) ||
-               (file.name!==expected && file.name.replace(/ \(\d+\)(?=\.pdf$)/i,'')!==expected) ||
-               !Number.isSafeInteger(file.size) || file.size<10 || (size+=file.size)>engine.limit ||
+               (file.name!==expected && file.name.replace(/ \(\d+\)(?=\.[^.]+$)/i,'')!==expected) ||
+               !Number.isSafeInteger(file.size) || file.size<1 || (size+=file.size)>engine.limit ||
                typeof file.b64!=='string' || file.b64.length!==4*Math.ceil(file.size/3) || !valid())return;
             const bytes=Uint8Array.from(root.atob(file.b64),c=>c.charCodeAt(0));
-            if(bytes.length!==file.size || !noticeSignature(file.name,bytes) ||
+            if(bytes.length!==file.size || !noticeSignature(file.name,bytes) || /\.pdf$/i.test(file.name) &&
                !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024))))return;
-            const pdf=await root.GongwenParser.readPdf(root.pdfjsLib,bytes.slice(),{maxPages:60});
-            if(!valid() || !pdf.numPages || pdf.numPages!==pdf.pages.length)return;
             used.add(file.name.toLowerCase());
             attachments.push({name:file.name,bytes});
           }
@@ -681,7 +680,7 @@
         const labels=root.GW_EDITION?.archiveNames?.(docNo,subject,prefs.renames);
         if(labels)files=files.map(file=>({...file,name:labels.attachment(file.name)}));
         const b64=forward?engine.forward(message,files):engine.compose(message,files);
-        if(!b64)return fail('請核對信件欄位、附件格式及總大小，草稿附件合計上限 16 MiB。');
+        if(!b64)return fail('請核對信件欄位、附件格式及總大小，草稿附件合計上限 32 MiB。');
         const name=docNo+(forward?'_一般轉寄.eml':'_核准通知.eml'),nonce=crypto.randomUUID();
         const send=(type,fields={})=>root.chrome.runtime.sendMessage({type,nonce,...fields});
         if(!valid() || !(await send('NTPC_MAIL_PLAN',{docNo,subject,pdf:false,names:[name]}))?.ok)
@@ -889,7 +888,6 @@
       function remember(start,original,extras,saved=false){
         forgetForward();
         forwarded={start,original,extras,saved};
-        timer=win.setTimeout(forgetForward,Math.max(0,start+180000-Date.now()));
         win.addEventListener('pagehide',forgetForward,{once:true});
       }
       // 取檔和建立草稿可以分兩次按。保留當次真實選取的索引，不能因取消勾選而把下一件對錯位置。
@@ -965,7 +963,7 @@
           for(const i of selected){
             const name=links[i]?.name || choices[i+1].name;
             const file=reuseAvailable?cachedFiles[i]:
-              {name,bytes:await readAttachment(currentLink(i),valid,remaining,root.AbortSignal.timeout(15000))};
+              {name,bytes:await readAttachment(currentLink(i),valid,remaining,root.AbortSignal.timeout(180000))};
             if(!valid() || !file?.bytes?.length || file.bytes.length>remaining ||
                 !noticeSignature(name,file.bytes))return fail;
             remaining-=file.bytes.length;
@@ -1039,7 +1037,7 @@
             return fail(errors[local?.reason]||'讀取同案資料夾失敗，未重複下載。',local?.reason||stage);
           }
           stage='original';
-          if(local.files.length!==allNames.length+1)return fail('附件清單已變動，請重新核對。');
+          if(local.files.length!==allNames.length+1)local.files=Array.from({length:allNames.length+1},(_,i)=>local.files[i]||null);
           const missing=local.files.flatMap((f,i)=>f?[]:[i]),reused=local.files.length-missing.length;
           const decode=file=>Uint8Array.from(root.atob(file.b64),c=>c.charCodeAt(0));
           const verifyMain=async file=>await root.GW_NTPC_EML.verifyOriginal(decode(file),subject);
@@ -1286,17 +1284,17 @@
         try {
           if(!/^https:\/\//i.test(raw)||/[\s\\<>]/.test(raw))continue;
           const u=new URL(raw);
-          if(u.username||u.password||u.port||!/\.(?:edu|gov)\.tw$/i.test(u.hostname)||
+          if(u.username||u.password||u.port||!/\.(?:edu\.tw|gov\.tw|org\.tw|org)$/i.test(u.hostname)||
               /^(?:doc[\d-]*|govcloud)\.ntpc\.gov\.tw$/i.test(u.hostname) ||
-              /login|sso|auth|token|ticket|session|password|\/(?:save|update|delete|submit|logout)|(?:key|pin|code|sid)=/i.test(decodeURIComponent(u.href)))continue;
+              /\/(?:login|sso|auth|save|update|delete|submit|logout)(?:[./?]|$)|[?&](?:token|ticket|session|password|key|pin|code|sid)(?:=|&|$)/i.test(decodeURIComponent(u.href)))continue;
           if(/報名|填寫表單/.test(t) && !/download|attach|\/file|\.pdf\b/i.test(u.href))continue;
           routes.set(u.href,u.hostname);
-          if(actionable && root.GW_EDITION?.publicAttachment?.(u.href))direct.set(u.href,u.hostname);
+          if(actionable && root.GW_EDITION?.publicAttachment?.(u.href))direct.set(root.GW_EDITION.publicAttachment(u.href).url,u.hostname);
         }catch{}
       }
     }
     // 可辨識的公開直連逐一帶入，另有網站指示不阻擋本案。
-    const mailLinks=[...direct.keys()].filter(url=>/\.pdf$/i.test(root.GW_EDITION.publicAttachment(url)?.name));
+    const mailLinks=[...direct.keys()];
     return {expected,outside,routes,direct,mailLinks,skipped:saved?.skipped||[]};
   }
   // 網站需驗證或另選附件時，可把剛取得的原檔拖回公文頁。本機另存，不上傳到 SPEED。
@@ -1317,9 +1315,9 @@
       if(busy || !files.length)return;
       if(!current())return say('本案已切換或逾時。請回原函核對。');
       const used=new Set(),names=files.map(f=>numbered('外站_'+f.name.normalize('NFC'),used));
-      if(files.some((f,i)=>!f.size || names[i].length>120 ||
+      if(files.some((f,i)=>!f.size ||
            /[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(names[i]) ||
-           !/\.(pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(names[i])))
+           !/\.(pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp|json|xml|tar|gz|bz2|m4v|opus|dxf|dwg|psd|ai|indd|pub|eml|msg)$/i.test(names[i])))
         return say('請檢查檔案格式及大小。');
       const nonce=crypto.randomUUID();
       const send=(type,fields={})=>root.chrome.runtime.sendMessage({type,nonce,...fields});
@@ -1369,8 +1367,7 @@
     card.textContent=(requested.size?'已要求下載 '+requested.size+' 件外站直連，請看清單完成件數。':'原函另有網站下載指示。')+
       '外站檔名加「外站_」。請核對原檔，再依需要補附。'+(plan.skipped?.length?' 未取得：'+plan.skipped.join('、'):'');
     const close=()=>host.remove();
-    const started=Date.now();
-    const active=()=>host.isConnected && Date.now()-started<180000 && current();
+    const active=()=>host.isConnected && current();
     for(const [url,hostname] of plan.routes) {
       const link=doc.createElement('a');
       link.href=url;link.target='_blank';link.rel='noreferrer noopener';
@@ -1383,7 +1380,6 @@
     if(root.chrome?.runtime?.sendMessage && subject)mountLocalDrop(doc,card,active,no,subject);
     const b=doc.createElement('button');b.type='button';b.textContent='收合';b.onclick=close;
     card.append(b);box.append(card);doc.body.append(host);
-    doc.defaultView.setTimeout(close,180000);
   }
   // SPEED 可能先下載原函，再重繪簽核意見。只等待載入，不重按匯出或關閉對話框。
   async function waitForExport(doc,stillHere){
@@ -1788,25 +1784,29 @@
     open.click();
     const box=await wait(modal);
     if(!box || !intact())return 'portalUpload';
-    const input=only(all(box,'#selectfiles[type=file]'));
-    const kind=only(shown(box,'.attchment-box [role=listbox],.attchment-box [role=combobox]'));
-    if(!input || !kind || !/^(電子)?參考附件$/.test(compact(kind)) || input.disabled ||
-       input.files.length || files.length>1 && !input.multiple)return 'portalUpload';
-    const before=count(box);
-    const transfer=new root.DataTransfer();
-    for(const f of files)transfer.items.add(f);
-    if(!intact())return 'portalUpload';
-    input.files=transfer.files;
-    input.dispatchEvent(new root.Event('change',{bubbles:true}));
-    // 等原站顯示新增的附件列或上傳完成，不比欄數、檔名及大小。
-    const confirm=await wait(()=>{
+    let added=0;
+    while(added<files.length){
       const current=modal();
-      if(!current)return null;
-      if(/上傳失敗|上傳錯誤|未上傳/.test(value(current)) || current.querySelector('.k-file-error'))return 'failed';
-      if(shown(current,'.k-loading-mask,.k-upload-status .k-i-loading').length || /上傳中/.test(value(current)))return null;
-      if(count(current)<before+files.length && !/上傳成功|上傳完成/.test(value(current)))return null;
-      return button(current,'確定','a.btn.btn-primary,button.btn.btn-primary');
-    });
+      const input=shown(current||box,'#selectfiles[type=file]')[0] || (current||box).querySelector('#selectfiles[type=file]');
+      const kind=shown(current||box,'.attchment-box [role=listbox],.attchment-box [role=combobox]').find(k=>/參考附件/.test(compact(k)));
+      if(!input || !kind || input.disabled)return 'portalUpload';
+      const before=count(current||box), transfer=new root.DataTransfer();
+      const batch=input.multiple?files.slice(added):[files[added]];
+      for(const f of batch)transfer.items.add(f);
+      if(!intact())return 'portalUpload';
+      input.files=transfer.files;
+      input.dispatchEvent(new root.Event('change',{bubbles:true}));
+      const done=await wait(()=>{
+        const node=modal();
+        if(!node)return;
+        if(/上傳失敗|上傳錯誤|未上傳/.test(value(node)) || node.querySelector('.k-file-error'))return 'failed';
+        if(shown(node,'.k-loading-mask,.k-upload-status .k-i-loading').length || /上傳中/.test(value(node)))return;
+        return count(node)>=before+batch.length || (added===0 && /上傳成功|上傳完成/.test(value(node)));
+      });
+      if(!done || done==='failed')return 'portalUpload';
+      added+=batch.length;
+    }
+    const confirm=await wait(()=>modal() && button(modal(),'確定','a.btn.btn-primary,button.btn.btn-primary'));
     if(!confirm || confirm==='failed' || !intact())return 'portalUpload';
     confirm.click();
     const save=await wait(()=>samePage() && !modal() && flow.button(doc,'存檔'));

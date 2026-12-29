@@ -11,7 +11,7 @@
   }
   const part=s=>s.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'_')
     .replace(/\s+/g,'').replace(/\.{2,}/g,'_').replace(/^[. ]+|[. ]+$/g,'');
-  const good=f=>typeof f==='string' && f.length>0 && f.length<165 && !/[\\/:*?"<>|\x00-\x1f]/.test(f) &&
+  const good=f=>typeof f==='string' && f.length>0 && !/[\\/:*?"<>|\x00-\x1f]/.test(f) &&
     !/^\.+$|^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:[.]|$)/i.test(f);
   function folderFor(no,subject,legacy=false){
     const today=new Date();
@@ -102,16 +102,18 @@
     // 先用 HEAD 查公開 PDF 能否跨站讀取。未開放時沿用 Chrome 的一般下載，
     // 不讀下載歷史或本機檔。檔案內容只要求一次，不重抓已經開始的 GET。
     async function publicPdf(file,row){
-      if(!/\.pdf$/i.test(file.name) || !root.fetch || !root.AbortSignal?.timeout || !root.btoa)return;
+      if(!root.fetch || !root.AbortSignal?.timeout || !root.btoa)return;
       const active=()=>current===j && live() && !row.bad && !j.stopped;
-      const options={mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'manual'};
+      const options={mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'follow'};
       const type=r=>(r.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
-      const staticPdf=r=>!r.redirected && r.url===file.url && r.status===200 &&
-        ['application/pdf','application/octet-stream'].includes(type(r));
+      const pdf=/\.pdf$/i.test(file.name);
+      const staticPdf=r=>(r.url===file.url || root.GW_EDITION?.publicAttachment?.(r.url)) &&
+        (r.status===200 || (r.status===206 && complete(r))) && !/html|javascript/.test(type(r));
+      function complete(r){const a=/^bytes 0-(\d+)\/(\d+)$/.exec(r.headers.get('content-range'));return a && +a[1]+1===+a[2];}
       let header;
       try{header=await root.fetch(file.url,{...options,method:'HEAD',signal:root.AbortSignal.timeout(2500)});}
       catch{return;} // 網站不接受跨站讀取，交給原生下載。
-      if(!active() || header.type==='opaqueredirect' || header.redirected)throw Error();
+      if(!active() || header.type==='opaqueredirect')throw Error();
       if(!staticPdf(header))return;
       const response=await root.fetch(file.url,{...options,method:'GET',signal:root.AbortSignal.timeout(180000)});
       const reader=response.body?.getReader();
@@ -130,12 +132,13 @@
       const bytes=new Uint8Array(size);
       let offset=0;
       for(const part of parts){bytes.set(part,offset);offset+=part.length;}
-      if(!active() || !String.fromCharCode(...bytes.subarray(0,1024)).includes('%PDF-') ||
-         !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024))))throw Error();
+      if(!active() || !size || /^\s*<(?:!doctype|html|form|script)/i.test(String.fromCharCode(...bytes.subarray(0,1024))) ||
+         pdf && (!String.fromCharCode(...bytes.subarray(0,1024)).includes('%PDF-') ||
+         !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024)))))throw Error();
       const chunks=[];
       for(let i=0;i<size;i+=24576)chunks.push(root.btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));
       row.size=size;
-      row.payload='data:application/pdf;base64,'+chunks.join('');
+      row.payload=(pdf?'data:application/pdf;base64,':'data:application/octet-stream;base64,')+chunks.join('');
     }
     // 公開直連不傳送文號、主旨、擬辦、來源頁或自訂標頭。
     async function publicFile(url){
@@ -184,7 +187,7 @@
           typeof b64!=='string' || !b64.startsWith('WC1VbnNlbnQ6IDE')))return false;
       if(current!==j || !live() || !good(name) || typeof b64!=='string' || !b64.length ||
          !/^[a-z\d+/]+=*$/i.test(b64) || b64.length%4 ||
-         (!draft && !/\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name)))return false;
+         (!draft && !/\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp|json|xml|tar|gz|bz2|m4v|opus|dxf|dwg|psd|ai|indd|pub|eml|msg)$/i.test(name)))return false;
       // RPage 也接受這些附件。只檢查本次已取得的檔頭，不為同步存檔另抓一次。
       if(/\.(?:gif|webp|bmp|od[fg])$/i.test(name)){
         const head=atob(b64.slice(0,16));
@@ -302,10 +305,10 @@
       suggest({filename:own.relative,conflictAction:'uniquify'});
       return;
     }
-    if(Date.now()-j.opened>60000 || item.byExtensionId || j.ids.has(item.id))return;
+    if(item.byExtensionId || j.ids.has(item.id))return;
     if(
        !(local(item.url) || local(item.finalUrl) || (local(item.referrer)&&/^data:application\/pdf[;,]/i.test(item.url))) ||
-       (item.referrer && !local(item.referrer)) || (item.startTime && Date.parse(item.startTime)<j.opened-500)){
+       (item.referrer && !local(item.referrer))){
       if(/^\d{3}[A-Z]\d{6,10}(?: \(\d+\))?\.pdf$/i.test(item.filename||''))
         j.reason='原函下載來源未能核對。';
       return;

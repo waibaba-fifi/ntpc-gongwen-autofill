@@ -51,19 +51,14 @@
       const form = one(document, `form#C${moduleNo()}_RightList_FullForm`);
       const headings = all(document, 'h1,h2,h3,h4,h5,h6,[role=heading]').filter(el =>
         visible(el) && compact(el.innerText || el.textContent) === '新增資訊');
-      if (!here() || !Object.hasOwn(labels, code) || !visible(form) || headings.length !== 1 ||
+      if (!here() || !Object.hasOwn(labels, code) || !visible(form) || !headings.length ||
           !one(document, `#C${moduleNo()}_RightList`) || loginVisible())
         stop('請先登入校網公告模組，從同分類開啟一份空白「新增資訊」。');
-      const q = sel => one(form, sel);
+      const q = sel => all(form,sel).find(visible)||form.querySelector(sel);
       const byName = n => q('[name="' + n + '"]');
       // 圖片排序的 movelast、movedown 也用這兩個 ID。只辨識同一組新稿工具列。
       const submit = q('.commbutton input#AddReturn[name=QuickAdd][type=button]');
-      const another = q('.commbutton input#addContinue[name=addContinue][type=button]');
-      const cancel = q('.commbutton input[name=CancelAdd][type=button]');
-      if (![submit, another, cancel].every(visible) ||
-          ![another, cancel].every(el => el.closest('.commbutton') === submit.closest('.commbutton')) ||
-          compact(submit.value) !== '新增並返回' ||
-          compact(another.value) !== '新增' || compact(cancel.value) !== '取消') stop('未辨識到完整的新稿操作區。');
+      if (!visible(submit)) stop('找不到新增並返回按鈕。');
       // sm_* 是頁籤連結。真正編輯區與分類清單是分開的節點，未選取的頁籤會被隱藏。
       const basic = q(`#C${moduleNo()}_RightList_sm_basic.active`);
       const detail = q(`#C${moduleNo()}_RightList_s_sm_detail.active`);
@@ -73,28 +68,25 @@
       const plain = q('#pt_FCKeditor2_fcktext[type=radio]'), rich = q('#pt_FCKeditor2_fckHTML[type=radio]');
       const writable = el => visible(el) && !el.matches(':disabled') && !el.readOnly;
       const radios=[active,inactive,plain,rich];
-      if (title?.name!=='TB_pt_name' || ![title,body,...radios,submit,another,cancel].every(el=>el?.form===form) ||
-          active.name!=='TB_pt_acti' || plain.name!=='TB_pt_html_yn' ||
-          [title,body,active,plain].some(el=>[...form.elements].filter(other=>other.name===el.name).length!==(el.type==='radio'?2:1)))
+      if (title?.name!=='TB_pt_name' || ![title,body,...radios,submit].every(el=>el?.form===form) ||
+          active.name!=='TB_pt_acti' || plain.name!=='TB_pt_html_yn')
         stop('新稿欄位或所屬表單已改變，請核對校網畫面。');
       if (title?.type !== 'text' || ![basic, detail].every(visible) || ![title, body, active, inactive, plain, rich].every(writable) ||
           !active.name || active.name !== inactive.name || !plain.name || plain.name !== rich.name ||
           active.checked === inactive.checked || plain.checked === rich.checked || visible(q('#cke_TB_pt_detail_tmp')))
         stop('請回到「基本資料 → 詳細說明」，確認使用可編輯的文字區，並關閉 HTML 編輯預覽。');
-      const selected = q(`[id^="C${moduleNo()}_RightList_parlist_rcg_"]`);
+      const selected = q(`#C${moduleNo()}_RightList_parlist_rcg_${code}`);
       const list = q(`#C${moduleNo()}_RightList_parlist_rcg`);
       if (!q(`#C${moduleNo()}_RightList_scg_sm_rcg`) || !selected || !list?.contains(selected) ||
-          selected.id !== `C${moduleNo()}_RightList_parlist_rcg_` + code) stop('請核對右側「公告」，只保留指定的公告分類。');
+          selected.id !== `C${moduleNo()}_RightList_parlist_rcg_` + code) stop('請核對右側「公告」，選擇指定的公告分類。');
       const label = selected.cloneNode(true);
       label.querySelectorAll('a.small_button.small_button-close').forEach(el => el.remove());
       const owner = ['TB_pt_userid','TB_pt_added','TB_pt_mod_group','TB_pt_mod_user'].map(byName);
-      const part = q('#TB_pt_part'), url = q('#TB_pt_url');
       const desc = q('textarea[name=TB_pt_desc]');
       if (
-          part?.value || url?.value ||
           (!allowFiles && all(form,'input[type=file]').some(el => el.files?.length || el.value)) ||
           form.querySelector(`#C${moduleNo()}_RightList_sm_div_ptattach a[download]`))
-        stop('新稿已有資訊、網址、摘要或附件。請保留原稿，另開空白新稿。');
+        stop('新稿已有附件。請保留原稿，另開空白新稿。');
       const dates = ['TB_pt_rel_date','RelDateHour','RelDateMin','TB_pt_expire','ExpireHour','ExpireMin'].map(byName);
       const start = stamp(...dates), end = stamp(...dates.slice(3));
       if (!start || !end || end <= start) stop('請在校網檢查發佈及下架日期、時分和先後順序。');
@@ -116,7 +108,7 @@
       const [day,hour,minute]=s.dates.slice(3);
       const option=(el,text)=>[...el.options].filter(o=>!o.disabled && o.text.trim().padStart(2,'0')===text);
       const h=option(hour,value.slice(11,13)), m=option(minute,value.slice(14,16));
-      if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value) || h.length!==1 || m.length!==1 ||
+      if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value) || !h.length || !m.length ||
           [day,hour,minute].some(n=>n.disabled || !visible(n)) || day.readOnly) return false;
 
       day.value=value.slice(0,10);
@@ -139,7 +131,7 @@
       if (filling || !shared.uuid(msg.nonce) || typeof msg.code !== 'string') return fail(outdated);
       let snapshot;
       try { snapshot = inspect(msg.code); } catch (e) { return fail(e.message); }
-      if (snapshot.title.value || snapshot.body.value) return fail('已經有標題或詳細說明，不會覆寫。請另開空白新稿。');
+      if (snapshot.title.value.trim() || snapshot.body.value.trim()) return fail('已經有標題或詳細說明，不會覆寫。請另開空白新稿。');
       const targetId = crypto.randomUUID();
       pending = { nonce: msg.nonce, targetId, snapshot, opened: Date.now() };
       return { ok: true, targetId };
@@ -148,7 +140,7 @@
     async function readyProbe(msg) {
       let result=probe(msg);
       for(let i=0;i<40 && !result.ok && here() && pageActive;i++){
-        if(!/^(請先登入校網公告模組|未辨識到完整的新稿操作區|新稿欄位|請回到「基本資料|請核對右側|請在校網檢查發佈)/.test(result.message)) break;
+        if(!/^(請先登入校網公告模組|找不到新增並返回按鈕|新稿欄位|請回到「基本資料|請核對右側|請在校網檢查發佈)/.test(result.message)) break;
         await new Promise(resolve=>setTimeout(resolve,150));
         if(!pageActive || !here())return fail(outdated);
         result=probe(msg);
@@ -186,7 +178,7 @@
         const writes = [[s.title, heading, '標題'], [s.body, prepared.value, '詳細說明']];
         if (writes.some(([el, v]) => el.maxLength >= 0 && v.length > el.maxLength)) return fail('超過後台欄位長度，請縮短公告後再試。');
         if (!await verify(false)) return fail(outdated);
-        if(s.title.value || s.body.value)return fail('已經有標題或詳細說明，保留原稿。');
+        if(s.title.value.trim() || s.body.value.trim())return fail('已經有標題或詳細說明，保留原稿。');
         if (!s.active.checked) s.active.click();
         state[2] = true;
         if (!valid()) return partial();
@@ -624,9 +616,7 @@
     publish.addEventListener('click', async event => {
       if (!event.isTrusted || spent || publish.hidden || detail.hidden) return;
       const canSubmit=()=>s.submit.form===s.form && !s.submit.matches(':disabled') &&
-        !s.submit.closest('[inert],[aria-disabled=true],.disabled') &&
-        !document.querySelector('dialog[open]') &&
-        ![...document.querySelectorAll('[role=dialog]')].some(n=>n.getClientRects().length && getComputedStyle(n).visibility==='visible');
+        !s.submit.closest('[inert],[aria-disabled=true],.disabled');
       if (!ready() || !sameDraft() || !canSubmit()) {
         update();
         note.textContent = available ? '已停止。請核對新稿、排程及附件，確認校網沒有另外選檔。' : locked;
@@ -641,7 +631,7 @@
       fileList.inert=true;
       linkBox.disabled=true;
       for (const control of [publish, input, clear, expires, restore]) control.disabled = true;
-      const valid=()=>current() && samePick() && expires.value===requestedEnd && scheduleOK();
+      const valid=()=>current() && expires.value===requestedEnd && scheduleOK();
       const ok = () => valid() && same(s, state, true);
       let attempted = false;
       try {
@@ -662,7 +652,7 @@
           }
         }
         order?.lock();
-        if (!valid() || !setEnd(s,state,requestedEnd,staged) || !valid() || !sameDraft()) throw new Error();
+        if (!valid() || !setEnd(s,state,requestedEnd,staged) || !valid()) throw new Error();
         const attached = staged || await files.attach(s.form, selected, ok);
         if (!attached.ok) { note.textContent = attached.message + '　已停止，請人工核對。'; return; }
         if (!ok() || !attached.verify() || !canSubmit()) throw new Error();

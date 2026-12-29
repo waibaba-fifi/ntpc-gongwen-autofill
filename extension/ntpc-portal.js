@@ -5,7 +5,7 @@
   const here=url=>{try{const u=new URL(url);return u.origin==='https://doc2-attach.ntpc.gov.tw' &&
     !u.username && !u.password && u.pathname.toLowerCase().startsWith('/ntpc_sodatt/');}catch{return false;}};
   const allowed=name=>typeof name==='string' && !/[/\\:*?"<>|\x00-\x1f]|\.\./.test(name) &&
-    /^[^.].*\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name);
+    /^[^.].*\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp|json|xml|tar|gz|bz2|m4v|opus|dxf|dwg|psd|ai|indd|pub|eml|msg)$/i.test(name);
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const fail={ok:false};
   const partSize=3*1024*1024;
@@ -43,13 +43,13 @@
           const j={tab:tab.id,owner:sender.documentId,editor:sender.tab.id,reply,no:m.no,post:m.post,
             id:crypto.randomUUID(),time:Date.now(),query:{post:m.post,token:m.token}};
           jobs.set(j.tab,j);
-          j.timer=setTimeout(()=>finish(j),180000);
+          j.timer=setTimeout(()=>finish(j),600000);
         });
       }
       if(m.type==='GW_PORTAL_READ' || m.type==='GW_PORTAL_CLOSE' || m.type==='GW_PORTAL_REUSE'){
         const j=[...jobs.values()].find(job=>job.id===m.id);
         if(!j || !editor(sender) || sender.documentId!==j.owner || sender.tab.id!==j.editor ||
-           j.no!==m.no || Date.now()-j.time>=180000)return fail;
+           j.no!==m.no || Date.now()-j.time>=600000)return fail;
         if(m.type==='GW_PORTAL_CLOSE'){finish(j);return {ok:true};}
         if(!j.names?.includes(m.name))return fail;
         if(m.type==='GW_PORTAL_REUSE')return {ok:await verified(j,m.name,m.b64,false) && jobs.get(j.tab)===j};
@@ -70,7 +70,7 @@
       j.names=Array.isArray(m.names)?m.names.filter(allowed):[];
       if(!j.names.length){finish(j);return fail;}
       clearTimeout(j.timer);
-      j.timer=setTimeout(()=>finish(j),Math.max(1,180000-(Date.now()-j.time)));
+      j.timer=setTimeout(()=>finish(j),Math.max(1,600000-(Date.now()-j.time)));
       j.reply({ok:true,names:j.names,id:j.id,skipped:m.skipped||[]});j.reply=null;
       return {ok:true};
     }
@@ -127,13 +127,13 @@
   async function read(file,name,doc,offset=0){
     if(!file)return fail;
     if(offset)return part(file,name,offset);
-    const r=await root.fetch(file.url,{mode:'same-origin',credentials:'same-origin',redirect:'error',
-      referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(180000)});
-    if(!r.ok || r.status===206 || /html|json|javascript|svg/i.test(r.headers.get('content-type')||''))return fail;
+    const r=await root.fetch(file.url,{mode:'same-origin',credentials:'same-origin',redirect:'follow',
+      referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(600000)});
+    if(!r.ok || /html|javascript|svg/i.test(r.headers.get('content-type')||''))return fail;
     const data=new Uint8Array(await r.arrayBuffer());
-    if(!data.length)return fail;
+    if(!data.length || r.status===206 && r.headers.get('content-range')!=='bytes 0-'+(data.length-1)+'/'+data.length)return fail;
     const head=String.fromCharCode(...data.subarray(0,1024));
-    if(/^\s*</.test(head) || /\.pdf$/i.test(name) && !head.includes('%PDF-') ||
+    if(/^\s*<(?:!doctype|html|form|script)/i.test(head) || /\.pdf$/i.test(name) && !head.includes('%PDF-') ||
        /\.(docx|xlsx|pptx|od[tsp]|zip)$/i.test(name) && !head.startsWith('PK') ||
        /\.(doc|xls|ppt)$/i.test(name) && !head.startsWith('\xd0\xcf\x11\xe0') ||
        /\.png$/i.test(name) && !head.startsWith('\x89PNG') ||
@@ -164,12 +164,12 @@
       button.click();
     }
     let last;
-    for(let i=0;i<818;i++){
+    for(let i=0;i<2727;i++){
       if(touched)return list([]);
       const result=scan(doc);
       if(result?.size && !doc.querySelector('[aria-busy=true]')){
         const key=result.size;
-        if(key===last){
+        if(key===last || doc.readyState==='complete' && !result.skipped.length){
           api.onMessage.addListener((m,s,reply)=>{
             if(touched || s.id!==api.id || s.tab || m?.type!=='GW_PORTAL_BYTES' || m.id!==task.id)return false;
             read(result.get(m.name),m.name,doc,m.offset).then(reply,()=>reply(fail));return true;
