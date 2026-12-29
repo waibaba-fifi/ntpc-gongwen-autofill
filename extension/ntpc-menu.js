@@ -150,12 +150,9 @@
         }
         const clicked = Date.now();
         if(index>=0)job.clickedAt=clicked;
-        let startedAt = 0, last = clicked;
+        let startedAt = 0;
         function fresh() {
-          const now = Date.now();
-          if (startedAt < clicked || now < startedAt || now < last || now - clicked >= TTL) return false;
-          last = now;
-          return true;
+          return Date.now() - clicked < TTL;
         }
         s.job = job;
         if (!same(s, job)) return fail(s, reason);

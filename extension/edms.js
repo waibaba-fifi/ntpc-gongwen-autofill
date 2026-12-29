@@ -998,14 +998,14 @@
     };
     const fresh = (stamp, now = Date.now()) => {
       const elapsed = now - stamp;
-      return Number.isSafeInteger(stamp) && Number.isSafeInteger(now) && elapsed >= 0 && elapsed < MAX_AGE;
+      return Number.isSafeInteger(stamp) && Number.isSafeInteger(now) && elapsed < MAX_AGE;
     };
-    // 即使時鐘仍晚於起始時間，也不允許已核對過的經過時間縮短。
+    // 倒數不因校時增加。保留原起點及頁面單調計時。
     function timely(task) {
       const now = Date.now();
-      if (!task.expired && fresh(task.startedAt, now) && now >= task.lastCheck &&
+      if (!task.expired && fresh(task.startedAt, now) &&
           performance.now() - task.openedAt < MAX_AGE) {
-        task.lastCheck = now;
+        task.lastCheck = Math.max(task.lastCheck,now);
         return true;
       }
       task.expired = true;
@@ -1091,7 +1091,7 @@
       return !letter.blocked && now.docNo===task.docNo;
     }
     function live(task) {
-      return (task?.portalJob || !document.hidden) && stillSame(task) && timely(task);
+      return (task?.portalJob || task?.managerSign || !document.hidden) && stillSame(task) && timely(task);
     }
     // 原生成功視窗會暫時把 SPEED 原頁標成 aria-hidden。這份快照只可用於
     // 已點擊後的回報，絕不取代存檔、開流程、選人或正式傳送前的 current()。
@@ -1103,7 +1103,7 @@
       const title=heading.textContent;
       const only=(selector,node)=>document.querySelectorAll(selector).length===1 && document.querySelector(selector)===node;
       return (id,phase)=>{
-        if(phase==='sent'){
+        if(phase==='sent' || (phase==='confirm' && task.managerSign)){
           // 送出後可能已換成另一個抬頭元件，以當前文號辨識同案。
           return writing && active && job===task && id===docNo && speedPage() && document.body===page &&
             headingNumber(document.querySelector('div.noselect.desktop-title'))===docNo;
@@ -1291,7 +1291,7 @@
       find('.ntpc-email').hidden=filesOnly || !globalThis.GW_NTPC_NOTIFY;
       const snapshot = filesOnly ? null : opinion.inspect(document);
       const due = link?.due || '請核對承辦清單';
-      job = { ...now, portalJob:!!link?.portalJob, editor: letter.editor, subject: letter.subject, body: letter.body,
+      job = { ...now, portalJob:!!link?.portalJob, managerSign:!!link?.managerSign, editor: letter.editor, subject: letter.subject, body: letter.body,
         review:reviewCase?.docNo===now.docNo ? reviewCase.role : null,
         filesOnly, startedAt, lastCheck: startedAt, openedAt, dirty: keep === true, snapshot, reason: snapshot?.message,
         subjectOnly:!!letter.subjectOnly, drafts:new Map(), destinations:new Map(),
@@ -1534,7 +1534,7 @@
       const internal=fromList && transmit && withSave && task?.review && task.reviewAction===e.reviewAction &&
         !!flow.reviewPlan(e.reviewAction,task.review,e.override) && e.approved?.();
       const action = internal ? fill : transmit ? send : withSave ? save : fill;
-      if ((task?.review && (withSave || transmit) && !internal) || !(e.isTrusted || fromList) || !task || writing || task.spent || task.expired || action.disabled || (document.hidden && !(fromList && task.portalJob))) return;
+      if ((task?.review && (withSave || transmit) && !internal) || !(e.isTrusted || fromList) || !task || writing || task.spent || task.expired || action.disabled || (document.hidden && !(fromList && (task.portalJob || task.managerSign)))) return;
       updateDraft();
       if (action.disabled) return;
       if (isCtxInvalid(null)) { invalidate('擴充功能連線已失效。請保留原頁工作內容，再重新開啟公文。'); return; }
@@ -1940,7 +1940,7 @@
         (!notify?.visible() || notify.completed?.()) && (!gmailPanel?.visible() || gmailPanel.completed?.()) &&
         !dispatch?.attempted(bound.docNo);
     }
-    async function claim(probeToken,bound=null) {
+    async function claim(probeToken,bound=null,reviewRole=null) {
       const initial=interactions;
       const idle=()=>launch===probeToken && !writing && active && !isCtxInvalid(null) &&
         (bound ? initial===interactions && reusableSignPage(bound) : !job && !touched);
@@ -1956,7 +1956,7 @@
         } else previous=null;
         await new Promise(r=>setTimeout(r,150));
       }
-      if (!idle() || !previous || !matches(previous,identity()) || !fresh(start) || (document.hidden && !globalThis.GW_SPEED_RECEIPT?.portalInfo?.(source,previous.docNo))) return;
+      if (!idle() || !previous || !matches(previous,identity()) || !fresh(start) || (document.hidden && !reviewRole && !globalThis.GW_SPEED_RECEIPT?.portalInfo?.(source,previous.docNo))) return;
       const wrapper=previous.heading.closest('div.wrapper.l-a4');
       const title=previous.heading.textContent;
       const data=await runtime.sendMessage({type:'GWL_CLAIM',docNo:previous.docNo,sameOpener:openerIsClerk(),supportsTrial:true,
@@ -2008,10 +2008,19 @@
     async function runClaim(data,previous,probeToken,idle,start,receipt){
       const portalJob=!!(data?.ok && !data.role && (data.filesOnly || data.autoSend && !data.trialOnly) &&
         globalThis.GW_SPEED_RECEIPT?.portalInfo?.(document.querySelector('.ContentEditor'),previous.docNo));
-      const interrupted=()=>document.hidden && !portalJob?'hidden':!matches(previous,identity())?'changed':!idle()?'interrupted':'';
+      const managerSign=data?.autoSend && ['WaitAuditArea','SubPreFlowArea'].includes(data.role);
+      const interrupted=()=>document.hidden && !portalJob && !managerSign?'hidden':!matches(previous,identity())?'changed':!idle()?'interrupted':'';
       const within=()=>fresh(data.startedAt);
       let coverStart;
       const state=()=>{
+        // 主管原函重畫時抬頭及本文可能一起換掉。只依目前的文號接續。
+        if(managerSign){
+          if(!idle())return 'interrupted';
+          const current=identity();
+          if(!current)return 'covered';
+          if(!matches(previous,current))return 'changed';
+          return readSignLetter(true)?.ok?'':'covered';
+        }
         const reason=interrupted();
         if(coverStart!==undefined && !receipt.unchanged())return 'changed';
         if(reason==='changed' && receipt.masked()){
@@ -2060,7 +2069,6 @@
       // SPEED 會先建空白意見框，稍後才顯示工具列、載入已存意見及其歷程。
       // 等到本次所需原生控制項可用才讀取快照，不重點範本、不延長送件時效。
       let emptyAt, waitReason, requestedHandling=false;
-      const managerSign=data?.autoSend && ['WaitAuditArea','SubPreFlowArea'].includes(data.role);
       const replaceReview=managerSign || data?.reviewAction==='陳核';
       const controlsReady=()=>{
         receipt.stop='field';
@@ -2174,7 +2182,7 @@
       show(true);
       const fixedText=review || resumeOnly || !/[{}｛｝]/.test(data.template.text);
       receipt.stop='letter';
-      if (!readNow({...previous,portalJob,startedAt:data.startedAt,due:data.due,fixedText,returned:resumeOnly && data.returned})) return;
+      if (!readNow({...previous,portalJob,managerSign,startedAt:data.startedAt,due:data.due,fixedText,returned:resumeOnly && data.returned})) return;
       const task=job;
       if (!task || task.docNo!==data.docNo || !live(task)) return;
       receipt.task=task;
@@ -2281,16 +2289,15 @@
       if (msg?.type==='GWL_PROBE') {
         const reloaded=Object.hasOwn(msg,'reloadAt');
         const reuse=Object.hasOwn(msg,'targetId');
-        const reviewRole=reuse && ['WaitAuditArea','SubPreFlowArea'].includes(msg.reviewRole) ? msg.reviewRole : undefined;
+        const reviewRole=['WaitAuditArea','SubPreFlowArea'].includes(msg.reviewRole) ? msg.reviewRole : undefined;
         const candidate=reviewRole && probe ? {...probe,reviewRole} : probe;
         const bound=reuse && !reloaded && uuid(msg.targetId) && probe?.targetId===msg.targetId &&
           probe.nonce===msg.nonce && fresh(probe.checked) && reusableSignPage(candidate) ? candidate : null;
         // 既有視窗只有真正換成操作後建立的文件才可領取。切回原頁、快取還原都不接手。
-        const recent=!reloaded || (fresh(msg.reloadAt) && Number.isFinite(performance.timeOrigin) &&
-          performance.timeOrigin>=msg.reloadAt && performance.timeOrigin<=Date.now()+1);
+        const recent=!reloaded || fresh(msg.reloadAt);
         const ok=recent && !!runtime.id && sender?.id===runtime.id && !sender.tab &&
           (!sender.url || sender.url==='chrome-extension://'+runtime.id+'/background.js') &&
-          uuid(msg.nonce) && Object.keys(msg).length===(reviewRole?4:reloaded||reuse?3:2) &&
+          uuid(msg.nonce) && Object.keys(msg).length===2+Number(!!reviewRole)+Number(reloaded||reuse) &&
           (reuse ? !!bound : !touched && !job && !notify?.visible() && !gmailPanel?.visible()) && !writing && !launch && active;
         reply({ok});
         if(ok) {
@@ -2298,7 +2305,7 @@
           lastStop=null;
           launch=msg.nonce;
           const token=launch;
-          claim(token,bound).catch(()=>{if(launch===token)ticket=null;}).finally(()=>{
+          claim(token,bound,reviewRole).catch(()=>{if(launch===token)ticket=null;}).finally(()=>{
             if(launch===token)launch=null;
           });
         }

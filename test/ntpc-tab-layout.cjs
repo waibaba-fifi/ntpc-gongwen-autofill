@@ -213,14 +213,14 @@ async function check() {
             const {x,y,width,height}=n.getBoundingClientRect();
             return {x,y,width,height,label:n.textContent,overflow:n.scrollWidth-n.clientWidth};
           }));
-        assert.deepEqual(controls.map(x=>x.label),['存檔','快填','如擬陳核','如擬決行']);
-        assert.ok(controls[0].y===controls[1].y && controls[2].y===controls[3].y && controls[0].x===controls[2].x &&
+        assert.deepEqual(controls.map(x=>x.label),role==='WaitAuditArea'?['存檔','快填','如擬陳核','如擬決行']:['存檔','快填','敬悉決行']);
+        assert.ok(controls[0].y===controls[1].y && (controls.length===3 || controls[2].y===controls[3].y) && controls[0].x===controls[2].x &&
           controls[2].y>controls[0].y && controls.every(x=>x.overflow<=1 && x.height>=24),JSON.stringify(controls));
         for(const button of controls.slice(2)){
           await p.evaluate(()=>window.jobs.length=0);
           await top.mouse.click(button.x+button.width/2,button.y+button.height/2);
           await p.waitForFunction(()=>window.jobs.length===1,null,{timeout:1800});
-          assert.deepEqual(await p.evaluate(()=>window.jobs),[[role,button.label.slice(2),'如擬。']]);
+          assert.deepEqual(await p.evaluate(()=>window.jobs),[[role,button.label.slice(2),role==='WaitAuditArea'?'如擬。':'敬悉。']]);
           assert.ok(await p.evaluate(()=>!window.panel.querySelector('.panel')));
         }
         const edit=controls[1];
@@ -249,7 +249,7 @@ async function check() {
           await p.waitForFunction(()=>window.panel.querySelector('.mode[aria-pressed=true]'));
           await press('.quick-fill');
           await p.waitForFunction(()=>window.jobs.length===1,null,{timeout:2000});
-          assert.deepEqual(await p.evaluate(()=>window.jobs),[[role,'陳核',role==='WaitAuditArea'?'請留意期程。':'敬悉，配合宣導。']]);
+          assert.deepEqual(await p.evaluate(()=>window.jobs),[[role,role==='WaitAuditArea'?'陳核':'決行',role==='WaitAuditArea'?'請留意期程。':'敬悉，配合宣導。']]);
         }
         await top.keyboard.press('Escape');
         console.log('主管雙路按鈕與意見測試通過',role,width);

@@ -17,7 +17,7 @@
     const one=arr=>arr.length===1?arr[0]:null;
     const wait=ms=>new Promise(r=>setTimeout(r,ms));
     const valid=()=>location.origin==='https://doc2-4.ntpc.gov.tw' && location.pathname==='/SPEED30/SUPERDESK/SUPERDESK/Editor' &&
-      (a.accepted || Date.now()>=a.start && Date.now()-a.start<180000);
+      (a.accepted || Date.now()-a.start<180000);
     const stop=message=>({stop:message});
     if(!valid())return stop('原函連線已變更。');
     if(phase==='preview' && a.fresh && !win.GW_NTPC_PEEK){
@@ -461,7 +461,7 @@
       !n.closest('[hidden],[inert],[aria-hidden=true]');
     const shown=(parent,sel)=>[...parent.querySelectorAll(sel)].filter(show);
     if(location.origin!=='https://doc2-4.ntpc.gov.tw' || !/^\/NTPC_SOD20\/[a-z0-9_/]+\.aspx$/i.test(location.pathname) ||
-       (!a.accepted && (Date.now()<a.start || Date.now()-a.start>=180000)) || shown(document,'input[type=password],dialog[open],.k-loading-mask,[aria-busy=true]').length)return null;
+       (!a.accepted && (Date.now()-a.start>=180000)) || shown(document,'input[type=password],dialog[open],.k-loading-mask,[aria-busy=true]').length)return null;
     const data={};
     for(const tr of shown(document,'table tr')){
       const cells=[...tr.cells].filter(show);
@@ -538,7 +538,7 @@
     const once=function(message){
       restore();
       if(typeof message==='string' && /^\s*存檔作業完成[。!！]?\s*$/.test(message) &&
-         no.isConnected && text(no)===a.no && Date.now()>=at && Date.now()<until)return;
+         no.isConnected && text(no)===a.no && Date.now()<until)return;
       return original.apply(this,arguments);
     };
     function leaving(){
@@ -776,7 +776,7 @@
       const a=peeking={no:m.docNo,subject:m.subject,start:Date.now(),key:m.key,progress:m.progress,consult,...scope(m)};
       // 遇到原站仍在載入，沿用本案的有效時間。沒有開窗或無回應時仍照常收尾。
       let budget=20000;
-      const valid=()=>peeking===a && Date.now()>=a.start && Date.now()-a.start<budget;
+      const valid=()=>peeking===a && Date.now()-a.start<budget;
       let check,target,record,reason='原函未開啟，請檢查彈出視窗';
       const failed=message=>{reason=message;return refused(message);};
       const confirm=async(type='GWA_PEEK_CHECK')=>{
@@ -908,7 +908,7 @@
         if(!match)return;
         if(scope.busy()){
           observer={documentId:sender.documentId,version:request.version,job:request.job,docNo:match.docNo,subject:match.subject};
-        }else if(!stoppedAt || last?.status!=='stopped' || Date.now()<stoppedAt || Date.now()-stoppedAt>=180000)return;
+        }else if(!stoppedAt || last?.status!=='stopped' || Date.now()-stoppedAt>=180000)return;
         return view(last,match.docNo);
       };
       scope.receipt=(msg,sender)=>{

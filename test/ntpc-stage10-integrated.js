@@ -132,8 +132,21 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
           input.textContent='點選後另打的意見';
         }
         const response=events.request(m,source);
-        if(m.type==='GWL_CLAIM' && fromList==='saved-back-hide')
+        if(m.type==='GWL_CLAIM' && (fromList==='saved-back-hide' || (batch && noticeMode==='原函背景')))
           Object.defineProperty(d,'hidden',{configurable:true,value:true});
+        if(m.type==='GWL_CLAIM' && noticeMode==='主管重畫'){
+          const layer=d.querySelector('.wrapper.l-a4');
+          layer.setAttribute('aria-hidden','true');
+          main.setTimeout(()=>{
+            const title=layer.querySelector('.desktop-title');
+            const fresh=title.cloneNode(true);
+            fresh.append('（待審核）');
+            title.replaceWith(fresh);
+            const source=layer.querySelector('.ContentEditor');
+            source.replaceWith(source.cloneNode(true));
+            layer.removeAttribute('aria-hidden');
+          },350);
+        }
         if(m.type==='GWL_CLAIM' && fromList?.startsWith('saved-back-cover')){
           const layer=d.querySelector('.wrapper.l-a4');
           layer.setAttribute('aria-hidden','true');
@@ -478,6 +491,12 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
           dialog.innerHTML='<span class="k-window-title">確認訊息</span><div class="k-window-content" role="dialog"><p>\uf071 是否確定'+
             (other?'退回':finalLabel)+'？</p><button type="button">確定</button><button type="button">取消</button></div>';
           const unmount=mountWindow(dialog,overlay);
+          if(noticeMode==='決行確認重畫'){
+            for(const selector of ['.desktop-title','.ContentEditor']){
+              const node=d.querySelector(selector);
+              node.replaceWith(node.cloneNode(true));
+            }
+          }
           dialog.querySelector('button').onclick=()=>{
             confirmations++;
             unmount();
@@ -625,7 +644,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
     }
     const directBoss=internal && boss;
     const selector=internal?(finish?(boss?'.review-decision':'.review-finish'):'.review-send'):'.gw-btn';
-    if(directBoss)assert.equal(menu.querySelector(selector).textContent,finish?'如擬決行':'如擬陳核');
+    if(directBoss)assert.equal(menu.querySelector(selector).textContent,role==='SubPreFlowArea'?'敬悉決行':finish?'如擬決行':'如擬陳核');
     if(batch){
       const pressBatch=selector=>click.get(batchRoot.querySelector(selector))({isTrusted:true});
       list.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
@@ -694,7 +713,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
         }
         await until(()=>closed.length && steps.includes('NTPC_STAT') && (batch || reloads));
         assert.equal(steps.filter(s=>s==='NTPC_STAT').length,1);
-        assert.equal(input.textContent.trim(),custom?'敬悉，請核示。':fromList.endsWith('redraw')?'':boss?'如擬。':'知悉。');
+        assert.equal(input.textContent.trim(),custom?'敬悉，請核示。':fromList.endsWith('redraw')?'':role==='SubPreFlowArea'?'敬悉。':boss?'如擬。':'知悉。');
         assert.equal(menu.querySelector('.panel'),null);
         assert.deepEqual(sent,finish?[[finalLabel]]:[['確定',0,false]]);
         assert.equal(opened,finish?0:1);
@@ -1009,34 +1028,39 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
   assert.equal(steps.filter(x=>x==='NTPC_STAT').length,1);
 }
 for(const group of ['audit','supervisor']){
-  for(const count of [1,2])test('主任另會 · '+group+' '+count,{timeout:13500},
+  if(group==='audit')for(const count of [1,2])test('主任另會 · '+group+' '+count,{timeout:13500},
     t=>simulate(t,count,false,group+'-auto-consult',true,'手冊完成',false,false,count===2,true));
-  for(const mode of ['submit','finish'])test('主任手冊回報 · '+group+' '+mode,{timeout:13000},
+  for(const mode of group==='audit'?['submit','finish']:['finish'])test('主任手冊回報 · '+group+' '+mode,{timeout:13000},
     t=>simulate(t,0,false,group+'-auto-'+mode,false,'手冊完成'));
-  test('主任原站會辦 · '+group,t=>simulate(t,1,false,group+'-auto-tool'));
+  if(group==='audit')test('主任原站會辦 · '+group,t=>simulate(t,1,false,group+'-auto-tool'));
 }
 test('主任原站變更陳核流程',t=>simulate(t,0,false,'audit-auto-change'));
 for(const count of [1,2])test('主任另會 · 承辦會畢後另選本輪人員、保留兩筆承辦與兩筆會辦 · '+count,
   {timeout:13500},t=>simulate(t,count,false,'audit-auto-consult',true,'承辦會畢後主任另會'));
 test('主任陳核失敗不回報成功、不關窗',t=>simulate(t,0,false,'audit-auto-submit',false,'未成功'));
-for(const group of ['audit','supervisor'])for(const mode of ['finish','submit']){
+for(const group of ['audit','supervisor'])for(const mode of group==='supervisor'?['finish']:['finish','submit']){
   test('主管批次整合 · '+group+' '+mode,{timeout:14000},t=>simulate(t,0,false,group+'-auto-batch-'+mode+'-prior',false,'同案',true));
 }
-for(const group of ['audit','supervisor','review'])for(const mode of ['finish','submit']){
+for(const group of ['audit','supervisor','review'])for(const mode of group==='supervisor'?['finish']:['finish','submit']){
   test('實機樣式 · '+group+' '+mode,{timeout:16000},t=>simulate(t,0,false,group+'-auto-'+(group==='review'?'':'batch-')+mode,false,'可見但標隱藏',true));
 }
+test('主管重畫 · 決行確認窗重建原函元件',t=>simulate(t,0,false,'audit-auto-batch-finish-confirm',false,'決行確認重畫',true));
+for(const route of ['audit-auto-batch-finish','audit-auto-batch-submit','supervisor-auto-batch-finish','audit-auto-submit'])
+  test('主管重畫 · 同案抬頭及本文重新建立 '+route,{timeout:14000},t=>simulate(t,0,false,route,false,'主管重畫',true));
+for(const mode of ['finish','submit'])test('主管批次整合 · 原函交接時轉到背景 '+mode,
+  t=>simulate(t,0,false,'audit-auto-batch-'+mode,false,'原函背景',true));
 test('主管批次整合 · 原站未成功不關窗',t=>simulate(t,0,false,'audit-auto-batch-submit',false,'未成功'));
 for(const group of ['audit','supervisor'])for(const mode of group==='audit'?
     ['finish','submit','finish-prior','submit-prior','finish-confirm','finish-other','finish-mismatch','finish-missingfile','finish-redraw','finish-readonly','finish-changed','submit-reload']:
-    ['finish-confirm','submit','submit-prior','finish-prior']){
-  test('主管如擬流程 · '+group+' '+mode,{timeout:13000},t=>simulate(t,0,false,group+'-auto-'+mode,false,'同案',true));
+    ['finish-confirm','finish-prior']){
+  test('主管快捷流程 · '+group+' '+mode,{timeout:13000},t=>simulate(t,0,false,group+'-auto-'+mode,false,'同案',true));
 }
 for(const group of ['audit','supervisor']){
-  for(const mode of ['finish','submit']){
+  for(const mode of group==='supervisor'?['finish']:['finish','submit']){
     for(const note of ['已手打','交接中手打','先快填'])
       test('主管覆蓋 · '+group+' '+mode+' '+note,{timeout:15000},t=>simulate(t,0,false,group+'-auto-'+mode,false,note,true));
   }
-  for(const count of [1,2])for(const note of ['已手打','先快填'])
+  if(group==='audit')for(const count of [1,2])for(const note of ['已手打','先快填'])
     test('主任另會覆蓋 · '+group+' '+count+' '+note,{timeout:15000},
       t=>simulate(t,count,false,group+'-auto-consult',true,note,false,false,count===2));
 }

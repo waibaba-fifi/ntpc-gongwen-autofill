@@ -1779,7 +1779,7 @@
             (s.url && s.url!=='chrome-extension://'+runtime.id+'/background.js') ||
             (s.origin && s.origin!=='chrome-extension://'+runtime.id))return false;
         stop();
-        if(Date.now()<start || Date.now()-start>=180000 || !rightFrame()){reply({ok:false});return false;}
+        if(Date.now()-start>=180000 || !rightFrame()){reply({ok:false});return false;}
         const sameRow=current();
         if(!sameRow && (fillOnly || m.result==='tested')){reply({ok:false});return false;}
         if(fillOnly){
@@ -1828,8 +1828,8 @@
       flash({no:x.docNo,method:x.method,role:x.role},true);
     }
     async function recheck(){
-      // 只顯示一次送件的結果，清單無論比成功回報早或晚到，都不再操作原函。
-      if(!rightFrame() || window.name!=='FUNC')return;
+      // 單件只顯示回條，主管批次由重建後的清單接回進度。
+      if(!rightFrame() || (clerk && window.name!=='FUNC'))return;
       try{
         const api=chrome.runtime;
         const receive=(m,s)=>{

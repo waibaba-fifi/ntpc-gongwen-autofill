@@ -48,12 +48,10 @@
     if(trial && (task.trialOnly!==true || task.resume!==true || !io.tested))
       return stop('invalid','測試流程只可核對已存擬辦。');
     const start = task.startedAt, id = task.docNo, next = task.plan, text = task.text;
-    let last = start;
     const active = (afterSend=false) => {
       const now = Date.now();
-      if (!Number.isSafeInteger(now) || now < last || (!afterSend && now - start >= 180000) ||
+      if (!Number.isSafeInteger(now) || (!afterSend && now - start >= 180000) ||
           task.byUser !== true || task.plan !== next || task.text !== text || task.docNo !== id || task.startedAt !== start) return false;
-      last = now;
       const current=io.current();
       return current===id || (afterSend && current==null && io.sameOutcome?.(id)===true);
     };

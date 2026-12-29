@@ -295,12 +295,17 @@ test('既存同文意見重繪不算新存。接續已存稿須在前後核對�
   assert.equal(r.check({resume:false}).historyMatches,false);
 });
 
-test('缺基準、異案、改稿、可見重複文號、換頁、逾時或時間倒退不可繼續',t=>{
+test('校時仍可核對傳送結果',t=>{
+  const f=setup(t);f.add();f.clock(now-1);
+  assert.equal(f.check().historyMatches,true);
+});
+
+test('缺基準、異案、改稿、可見重複文號、換頁或逾時不可繼續',t=>{
   for(const mutate of [
     f=>{f.before=null;}, f=>f.query('.desktop-title').textContent='公文文號：'+String(Number(docNo)+1),
     f=>f.query('.desktop-title').after(f.query('.desktop-title').cloneNode(true)),
     f=>f.query('.ContentEditor').replaceWith(f.query('.ContentEditor').cloneNode(true)),
-    f=>f.clock(now+180000),f=>f.clock(now-1)
+    f=>f.clock(now+180000)
   ]) {
     const f=setup(t);f.add();mutate(f);
     const r=f.check();

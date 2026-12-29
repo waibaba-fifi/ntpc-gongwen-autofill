@@ -354,12 +354,12 @@ test('等待原清單回覆時拒絕重複領取，變更、關閉、重新載�
   }
 });
 
-test('期限從點選清單範本開始，滿三分鐘、時鐘倒退及反查期間過期都無效',async t=>{
+test('期限從點選清單範本開始，校時不中斷，滿三分鐘或反查期間過期仍失效',async t=>{
   for(const elapsed of [179999,180000,-1]){
     const f=fixture(t);
     await f.open();
     f.now+=elapsed;
-    assert.equal((await f.claim()).ok,elapsed===179999);
+    assert.equal((await f.claim()).ok,elapsed<180000);
     assert.ok(f.quiet());
   }
   const f=fixture(t);
@@ -439,12 +439,12 @@ function supervisorBatch(t,role='WaitAuditArea',reviewAction='陳核'){
   const numbers=[docNo,'1159900003'];
   f.batchId=randomUUID();
   f.createBatch=(change={},s)=>f.batch('begin',{role,reviewAction,numbers,...change},s);
-  Object.assign(f.start,{reviewAction,text:'如擬。',clickedAt:f.now,batchId:f.batchId});
+  Object.assign(f.start,{reviewAction,text:role==='SubPreFlowArea'?'敬悉。':'如擬。',clickedAt:f.now,batchId:f.batchId});
   f.respond=type=>type==='GWL_CURRENT'?{ok:true,reviewRole:role,reviewAction}:{ok:true};
   return f;
 }
 
-for(const role of ['WaitAuditArea','SubPreFlowArea'])for(const action of ['決行','陳核']){
+for(const role of ['WaitAuditArea','SubPreFlowArea'])for(const action of role==='SubPreFlowArea'?['決行']:['決行','陳核']){
   test('批次主管 '+role+' '+action+' 只交付勾選的兩筆，先等原站成功與關窗，重載只續辦未辦的文號',async t=>{
     const f=supervisorBatch(t,role,action);
     assert.equal((await f.createBatch()).batch.phase,'ready');
@@ -454,7 +454,7 @@ for(const role of ['WaitAuditArea','SubPreFlowArea'])for(const action of ['決�
     await f.open();
     assert.equal((await f.batch('state')).batch.phase,'opening');
     const claim=await f.claim();
-    assert.deepEqual([claim.text,claim.autoSend,claim.reviewAction,claim.role],['如擬。',true,action,role]);
+    assert.deepEqual([claim.text,claim.autoSend,claim.reviewAction,claim.role],[f.start.text,true,action,role]);
     assert.equal(claim.batchId,undefined);
     assert.equal((await f.batch('state')).batch.phase,'sending');
     f.source.documentId=randomUUID();
@@ -562,7 +562,8 @@ test('主管批次不接受未選、重複、未授權動作、跨身分、跨�
     {reviewAction:'退回'},{role:'WaitSendDocArea'},{text:'如擬。'}])await deny(f.createBatch(x));
   await deny(f.createBatch({},{...f.source,url:list}));
   assert.equal((await f.createBatch()).ok,true);
-  for(const s of [{...f.source,frameId:5},{...f.source,tab:{...f.source.tab,id:99}}]){
+  assert.equal((await f.check({...f.source,frameId:5,documentId:randomUUID()})).batch.phase,'ready');
+  for(const s of [{...f.source,tab:{...f.source.tab,id:99}}]){
     await deny(f.check(s));await deny(f.batch('stop',{},s));await deny(f.begin({},s));
   }
   f.now+=180000;
@@ -570,6 +571,48 @@ test('主管批次不接受未選、重複、未授權動作、跨身分、跨�
   await deny(f.begin());
   assert.equal(f.busy(),false);
 });
+test('主管單件點擊比背景快一毫秒仍可陳核',async t=>{
+  const f=review(t,'WaitAuditArea');
+  Object.assign(f.start,{reviewAction:'陳核',clickedAt:f.now+1});
+  f.respond=type=>type==='GWL_CURRENT'?{ok:true,reviewRole:'WaitAuditArea',reviewAction:'陳核'}:{ok:true};
+  await f.open();
+  assert.equal((await f.claim()).clickedAt,f.now);
+  await f.result();
+});
+test('主管批次接收端較慢，等到第五次探測才就緒，領案和成功各一次',async t=>{
+  const f=supervisorBatch(t);
+  await f.createBatch();
+  f.respond=type=>{
+    if(type==='GWL_PROBE' && f.callsOf(type)<5)throw Error('載入中');
+    return {ok:true};
+  };
+  await f.open();
+  for(const ms of [120,300,300,300]){f.now+=ms;f.expire(ms);await settle();}
+  assert.equal(f.callsOf('GWL_PROBE'),5);
+  assert.equal((await f.claim()).ok,true);
+  await deny(f.claim());
+  assert.equal((await f.result()).ok,true);
+  await deny(f.result());
+  await f.batch('stop');
+});
+
+for(const action of ['陳核','決行'])test('主管批次開窗後原清單重整，不必回查已卸載的舊內頁 · '+action,async t=>{
+  const f=supervisorBatch(t,'WaitAuditArea',action);
+  await f.createBatch();
+  await f.open();
+  f.source.documentId=randomUUID();
+  f.source.frameId++;
+  await f.update(f.source.tab,{status:'loading'});
+  assert.equal((await f.check(f.source)).batch.phase,'opening');
+  const data=await f.claim();
+  assert.equal(data.reviewAction,action);
+  assert.equal(f.callsOf('GWL_CURRENT'),0);
+  assert.equal((await f.result()).ok,true);
+  f.pages.clear();
+  assert.equal((await f.batch('state')).batch.docNo,'1159900003');
+  await f.batch('stop');
+});
+
 for(const scenario of ['未交接','原站無結果','關窗無結果','停止後續','送出前停止','開窗後逾期']){
   test('主管批次不會重送或接下一件 · '+scenario,async t=>{
     const f=supervisorBatch(t);

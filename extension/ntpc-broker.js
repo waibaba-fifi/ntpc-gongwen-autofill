@@ -47,8 +47,7 @@
   function live(job) {
     const n = Date.now();
     if (!job || pending !== job) return false;
-    if (n < job.last || n - job.startedAt >= ttl) { clear(job); return false; }
-    job.last = n;
+    if (n - job.startedAt >= ttl) { clear(job); return false; }
     return true;
   }
   const source = (s,j) => s.tab.id === j.id && s.documentId === j.documentId &&
@@ -66,12 +65,13 @@
     const now = Date.now();
     for (const [key,expiry] of usedNonces) if (now>=expiry) usedNonces.delete(key);
     if (live(pending) || usedNonces.has(m.nonce) || !token(m.nonce) || parse(s.url)?.path !== editor || parse(s.tab.url)?.path !== editor ||
-        !Number.isSafeInteger(m.startedAt) || m.startedAt > now || now-m.startedAt >= ttl ||
+        !Number.isSafeInteger(m.startedAt) || now-m.startedAt >= ttl ||
         (m.trialOnly!==undefined && m.trialOnly!==true) ||
         !/^\d{10}$/.test(m.docNo) || !validPlan(m.plan)) return deny();
-    usedNonces.set(m.nonce, m.startedAt+ttl);
+    const startedAt=Math.min(now,m.startedAt);
+    usedNonces.set(m.nonce, startedAt+ttl);
     const j = pending = { id:s.tab.id, documentId:s.documentId, docNo:m.docNo, incognito:!!s.tab.incognito,
-      startedAt:m.startedAt, last:now, plan:m.plan, nonce:m.nonce, path:m.plan.targets.length ? co : review,
+      startedAt, plan:m.plan, nonce:m.nonce, path:m.plan.targets.length ? co : review,
       trialOnly:m.trialOnly, tabs:new Set(), prior:[], used:new Set(), sequence:0, phase:'starting' };
     j.created = tab => {
       if (j.phase === 'opening' && !!tab.incognito === j.incognito &&

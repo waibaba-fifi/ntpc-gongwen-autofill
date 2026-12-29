@@ -72,7 +72,18 @@ function fixture(t, role = 'InArea', onFill, onSend) {
   return f;
 }
 
-for(const role of ['WaitAuditArea','SubPreFlowArea']){
+test('會辦陳核只提供決行，直送與快填預設敬悉。',async t=>{
+  const sent=[],role='SubPreFlowArea';
+  const f=fixture(t,role,()=>assert.fail('不僅快填'),async data=>{sent.push(data);return {cancelled:true};});
+  assert.equal(f.q('.review-send'),null);
+  assert.equal(f.q('.review-decision').textContent,'敬悉決行');
+  await f.press(f.q('.review-decision'));
+  assert.deepEqual(structuredClone(sent),[{docNo:'1159900001',role,text:'敬悉。',reviewAction:'決行'}]);
+  await f.open();
+  assert.deepEqual([...f.root.querySelectorAll('.mode')].map(b=>b.textContent),['決行']);
+  assert.equal(f.q('.draft').value,'敬悉。');
+});
+for(const role of ['WaitAuditArea']){
   test('主任選擇會辦對象後可改用陳核，不會夾帶前一步的會辦名單 · '+role,async t=>{
     const sent=[];
     const f=fixture(t,role,()=>assert.fail('不僅快填'),async data=>{sent.push(data);return {handedOff:true};});
@@ -431,8 +442,7 @@ test('SPEED 回查時重新核對角色、文號、連結、時效及目前列�
     f=>{ f.item.link.hidden = true; },
     f=>{ f.item.link.replaceWith(f.item.link.cloneNode(true)); },
     f=>{ f.allowed = false; },
-    f=>{ f.now += 180000; },
-    f=>{ f.now--; }
+    f=>{ f.now += 180000; }
   ]) {
     const f = launchFixture(t);
     await f.begin();
@@ -445,12 +455,21 @@ test('SPEED 回查時重新核對角色、文號、連結、時效及目前列�
   }
 });
 
-test('背景拒絕、時間不合理或開啟失敗時取消，未確認的工作不得交接', async t=>{
+test('背景和清單時鐘差一毫秒不影響領案',async t=>{
+  for(const diff of [-1,1]){
+    const f=launchFixture(t);
+    f.accept=()=>({ok:true,startedAt:f.now+diff});
+    await f.begin();
+    assert.equal(f.opened,1);
+    assert.deepEqual(f.receive(),[{ok:true}]);
+    await f.pending;
+  }
+});
+
+test('背景拒絕、缺少時間或開啟失敗時取消，未確認的工作不得交接', async t=>{
   for (const prepare of [
     f=>{ f.accept = ()=>({ok:false}); },
     f=>{ f.accept = ()=>({ok:true}); },
-    f=>{ f.accept = ()=>({ok:true,startedAt:f.now-1}); },
-    f=>{ f.accept = ()=>({ok:true,startedAt:f.now+1}); },
     f=>{ f.accept = ()=>Promise.reject(Error()); },
     f=>{ f.item.link.click = ()=>{ throw Error(); }; }
   ]) {

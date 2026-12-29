@@ -101,8 +101,7 @@
     }catch{return fail('報表未回傳完整 PDF，未重試。','response');}
   }
   chrome.runtime.onMessage.addListener((m,s,reply)=>{
-    if(!chrome.runtime.id || s.id!==chrome.runtime.id || s.tab || !Number.isSafeInteger(m?.time) ||
-       Date.now()<m.time)return;
+    if(!chrome.runtime.id || s.id!==chrome.runtime.id || s.tab || !Number.isSafeInteger(m?.time))return;
     // 僅在同一份報表文件成功交付完整 PDF 後允許收尾。重新載入或換案即失效。
     if(m.type==='NTPC_CRYSTAL_RELEASE'){
       // 原站匯出後會重繪報表。只處理本次新開且未被接手的同案視窗。
@@ -110,15 +109,7 @@
       exported=null;
       reply({ok});return false;
     }
-    const born=performance.timeOrigin;
-    const period=!Number.isFinite(born) || born<=0 || born>Date.now()+2 ? 'unknown' :
-      born<m.time-2 ? 'old' : 'current';
-    // 唯讀比對載入時間，不讀取舊報表內容，不消耗匯出次數。
-    if(m.type==='NTPC_CRYSTAL_AGE' && Object.keys(m).length===2){
-      reply({period});return false;
-    }
     if(m.type!=='NTPC_CRYSTAL_EXPORT'||!/^\d{10}$/.test(m.docNo))return;
-    if(period!=='current'){reply({waiting:true,reason:'old'});return false;}
     if(used){reply(fail('本報表已開始過匯出，請核對本案資料夾。'));return false;}
     if(!same(m.docNo)){reply({waiting:true,reason:'number'});return false;}
     used=true;

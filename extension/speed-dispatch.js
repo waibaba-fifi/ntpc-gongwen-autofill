@@ -139,14 +139,15 @@
         try {
           const now=Date.now();
           if(!samePage())return finish(null,'原頁或文號已更換');
-          if(now<last || now>=deadline)return finish(null,'未在時限內收到本次成功通知');
-          last=now;
+          if(now>=deadline)return finish(null,'未在時限內收到本次成功通知');
+          last=Math.max(last,now);
           // 已授權一次後只等系統回報。使用者操作憑證與加簽時原頁可能暫時
           // 無法核對，既不讀寫憑證，也不因遮罩消失重新授權或重新計時。
           const {node,failed}=outcome(doc,seen,done);
           if(failed)return finish(null,'SPEED 另有錯誤提示');
-          const masked=wrapper?.matches('[aria-hidden=true]') && wrapper.contains(heading) &&
-            wrapper.contains(source);
+          const masked=task.reviewAction==='決行'
+            ? !!doc.querySelector('div.wrapper.l-a4[aria-hidden=true] .desktop-title')
+            : wrapper?.matches('[aria-hidden=true]') && wrapper.contains(heading) && wrapper.contains(source);
           if(['會畢','決行'].includes(task.reviewAction) && !confirmed && !node && masked){
             const prompt=outcome(doc,seen,task.reviewAction==='決行'?decisionQuestion:finishQuestion);
             const button=prompt.modal && finishButton(prompt.node);
@@ -174,7 +175,7 @@
       // 清單回報可能非同步。只關本次已核對的同一提示，交給原站關閉 SPEED。
       j.closeSuccess=async node=>{
         const current=()=>outcome(doc,seen,done).node;
-        const stillValid=()=>samePage() && Date.now()>=last && Date.now()<deadline;
+        const stillValid=()=>samePage() && Date.now()<deadline;
         if(!stillValid())return;
         if(node.matches('.k-window-formbox'))await delay(100);
         // 原站重畫按鈕時重新找當次成功通知。僅按「關閉」，不再觸發送件。
@@ -188,7 +189,7 @@
         close.click();
         return !!await until(()=>!current(),samePage,1200);
       };
-      if(!samePage() || last<task.startedAt || last>=task.startedAt+180000){
+      if(!samePage() || last>=task.startedAt+180000){
         finish(null);
         authorize({ok:false});
         return;
@@ -289,7 +290,7 @@
     const current=()=>j.left || running!==j ? null : j.successNotice ? docNo : io.current();
     const valid=()=>{
       const elapsed=Date.now()-startedAt;
-      return elapsed>=0 && elapsed<180000 && current()===docNo && (!io.hasOpinion || io.hasOpinion());
+      return elapsed<180000 && current()===docNo && (!io.hasOpinion || io.hasOpinion());
     };
     // 只在開窗前找入口。進入速別或會辦流程後原頁工具列可重畫。
     const verified=()=>valid() && !busy(doc) && (j.routeOpened || !!entry());

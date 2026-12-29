@@ -441,7 +441,15 @@ async function run() {
     assert.equal(f.opened,0);
     f.done();
   }
-  for (const response of [{ok:false},{ok:true},{ok:true,startedAt:1_000_001},{ok:true,startedAt:1}]) {
+  for(const delta of [-1,1]){
+    const f=fixture();
+    f.reply=()=>({ok:true,startedAt:f.now+delta});
+    await f.open();
+    await f.choose(1);
+    assert.equal(f.opened,1);
+    f.done();
+  }
+  for (const response of [{ok:false},{ok:true}]) {
     const f = fixture();
     f.reply = () => response;
     await f.open();
@@ -471,7 +479,7 @@ async function run() {
     f.done();
   }
   for (const invalidate of [
-    f => {f.allowed=false;}, f => {f.now+=180000;}, f => {f.now--;},
+    f => {f.allowed=false;}, f => {f.now+=180000;},
     f => f.item.link.remove()
   ]) {
     const f = fixture();

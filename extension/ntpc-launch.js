@@ -16,7 +16,8 @@
   let batch=null;
   const uuid=value=>typeof value==='string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
   const running=b=>!!b && b.phase!=='done' && b.phase!=='stopped';
-  const owns=(b,s)=>!!b && fromList(s,supervisor) && b.tab===s.tab.id && b.frame===s.frameId &&
+  // SPEED 關窗後主管清單可能重建 FUNC。批次跟著原分頁，不綁舊 frameId。
+  const owns=(b,s)=>!!b && fromList(s,supervisor) && b.tab===s.tab.id &&
     b.incognito===!!s.tab.incognito;
   function finishBatch(b,reason){
     b.phase=b.done===b.numbers.length?'done':'stopped';
@@ -27,7 +28,7 @@
   }
   function currentBatch(){
     const now=Date.now();
-    if(batch && (now<batch.startedAt || now>=batch.expires)){
+    if(batch && (now>=batch.expires)){
       if(running(batch))finishBatch(batch,batch.phase==='sending'?'unknown':'expired');
       else batch=null;
     }
@@ -44,7 +45,7 @@
     if(m.op==='begin'){
       const {batchId,role,reviewAction,numbers}=m;
       if(!exact(m,['type','op','batchId','role','reviewAction','numbers']) || running(b) || live(pending) ||
-         !manager(role) || !['陳核','決行'].includes(reviewAction) || !Array.isArray(numbers) ||
+         !manager(role) || !(role==='SubPreFlowArea'?['決行']:['陳核','決行']).includes(reviewAction) || !Array.isArray(numbers) ||
          !numbers.length || !numbers.every(n=>typeof n==='string' && /^\d{10}$/.test(n)) ||
          new Set(numbers).size!==numbers.length || used.get(batchId)>Date.now())return deny();
       const startedAt=Date.now();
@@ -60,8 +61,9 @@
       else if(running(b))finishBatch(b,'cancelled');
     }else if(m.op==='return'){
       // 原站關窗後可能回到預設「待審核」。同一件完成後最多切回一次。
-      if(b.role!=='SubPreFlowArea' || b.phase!=='ready' || !b.done || b.returned===b.done)return deny();
+      if(b.role!=='SubPreFlowArea' || b.phase!=='ready' || !b.done || (b.returned===b.done && b.returnDoc===s.documentId))return deny();
       b.returned=b.done;
+      b.returnDoc=s.documentId;
       return {ok:true};
     }else if(m.op==='state'){
       // 先有成功回報才能往下辦。原站可能在關窗前就已經重整主管清單。
@@ -86,7 +88,7 @@
     return false;
   };
   function prune(now){
-    for(const [key,x] of outcomes)if(now<x.since || now>=x.expires)outcomes.delete(key);
+    for(const [key,x] of outcomes)if(now>=x.expires)outcomes.delete(key);
   }
   async function outcome(m,s) {
     const now=Date.now();
@@ -207,7 +209,7 @@
     const override=consult || ((resume || m.type==='GWL_START') && Object.hasOwn(m,'override'));
     if(override) fields.push('override');
     if((m.type==='GWL_START' || review && manager(m.role) && m.reviewAction) && Object.hasOwn(m,'clickedAt')){
-      if(!id(m.clickedAt) || m.clickedAt>Date.now())return false;
+      if(!id(m.clickedAt))return false;
       fields.push('clickedAt');
     }
     if(resume && !override && Object.hasOwn(m,'returned')){
@@ -215,7 +217,7 @@
       fields.push('returned');
     }
     if(review && Object.hasOwn(m,'batchId')){
-      if(!uuid(m.batchId) || !manager(m.role) || !['決行','陳核'].includes(m.reviewAction) || m.text!=='如擬。')return false;
+      if(!uuid(m.batchId) || !manager(m.role) || !['決行','陳核'].includes(m.reviewAction) || m.text!==(m.role==='SubPreFlowArea'?'敬悉。':'如擬。'))return false;
       fields.push('batchId');
     }
     if(!exact(m,fields) || !uuid(m.nonce) ||
@@ -251,7 +253,7 @@
     clearTimeout(j.openTimer);
     j.temp?.end();
     // 原函核對失敗或遲遲沒有領案時，立刻解除原列的等待。禁止重點原函或改走其他路線。
-    if(!j.filesJob && !j.delivered && (j.started || j.target!=null || j.noWindow)){
+    if(!j.batch && !j.filesJob && !j.delivered && (j.started || j.target!=null || j.noWindow)){
       try{
         const stop={type:'GWL_STOP',nonce:j.nonce};
         if(code && !j.data?.role && !j.claiming)stop.code=code;
@@ -275,8 +277,8 @@
     if(!j || pending!==j) return false;
     const now=Date.now();
     if(j.batch && (currentBatch()!==j.batch || j.batch.phase!=='opening')){clear(j);return false;}
-    if(!id(now) || now<j.last || now-j.startedAt>=ttl) {clear(j);return false;}
-    j.last=now;
+    if(!id(now) || now-j.startedAt>=ttl) {clear(j);return false;}
+    j.last=Math.max(j.last,now);
     return true;
   }
   const parentOK = (tab,j) => !!tab.incognito===j.incognito &&
@@ -328,14 +330,17 @@
       }
     }
     // 只有已選定的分頁可收到探測訊息。訊息沒有文號、主旨、人員或範本。
-    for (const wait of [0,120,300]) {
+    // 主管視窗載入較慢時只等接收端就緒，不重開、不重送。
+    const supervisorSign=manager(j.data.role) && !!j.data.reviewAction;
+    for (let i=0;supervisorSign || i<3;i++) {
+      const wait=i===0?0:i===1?120:300;
       if (wait) await Promise.race([new Promise(resolve=>{j.retry=setTimeout(resolve,wait);}),j.stopped]);
       if(!live(j) || !await unique(j) || !live(j)) return false;
       try {
         j.probed=true;
         const msg={type:'GWL_PROBE',nonce:j.nonce};
         if(j.reuseId)msg.targetId=j.reuseId;
-        if(j.reuseId && manager(j.data.role))msg.reviewRole=j.data.role;
+        if(supervisorSign || (j.reuseId && manager(j.data.role)))msg.reviewRole=j.data.role;
         if(j.reloaded.has(j.target))msg.reloadAt=j.startedAt;
         const response=await chrome.tabs.sendMessage(j.target,msg,{frameId:0});
         return ack(response) && live(j);
@@ -473,7 +478,7 @@
     const b=currentBatch();
     if(m.batchId){
       if(!owns(b,s) || b.phase!=='ready' || b.batchId!==m.batchId || b.role!==m.role ||
-         b.reviewAction!==m.reviewAction || b.numbers[b.done]!==m.docNo || b.startedAt!==m.clickedAt)return deny();
+         b.reviewAction!==m.reviewAction || b.numbers[b.done]!==m.docNo)return deny();
     }else if(owns(b,s)){
       if(running(b))return deny();
       batch=null;
@@ -496,7 +501,8 @@
       {docNo,due,index,autoSend,template:{label:template.label,text:template.text,
         coUnits:template.coUnits.map(({unit,parent})=>({unit,parent}))}};
     // 以清單點選的時間區分新手打內容，包含等待背景程式啟動的時間。
-    if(m.clickedAt!==undefined)data.clickedAt=m.clickedAt;
+    if(m.batchId)data.clickedAt=b.startedAt;
+    else if(m.clickedAt!==undefined)data.clickedAt=Math.min(m.clickedAt,now);
     if(m.override) data.override=m.override.map(({unit,parent})=>({unit,parent}));
     // 僅在本次領案記憶體交接，不放進後續清單回報或持久設定。
     if(data.resumeOnly && m.returned)data.returned=true;
@@ -539,7 +545,7 @@
       if(!live(j)) return;
       const changed=change.status==='loading' || change.url!=null || change.discarded || change.frozen;
       if(tabId===j.source || tabId===j.target) {
-        if(!changed)return;
+        if(!changed || (j.batch && tabId===j.source))return;
         // 原清單有時在開窗時同步回報 loading。交接前仍以原 documentId 回查原列。
         if(!j.probed && !j.reuseId && !change.discarded && !change.frozen &&
            (tabId===j.source || (validParent(tab,j) && at(tab.pendingUrl||change.url||tab.url,editor))))return;
@@ -611,17 +617,20 @@
     j.claiming=true;
     try {
       if (!await Promise.race([j.probe,j.stopped]) || !live(j)) return deny();
-      const current={type:'GWL_CURRENT',nonce:j.nonce};
-      if(trialOnly)current.trialOnly=true;
-      if(j.data.reviewAction)current.reviewAction=j.data.reviewAction;
       const boss=manager(j.data.role);
-      if(boss && j.data.reviewAction)current.reviewRole=j.data.role;
-      const response=await Promise.race([j.stopped,chrome.tabs.sendMessage(j.source,current,{documentId:j.document})]);
-      const confirmed=j.data.reviewAction ? exact(response,boss?['ok','reviewAction','reviewRole']:['ok','reviewAction']) &&
-        (!boss || response.reviewRole===j.data.role) && response.ok===true &&
-        response.reviewAction===j.data.reviewAction :
-        trialOnly ? exact(response,['ok','trialOnly']) && response.ok===true && response.trialOnly===true : ack(response);
-      if(!confirmed || !live(j) || !await Promise.race([unique(j),j.stopped]) || !live(j)) return deny();
+      // 批次已由背景保存勾選順序、流向與意見。原函依文號領取，不向已卸載的清單索取第二次同意。
+      if(!j.batch){
+        const current={type:'GWL_CURRENT',nonce:j.nonce};
+        if(trialOnly)current.trialOnly=true;
+        if(j.data.reviewAction)current.reviewAction=j.data.reviewAction;
+        if(boss && j.data.reviewAction)current.reviewRole=j.data.role;
+        const response=await Promise.race([j.stopped,chrome.tabs.sendMessage(j.source,current,{documentId:j.document})]);
+        const confirmed=j.data.reviewAction ? exact(response,boss?['ok','reviewAction','reviewRole']:['ok','reviewAction']) &&
+          (!boss || response.reviewRole===j.data.role) && response.ok===true &&
+          response.reviewAction===j.data.reviewAction :
+          trialOnly ? exact(response,['ok','trialOnly']) && response.ok===true && response.trialOnly===true : ack(response);
+        if(!confirmed || !live(j) || !await Promise.race([unique(j),j.stopped]) || !live(j)) return deny();
+      }
       if(!j.data.filesOnly){
         const count=(j.data.override || j.data.template?.coUnits || []).length;
         if(j.batch){

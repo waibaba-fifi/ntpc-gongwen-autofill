@@ -22,6 +22,7 @@
     .gw-btn.review-send {background:#8a4b08;border-color:#8a4b08;}
     :host(.supervisor){display:contents;}
     :host(.supervisor) .gw-btn {font:600 13px/1.4 "Microsoft JhengHei",sans-serif;padding:1px;min-height:25px;min-width:0;width:100%;}
+    :host(.supervisor) .gw-btn.review-decision:nth-of-type(2){grid-column:1/-1;}
     .gw-btn.review-decision {background:#963a23;border-color:#963a23;}
     :host(.supervisor) .direct {font-size:12px;letter-spacing:0;white-space:normal;line-height:1.25;}
     .direct-status {grid-column:1/-1;order:2;white-space:normal;color:#563787;font:12px/1.5 "Microsoft JhengHei",sans-serif;}
@@ -58,7 +59,8 @@
     .status { min-height:1.5em; margin-top:6px; }
   `;
   const manager=role=>role==='WaitAuditArea' || role==='SubPreFlowArea';
-  const reviewActions=role=>role==='InArea'?['會畢','陳核']:manager(role)?['陳核','決行','會辦']:[];
+  const defaultOpinion=role=>role==='SubPreFlowArea'?'敬悉。':'如擬。';
+  const reviewActions=role=>role==='SubPreFlowArea'?['決行']:role==='InArea'?['會畢','陳核']:manager(role)?['陳核','決行','會辦']:[];
   let visiblePanel;
   const TTL = 180000;
   const incomplete = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f{}｛｝]|待填|請改姓名|請填寫|<\/?[a-z][^>]*>|<!--|<!doctype/i;
@@ -96,13 +98,13 @@
     // 批次確認後的手打意見要保留，但排隊時間不算入本件的交接時限。
     const launched = request.batchId ? Date.now() : clicked;
     return new Promise(resolve => {
-      let done = false, sent = false, timer, job, api, id, startedAt, last = launched;
+      let done = false, sent = false, timer, job, api, id, startedAt;
       function current() {
-        if (done || signal.aborted || !sameRow(item,expected,isCurrent) ||
-            done || signal.aborted || api.id !== id) return false;
+        if (done || signal.aborted || api.id !== id) return false;
+        if (request.batchId && request.resolveRow) item=request.resolveRow();
+        if (!item || !sameRow(item,expected,isCurrent)) return false;
         const now = Date.now();
-        if (now < last || now - launched >= TTL) return false;
-        last = now;
+        if (now - launched >= TTL) return false;
         return true;
       }
       function finish(result) {
@@ -179,12 +181,18 @@
         Promise.resolve(api.sendMessage(job)).then(response=>{
           if (done) return;
           if (response?.ok !== true || !Number.isSafeInteger(response.startedAt) ||
-              response.startedAt < launched || !current() || response.startedAt > last) return cancel();
+              !current()) return cancel();
           startedAt = response.startedAt;
-          if(response.reuse!==true)return item.link.click();
+          if(response.reuse!==true){
+            item.link.click();
+            // 後續領案由背景追蹤。清單重整時不再取消已開啟的批次原函。
+            if(request.batchId)finish({handedOff:true});
+            return;
+          }
           if(filesOnly)return;
           return api.sendMessage({type:'GWL_REUSE',nonce:job.nonce}).then(r=>{
             if(!r?.ok && !done)cancel();
+            else if(r?.ok && request.batchId)finish({handedOff:true});
           });
         }).catch(cancel);
       } catch { cancel(); }
@@ -217,16 +225,16 @@
       (role==='SubPreFlowArea'?'決行，回本單位會辦人待簽收，再由會辦人辦會畢':'決行，回原承辦人續辦'):
       mode==='會辦'?'會辦，送給本案選取的人員':clerk?'陳核，送本處主管':'陳核，送上一級主管';
     const triggers=new Map();
-    for(const mode of formal?(clerk?reviewActions(role):['','陳核','決行']):['']){
+    for(const mode of formal?(clerk?reviewActions(role):role==='SubPreFlowArea'?['','決行']:['','陳核','決行']):['']){
       const b=add(panel,'button','gw-btn'+(mode==='會畢'?' review-finish':mode==='決行'?' review-decision':mode?' review-send':''),mode||action);
       if(supervisor && mode){
         b.classList.add('direct');
-        b.textContent='如擬'+mode;
-        b.title='直接填入「如擬。」並'+describe(mode);
+        b.textContent=defaultOpinion(role).slice(0,-1)+mode;
+        b.title='直接填入「'+defaultOpinion(role)+'」並'+describe(mode);
         b.addEventListener('click',e=>direct(e,mode));
         continue;
       }
-      b.title=mode ? '選好意見後直接'+describe(mode) : heading+(supervisor?'，可只填入或選擇陳核、決行、會辦':'，只填入不送出');
+      b.title=mode ? '選好意見後直接'+describe(mode) : heading+(role==='SubPreFlowArea'?'，可只填入或決行':supervisor?'，可只填入或選擇陳核、決行、會辦':'，只填入不送出');
       b.setAttribute('aria-haspopup','dialog');
       b.setAttribute('aria-expanded','false');
       triggers.set(mode,b);
@@ -241,7 +249,7 @@
     wrap.append(host);
     let session = null, dead = false, attempted = false;
     let sending;
-    // 固定快捷鍵只送按鈕上明示的「如擬。」。其他意見可在快填／會核選單內切換動作。
+    // 固定快捷鍵使用該頁籤的預設意見。其他意見可在快填／會核選單內切換動作。
     async function direct(e,mode){
       if(!e.isTrusted || attempted || session?.locked || !current())return;
       visiblePanel?.close();
@@ -254,7 +262,7 @@
       status.textContent='正在辦理'+mode+'…';
       let finished=false;
       try{
-        const result=await onSend({text:'如擬。',docNo,role,reviewAction:mode},controller.signal,(message,sent)=>{
+        const result=await onSend({text:defaultOpinion(role),docNo,role,reviewAction:mode},controller.signal,(message,sent)=>{
           finished=true;
           if(!dead)status.textContent=sent?mode+'成功':message;
         });
@@ -605,6 +613,7 @@
       draft.disabled = templates.disabled = false;
       for (const b of keys) b.disabled = false;
       lockQuick();
+      if(supervisor && role==='SubPreFlowArea' && !selected)values.set('',defaultOpinion(role));
       choose(values.has(selected) ? selected : '');
       if(consult)showPeople();
       if (!loaded) status.textContent = '無法讀取個人範本，仍可使用快速意見或自行撰寫。';
@@ -612,5 +621,5 @@
     }
     return {close,destroy,busy:(manual=false)=>!!sending || !!session?.locked || changes.size>0 || !!session && (!manual || session.hasChoice?.())};
   }
-  root.GW_NTPC_REVIEW = Object.freeze({mount,startFill,startFiles});
+  root.GW_NTPC_REVIEW = Object.freeze({mount,startFill,startFiles,defaultOpinion});
 })(globalThis);

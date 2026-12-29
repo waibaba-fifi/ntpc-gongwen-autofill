@@ -183,12 +183,13 @@ test('意見只供顯示，無批示、多筆或批示變動均可判存，同�
     assert.equal(f.calls.at(-1).phase,'result');
   }
 });
-test('三分鐘與時間倒退逐步攔截，超時當下不重試，已啟動的原生動作列待查',async()=>{
+test('各階段校時仍完成，滿三分鐘停止，超時當下不重試，已啟動的原生動作列待查',async()=>{
   for (const phase of sequence) {
     for (const diff of [-1,180000]) {
       const f=setup();
       f.hook=e=>{if(e.phase===phase)f.time+=diff;};
       const result=await f.run();
+      if(diff<0){assert.equal(result.status,'done');assert.deepEqual(f.actions,acts);continue;}
       assert.equal(result.status,'paused');
       assert.match(result.message,/三分鐘/);
       assert.equal(f.calls.at(-1).phase,phase);

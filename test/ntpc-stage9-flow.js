@@ -71,7 +71,7 @@ test('未授權、資料不全、異案、撤銷或滿三分鐘時連意見也�
   for (const change of [
     f => { f.task.byUser = false; }, f => { f.task.docNo = ''; }, f => { f.task.text = ' '; },
     f => { f.task.plan = null; }, f => { f.current = other; }, f => { f.current = null; },
-    f => { f.now += 180000; }, f => { f.now--; },
+    f => { f.now += 180000; },
   ]) {
     const f = taskCase();
     change(f);
@@ -90,13 +90,13 @@ test('只有填入或存檔介面時就停在該步，不宣稱已送出', async
   }
 });
 
-test('填入、存檔或選路後異案、撤銷、換稿、時間倒退或逾時均不得續辦', async () => {
+test('填入、存檔或選路後異案、撤銷、換稿或逾時均不得續辦', async () => {
   const steps = ['fill', 'save', 'route'];
   for (const step of steps) {
     for (const change of [
       f => { f.current = other; }, f => { f.current = null; }, f => { f.task.byUser = false; },
       f => { f.task.text = '已修改'; },
-      f => { f.task.plan = f.flow.plan({}); }, f => { f.now -= 1; }, f => { f.now += 180000; },
+      f => { f.task.plan = f.flow.plan({}); }, f => { f.now += 180000; },
     ]) {
       const f = taskCase(1);
       f.now += 100;

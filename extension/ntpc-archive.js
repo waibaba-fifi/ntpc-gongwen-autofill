@@ -106,7 +106,7 @@
   function create(io) {
     const native=io?.liveForm===true;
     let status = 'idle', current = '', message = '', queue = [], done = [], unknown = [];
-    let intent = '', active = null, lastTime = 0, single = false;
+    let intent = '', active = null, single = false;
     const observers = new Set();
     const state = () => ({status,current,message,done:[...done],unknown:[...unknown],
       remaining:queue.map(q=>q.item.docNo).filter(no=>no!==current)});
@@ -157,9 +157,7 @@
         const now = Date.now();
         // 新北原函接手工作後由本次視窗處理。送出後只收回條，不用交接時間判定結果。
         if(native && controls.accepted)return now;
-        requireThat(validClock(now) && validClock(job.startedAt) && now >= job.startedAt &&
-          now >= lastTime && now - job.startedAt < lifetime, expired);
-        lastTime = now;
+        requireThat(validClock(now) && validClock(job.startedAt) && now - job.startedAt < lifetime, expired);
         return now;
       };
       let phase, failure, source, editor,verifiedClass;
@@ -334,7 +332,6 @@
         single = jobs.length===1;
         done = [];
         unknown = [];
-        lastTime = 0;
       } catch (error) {
         publish(error instanceof Halt ? error.message : invalid);
         return state();

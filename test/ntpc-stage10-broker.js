@@ -227,7 +227,7 @@ test('只有原編輯文件能建立工作，拒絕未填、重複、錯誤方�
     {tab:{...s.tab,discarded:true}}, {tab:null}
   ]) await denied(f.begin({}, {...s,...diff}));
   for (const patch of [
-    {nonce:''},{docNo:'短號'},{startedAt:f.now+1},{startedAt:f.now-180000},
+    {nonce:''},{docNo:'短號'},{startedAt:f.now-180000},
     {plan:{...f.plan,method:'順會'}},{plan:{...f.plan,action:'陳核'}},
     {plan:{...f.plan,targets:[f.plan.targets[0],f.plan.targets[0]]}},
     {plan:{...f.plan,targets:[f.plan.targets[0],{unit:'待填',parent:'測試'}]}},
@@ -413,8 +413,8 @@ test('發出單次授權後原生流程頁立即關閉，保留 SPEED 等候回�
   }
 });
 
-test('三分鐘從操作起算，跨頁重載不延長。時鐘倒退、到期、計時器均會取消',async t=>{
-  for(const change of [f=>{f.now++;}, f=>{f.now--;}, f=>f.expire()]){
+test('三分鐘從操作起算，跨頁重載不延長。到期、計時器均會取消',async t=>{
+  for(const change of [f=>{f.now++;}, f=>f.expire()]){
     const f=worker(t,1);
     f.start.startedAt=f.now-179999;
     await f.run();

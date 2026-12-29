@@ -8,7 +8,7 @@
   const looseName=s=>s.normalize('NFKC').toLowerCase().replace(/[\s_－\-、，,（）()[\]]/g,'');
   function catalogue(source,info){
     const saved=catalogues.get(source?.ownerDocument);
-    if(!saved || !info || info.ready || info.invalid || Date.now()<saved.start || Date.now()-saved.start>=180000 ||
+    if(!saved || !info || info.ready || info.invalid || Date.now()-saved.start>=180000 ||
        !heading(source.ownerDocument,saved.no))return null;
     return saved;
   }
@@ -576,7 +576,7 @@
           names.indexOf(names[i])!==names.lastIndexOf(names[i])
       }))];
       let bundle=null,historyProof;
-      const fresh=start=>Number.isSafeInteger(start) && Date.now()>=start && Date.now()-start<180000;
+      const fresh=start=>Number.isSafeInteger(start) && Date.now()-start<180000;
       const outside=plan.mailLinks;
       const externalKey=()=>JSON.stringify(requirements(source).mailLinks.sort());
       const signature=()=>JSON.stringify([docNo,subject,rows.map(row=>[row.code,markOf(row)]),
@@ -1367,7 +1367,7 @@
       '外站檔名加「外站_」。請核對原檔，再依需要補附。'+(plan.skipped?.length?' 未取得：'+plan.skipped.join('、'):'');
     const close=()=>host.remove();
     const started=Date.now();
-    const active=()=>host.isConnected && Date.now()>=started && Date.now()-started<180000 && current();
+    const active=()=>host.isConnected && Date.now()-started<180000 && current();
     for(const [url,hostname] of plan.routes) {
       const link=doc.createElement('a');
       link.href=url;link.target='_blank';link.rel='noreferrer noopener';

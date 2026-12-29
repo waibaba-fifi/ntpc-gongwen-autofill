@@ -73,12 +73,13 @@
     function refresh(){
       if(dead)return;
       const role=ctx.active();
-      if(panel && role!==panel.role)close();
+      if(panel && role && role!==panel.role)close();
       const rows=ctx.entries();
       const show=titles[role] && rows.some(e=>e.role===role && !e.wrap.matches('[data-ntpc-hide~="sign"]'));
       if(!run && !starting && !panel && !show){host.remove();return;}
       if(bar.parentNode && host.parentNode!==bar.parentNode)bar.after(host);
-      send.hidden=decide.hidden=!!run || starting;
+      decide.hidden=!!run || starting;
+      send.hidden=decide.hidden || role==='SubPreFlowArea';
       halt.hidden=!run;
       halt.disabled=!!run?.stopAfter;
       halt.textContent=run?.stopAfter?'本件完成後停止':'停止後續';
@@ -106,7 +107,7 @@
       box.setAttribute('aria-label',name);
       add(box,'header',name);
       const route=action==='陳核'?'送上一級主管':role==='WaitAuditArea'?'回原承辦人續辦':'回本單位會辦人待簽收，再辦會畢';
-      add(box,'p','勾選的公文會逐件以「如擬。」覆蓋原個人意見，正式'+action+'後'+route+'。其他意見請用單件快填。');
+      add(box,'p','勾選的公文會逐件以「'+root.GW_NTPC_REVIEW.defaultOpinion(role)+'」覆蓋原個人意見，正式'+action+'後'+route+'。其他意見請用單件快填。');
       const tools=add(box,'div','','select');
       const select=value=>{
         for(const r of state.records)r.input.checked=value;
@@ -147,12 +148,6 @@
       if(panel!==p || ctx.active()!==p.role)return;
       const numbers=p.records.filter(r=>r.input.checked).map(r=>r.entry.docNo);
       if(!numbers.length)return;
-      const here=new Set(available().map(e=>e.docNo));
-      if(numbers.some(no=>!here.has(no))){
-        close();
-        ctx.flash('勾選的文號已離開本頁，請重新選取。未啟動批次。',true);
-        return;
-      }
       starting=true;
       close();
       refresh();
@@ -166,12 +161,12 @@
         ctx.flash('未啟動這批公文，請查看目前的簽核進度。',true);
         return;
       }
-      restore(result.batch,false);
+      restore(result.batch);
     }
-    function restore(b,reloaded=true){
+    function restore(b){
       if(dead || run || !titles[b.role])return;
       close();
-      run={batchId:b.batchId,reloaded};
+      run={batchId:b.batchId};
       advance(run,b);
     }
     function conclude(job,text){
@@ -194,19 +189,18 @@
     async function poll(job){
       if(dead || job!==run)return;
       let r;
-      try{r=await request('state',job);}catch{}
+      try{r=await request('state',job);}catch{return later(job);}
       if(dead || job!==run)return;
       if(!r?.batch)return conclude(job,'批次簽核已失去連線。請核對目前這件的原站結果，勿重送。');
       advance(job,r.batch);
     }
     async function returnToList(job,role){
-      const tab=doc.getElementById('ctl00_MainPlace_bbtnHead'+role);
-      if(!tab || tab.disabled)return later(job);
-      job.reloaded=false;
+      const tab=()=>doc.getElementById('ctl00_MainPlace_bbtnHead'+role);
+      if(!tab() || tab().disabled)return later(job);
       try{
         const ack=await request('return',job);
-        if(ack?.ok && !dead && job===run && !job.stopAfter && tab.isConnected &&
-           ctx.active()==='WaitAuditArea')tab.click();
+        if(ack?.ok && !dead && job===run && !job.stopAfter &&
+           ctx.active()==='WaitAuditArea')tab()?.click();
       }catch{}
       later(job);
     }
@@ -228,28 +222,31 @@
         item?'正在開啟 '+docNo:'等候清單顯示 '+docNo;
       const text=prefix+'　'+label;
       if(job.label!==text){job.label=text;ctx.flash(text,true);}
-      if(phase!=='ready' || job.stopAfter || job.opening || doc.hidden)return later(job);
-      if(job.reloaded && done && role==='SubPreFlowArea' && tab==='WaitAuditArea')return returnToList(job,role);
+      if(phase!=='ready' || job.stopAfter || job.opening)return later(job);
+      if(done && role==='SubPreFlowArea' && tab==='WaitAuditArea')return returnToList(job,role);
       if(!item)return later(job);
-      job.reloaded=false;
-      launch(job,b,item);
+      launch(job,b);
     }
-    async function launch(job,b,item){
+    async function launch(job,b){
       job.opening=true;
-      const current=()=>!dead && run===job && ctx.valid() && ctx.active()===b.role && ctx.entries().includes(item);
+      const current=()=>!dead && run===job && ctx.valid() && ctx.active()===b.role;
+      const findRow=()=>available().find(e=>e.docNo===b.docNo);
       const ctl=controller=new AbortController();
       let result;
       try{
         const reading=ctx.archive?.previewRequest?.();
         if(reading)await Promise.resolve(reading).catch(()=>{});
-        if(!current() || job.stopAfter)return;
-        result=await root.GW_NTPC_REVIEW.startFill(item,()=>{ctx.refresh();return current();},
-          {docNo:b.docNo,role:b.role,reviewAction:b.reviewAction,text:'如擬。',clickedAt:b.startedAt,batchId:b.batchId},ctl.signal);
+        if(!current() || job.stopAfter){result={waiting:true};return;}
+        ctx.refresh();
+        const item=findRow();
+        if(!item){result={waiting:true};return;}
+        result=await root.GW_NTPC_REVIEW.startFill(item,current,
+          {resolveRow:()=>{ctx.refresh();return findRow();},docNo:b.docNo,role:b.role,reviewAction:b.reviewAction,text:root.GW_NTPC_REVIEW.defaultOpinion(b.role),clickedAt:b.startedAt,batchId:b.batchId},ctl.signal);
       }catch{}finally{
         controller=null;
         job.opening=false;
         if(!dead && job===run){
-          if(!result?.handedOff && !job.stopAfter)await stop(job);
+          if(!result?.handedOff && !result?.waiting && !job.stopAfter)await stop(job);
           else later(job);
         }
       }

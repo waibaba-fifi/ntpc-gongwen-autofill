@@ -255,11 +255,11 @@ test('無授權、舊來源、異案、模式錯誤、拒絕、序號及通訊�
   }
 });
 
-test('剛好滿三分鐘、時間倒退、等待中逾期與已離頁不得動作',async t => {
+test('剛好滿三分鐘、等待中逾期與已離頁不得動作',async t => {
   for (const mutate of [
-    f=>f.state.now += 180000, f=>f.state.now--,
+    f=>f.state.now += 180000,
     f=>f.beforeReply=()=>{f.state.now += 180000;},
-    f=>f.beforeReply=()=>{f.state.now--;},
+
     f=>f.beforeReply=()=>{f.hide();}
   ]) {
     const f = setup(t);
@@ -273,6 +273,12 @@ test('剛好滿三分鐘、時間倒退、等待中逾期與已離頁不得動�
   assert.deepEqual(f.submits,['bbtnSure']);
 });
 
+test('速別窗等待中校時一毫秒仍接續',async t=>{
+  const f=setup(t);
+  f.beforeReply=()=>{f.state.now--;};
+  await f.run();
+  assert.deepEqual(f.submits,['bbtnSure']);
+});
 test('初次開窗暫時未就緒只重查 CLAIM，沿用本案時效且不重送 STEP',async t=>{
   for(const transient of [2,15,100,201]) {
     const f=setup(t), send=f.api.sendMessage;

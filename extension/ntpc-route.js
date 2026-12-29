@@ -69,7 +69,7 @@
       const href=win.location.href, start=Date.now();
       let job;
       while(true) {
-        if(stopped || !api.id || win.location.href!==href || Date.now()<start || Date.now()-start>=180000) return;
+        if(stopped || !api.id || win.location.href!==href || Date.now()-start>=180000) return;
         const sameOpener=safeOpener(win,here.docNo);
         job=await send({type:'GWS_CLAIM',sameOpener,acceptsTrial:true});
         // Chrome 網址仍在切換時，背景入口只回 ok:false。同案來源可等待分頁就緒，不取得操作權。
@@ -80,13 +80,12 @@
           (job.trialOnly!==undefined && job.trialOnly!==true)) return;
       const trialOnly=job.trialOnly;
       const prior=job.prior.slice(), nonce=job.nonce;
-      let sequence=job.sequence, last=Date.now();
+      let sequence=job.sequence;
       const active=()=>{
         const page=identify(win.location.href), now=Date.now();
-        if (stopped || !api.id || now<last || now-job.startedAt>=180000 || now<job.startedAt ||
+        if (stopped || !api.id || now-job.startedAt>=180000 ||
             page?.docNo!==job.docNo || page.review!==here.review ||
             [...doc.querySelectorAll('input[type=password],dialog[open],[role=alertdialog],.k-overlay')].some(visible)) return false;
-        last=now;
         return true;
       };
       const abort=reason=>send({type:'GWS_ABORT',nonce,sequence,reason});

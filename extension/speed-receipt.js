@@ -494,7 +494,7 @@
       const token = Object.freeze({});
       const now = Date.now();
       const expected=attachments(doc,page.source,docNo);
-      captures.set(token, { ...page, doc, docNo, resume, inline:inline===true, text, time:now, last:now,
+      captures.set(token, { ...page, doc, docNo, resume, inline:inline===true, text, time:now,
         rows:history(doc,clean(text)), files:expected?.key, expected,
         retained:resume && retainedOpinion(doc,clean(text)), checked:false });
       return token;
@@ -504,7 +504,7 @@
   function maskedGrid(doc,{docNo,before,text,resume},grid){
     const proof=captures.get(before),now=Date.now();
     if(!proof || proof.doc!==doc || docNo!==proof.docNo || proof.text!==text || proof.resume!==resume ||
-       !proof.expected?.codes.size || now<proof.last || now-proof.time>=180000 ||
+       !proof.expected?.codes.size || now-proof.time>=180000 ||
        !proof.heading.isConnected || !proof.source.isConnected)return false;
     const wrapper=proof.heading.closest('div.wrapper.l-a4[aria-hidden=true]');
     const flow=root.GW_SPEED_FLOW, layers=flow?.overlays(doc);
@@ -521,7 +521,6 @@
        only(all(doc,'#tempPopWindow #attachment-grid').filter(visible))!==grid)return false;
     const names=gridFiles(grid,proof.expected.codes);
     if(!names || (!proof.expected.descriptive && !matchesListing(proof.expected.listing,names)))return false;
-    proof.last=now;
     proof.checked=true;
     return true;
   }
@@ -535,11 +534,10 @@
       if (!proof || proof.doc !== doc || proof.docNo !== docNo || proof.text !== text || proof.resume !== resume ||
           proof.inline!==(inline===true) ||
           !page || (!proof.expected?.portal && (proof.heading !== page.heading || proof.source !== page.source)) ||
-          now < proof.last || now - proof.time >= 180000) {
+          now - proof.time >= 180000) {
         captures.delete(before);
         return stale();
       }
-      proof.last = now;
       const rows=history(doc,clean(text));
       const row = currentRecord(rows);
       const old = currentRecord(proof.rows);

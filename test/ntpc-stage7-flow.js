@@ -65,7 +65,7 @@ async function fixture(t, withList = false,decidedPost=false) {
   const worker = vm.createContext({ URL, atob, setTimeout, clearTimeout, chrome: {
     runtime:{ id, onInstalled:nothing, onMessage:wire(0) }, action:{onClicked:nothing},
     tabs:{ ...events,query:async f=>!Object.keys(f).length?
-      [...tabs.filter(Boolean),...(route.reuseWindow?[{id:tabs.length}]:[])]:
+      [...tabs.filter(Boolean),...(route.previousReports||[]),...(route.reuseWindow?[{id:tabs.length}]:[])]:
       String(f.url).includes('/OdPub/ReportViewer.aspx')?
       route.reports||[route.crystal||{id:3,openerTabId:2,status:'complete',url:'https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OdPub/ReportViewer.aspx'}]:
       f.url===home+'*'?(tabs[3]?[tabs[3]]:[]):Array.isArray(f.url)&&f.url.some(x=>x.includes('/ODCM/'))?[]:route.tabs,
@@ -215,6 +215,7 @@ async function fixture(t, withList = false,decidedPost=false) {
     listeners.push(new Set());
     route.crystal={id:tabs.length,windowId:32,openerTabId:2,status:'complete',url:'https://doc2-4.ntpc.gov.tw/NTPC_SOD20/OdPub/ReportViewer.aspx'};
     tabs.push(route.crystal);
+    if(route.reuseWindow)events.onUpdated.emit(route.crystal.id,{status:'loading'},route.crystal);
     if(!route.reuseWindow && !route.missingCreated)events.onCreated.emit({...route.crystal,url:'about:blank'});
     const popup=mount(route.crystal.id,markup);
     popup.eval(read('ntpc-crystal.js'));
@@ -439,8 +440,8 @@ for (const ms of [179000,180000,-1]) test('核對時間差 '+ms+'ms',async t=>{
   press('.fab-sign');
   now+=ms;
   await press('.fill');
-  assert.equal(!!field.textContent, ms===179000);
-  if (ms!==179000) assert.match($('.status').textContent,/逾三分鐘|時間異常/);
+  assert.equal(!!field.textContent, ms<180000);
+  if (ms>=180000) assert.match($('.status').textContent,/逾三分鐘|時間異常/);
 });
 
 test('輸入後原頁改字只提示待核對，不重填也不復原',async t=>{
@@ -455,7 +456,7 @@ test('輸入後原頁改字只提示待核對，不重填也不復原',async t=>
   assert.equal(field.textContent,'頁面已有變化');
 });
 
-test('時鐘倒退但仍晚於建立時間也作廢，須本人重讀才可重新核對',async t=>{
+test('校時不增加剩餘秒數，仍可填入同案意見',async t=>{
   const {w,press,$,field}=await fixture(t);
   const start=Date.now();
   let now=start, tick;
@@ -466,12 +467,10 @@ test('時鐘倒退但仍晚於建立時間也作廢，須本人重讀才可重�
   tick();
   assert.match($('.time').textContent,/0:30/);
   now=start+60000;
-  await press('.fill');
-  assert.equal(field.textContent,'');
-  assert.equal($('.fill').disabled,true);
-  now=start+151000;
   tick();
-  assert.equal($('.fill').disabled,true);
+  assert.match($('.time').textContent,/0:30/);
+  await press('.fill');
+  assert.ok(field.textContent.trim());
 });
 
 test('清單日期含換行時可核對，逾時後本機重讀只保留同案草稿',async t=>{
@@ -1152,7 +1151,7 @@ test('承辦列選取含時間範本，SPEED 展開混用時制的內文，未�
   assert.equal(f.messages.filter(m=>m.type==='GWL_START').length,1);
   assert.equal(f.messages.some(m=>m.type.startsWith('GWS_')),false);
 });
-for(const [name,opts] of [['一般原函',{}],['說明格式不同的原函',{partial:true}],['新視窗建立時已載入',{late:true}],['原視窗重新載入',{reload:true}]]){
+for(const [name,opts] of [['一般原函',{}],['說明格式不同的原函',{partial:true}],['新視窗建立時已載入',{late:true}],['原視窗重新載入',{reload:true}],['建立時間較早仍接手同案',{reload:'old'}]]){
   test('從承辦列點簽辦及範本，跨背景交付且只填一次：'+name,async t=>{
     const f=await signFromRow(t,opts);
     const types=f.messages.map(m=>m.type);
@@ -1963,13 +1962,6 @@ test('已決待歸只顯示寄信，開判存不重複通知、不自動寄信�
   assert.equal(field.textContent,'');
 });
 
-test('原視窗舊文件不接手主辦工作，不寫入、不傳送',async t=>{
-  const f=await signFromRow(t,{reload:'old',send:true});
-  assert.equal(f.messages.filter(m=>m.type==='GWL_PROBE').length,1);
-  assert.equal(f.messages.some(m=>m.type==='GWL_CLAIM'||m.type==='GWL_CURRENT'||m.type.startsWith('GWS_')),false);
-  assert.equal(f.field.textContent,'');
-});
-
 for(const kind of ['direct','portal','html','redirect','stale'])test('清單外站附件同案核對 · '+kind,async t=>{
   const {route,at,w,q,press,field,messages,shadows,drops}=await fixture(t,'mail');
   const direct='https://example.edu.tw/files/test.pdf';
@@ -2333,6 +2325,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
   const notify=scenario.startsWith('已決通知') || scenario.includes('Gmail已決');
   const {w,at,press,route,$,messages,q,call,unit,field}=await fixture(t,notify?'approvalMail':'mail');
   route.reuseWindow=scenario.endsWith('沿用舊窗');
+  if(/(?:同源|無來源|混合)舊表$/.test(scenario))route.previousReports=[{id:4},{id:5}];
   route.missingCreated=scenario.endsWith('漏建頁事件新分頁');
   route.closeDenied=scenario.endsWith('拒絕關窗');
   const originalSend=w.chrome.runtime.sendMessage;
@@ -2747,7 +2740,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
       return;
     }
     if(/(?:同源|無來源|混合)舊表$/.test(scenario))
-      assert.equal(messages.filter(m=>m.type==='NTPC_CRYSTAL_AGE').length,3);
+      assert.equal(messages.some(m=>m.type==='NTPC_CRYSTAL_AGE'),false);
     assert.equal(route.names.length,3,end.message);
     assert.equal(new Set(route.names.map(n=>n.split('/').slice(0,-1).join('/'))).size,1);
     assert.equal(messages.filter(m=>m.type==='NTPC_CRYSTAL_EXPORT').length,1);

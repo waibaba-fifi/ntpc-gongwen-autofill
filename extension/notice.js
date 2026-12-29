@@ -28,7 +28,7 @@
   }
   const fresh = (stamp) => {
     const age = Date.now() - stamp;
-    return Number.isSafeInteger(stamp) && age >= 0 && age < 180000;
+    return Number.isSafeInteger(stamp) && age < 180000;
   };
   const uuid = value => typeof value === 'string' && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(value);
   function background(sender) {
