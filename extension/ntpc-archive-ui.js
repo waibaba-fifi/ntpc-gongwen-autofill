@@ -175,13 +175,13 @@
     const viewKey=entry=>supervisor?entry.role+'/'+entry.docNo:entry.role==='HdlArea'?'consult/'+entry.docNo:entry.docNo;
     function savedView(entry){
       const v=viewState()[viewKey(entry)];
-      return v?.subject===entry.subject?v:{};
+      return v||{};
     }
     function saveView(entry,data){
       if(dead)return;
       const all=viewState();
       const id=viewKey(entry), prev=all[id];
-      all[id]={...(prev?.subject===entry.subject?prev:{}),subject:entry.subject,...data};
+      all[id]={...prev,subject:entry.subject,...data};
       for(const [key,v] of Object.entries(all)){
         if(!fresh(v.classUntil)){delete v.cls;delete v.profile;delete v.suggested;delete v.classUntil;}
         if(!freshNote(v.expires)){delete v.note;delete v.decision;delete v.details;delete v.expires;}
@@ -217,7 +217,7 @@
           const tab=one(doc,'#tblHead input.glossyButtonHover');
           return getEntries().filter(e=>['WaitAuditArea','SubPreFlowArea'].includes(e.role) &&
             tab?.id==='ctl00_MainPlace_bbtnHead'+e.role && e.wrap.isConnected && e.link.isConnected &&
-            read(e.link)===e.docNo && read(e.subjectCell)===e.subject)
+            read(e.link)===e.docNo)
             .map(entry=>({entry,item:{docNo:entry.docNo,subject:entry.subject,role:entry.role}}));
         }
         if (dead || !bar.isConnected || (!consult && root.GW_UI_BUTTONS?.archive === false) ||
@@ -255,9 +255,9 @@
               numberCell?.parentNode !== tr || subjectCell?.parentNode !== tr || !visible(subjectCell) ||
               !visible(link) || link !== one(numberCell,':scope > div[id$="_CNO_CODE"] > a') ||
               link.closest('[aria-disabled=true],[disabled],.disabled,.k-disabled') ||
-              root.getComputedStyle(link).pointerEvents === 'none' ||
               wrap?.parentNode !== numberCell || !/^\d{10}$/.test(docNo) || read(link) !== docNo ||
-              !subject || read(subjectCell) !== subject || seen.has(docNo)) return [];
+              !subject || (!native && read(subjectCell) !== subject)) continue;
+          if(seen.has(docNo))continue;
           seen.add(docNo);
           if(consult){
             result.push({entry,item:{docNo,subject,role:scope}});
@@ -269,8 +269,7 @@
           let reason = !ready ? '待確認已決待歸的核判存查按鈕。' :
             method !== '存查' ? '未核對到「結案方式＝存查」。' : '';
           // 清單上的核判按鈕可能因原生勾選為空而停用，實際操作在原函進行。
-          const liveEligible=!!action && (action.value||read(action)).trim()==='核判存查' &&
-            (!method || method==='存查') && !entry.filesAbort;
+          const liveEligible=(!method || method==='存查') && !entry.filesAbort;
           if(native)reason=liveEligible?'':'待核對已決待歸的存查資格。';
           else if (missing.length) reason += '待核對'+missing.join('、')+'。';
           if (busy) reason += '上一批仍在核對，請等候結果。';
@@ -361,7 +360,7 @@
     }
     function returnMenu(){
       if(!reopen || dead || session)return;
-      const match=collect().find(row=>row.item.docNo===reopen.no && row.item.subject===reopen.subject);
+      const match=collect().find(row=>row.item.docNo===reopen.no);
       const opener=reopen.batch?batch:buttons.get(match?.entry);
       if(match && opener?.isConnected){
         const single=reopen.batch?undefined:match.entry;
@@ -385,7 +384,7 @@
         for(const n of pending){
           const {entry}=n;
           if(n!==notes.get(entry) || !n.host.isConnected || n.done || reading===n)continue;
-          const r=restored.rows.find(v=>v.docNo===entry.docNo && v.subject===entry.subject);
+          const r=restored.rows.find(v=>v.docNo===entry.docNo);
           if(r?.reopen && !session)reopen=r.reopen;
           if(restored.hasForm)continue; // 接續須重新核對現有表單的文件識別碼。
           if(r && freshNote(r.expires) && (!r.ok || typeof r.note==='string' && r.note.trim()))
@@ -705,13 +704,12 @@
             const result=await api.sendMessage({type:'NTPC_READ_DECISION',nonce,docNo,due:record.entry.date});
             if(!current())return;
             if(result?.ok){
-              if(typeof result.note!=='string' || !result.note.trim() || result.note.length>2000 ||
-                 typeof result.subject!=='string' || !norm(subject) || norm(result.subject)!==norm(subject))return;
+              if(typeof result.note!=='string' || !result.note.trim())return;
               const note=result.note.trim();
               const version=++view.revision;
               tag.textContent=note;
               tag.className='gw-note-pill '+(good(note)?'good':'warn');
-              tag.title='已核對同文號及主旨的 SPEED 核判意見';
+              tag.title='本案 SPEED 核判意見';
               if(reasonText)reasonText.textContent=record.reason.replace('待核對批示、','待核對').replace('待核對批示。','');
               view.hay=view.base+' '+note.toLowerCase();
               update();

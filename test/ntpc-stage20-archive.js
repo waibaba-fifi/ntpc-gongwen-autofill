@@ -1334,12 +1334,11 @@ test('進待歸自動逐件讀批示，關閉本次原函，不改主旨、不�
   assert.equal(f.menu.querySelector('.gw-ntpc-mail'),null);
   assert.deepEqual(f.errors,[]);
 });
-test('清單重畫後整批恢復批示，限同文號和主旨，不再開窗、按批示預勾',async t=>{
+test('清單重畫後整批恢復批示，同文號不受主旨顯示影響，不再開窗、按批示預勾',async t=>{
   const f=fixture(t,'peek');
   await f.until(()=>[...f.labels.values()].length===3 && [...f.labels.values()].every(r=>r.textContent.includes('如擬')),11000);
   const r=await f.restore([{docNo:'1159900001',subject:'其他主旨'},{docNo:'1159900003',subject:'測試主題3'}]);
-  assert.equal(r.rows.length,1);
-  assert.equal(r.rows[0].docNo,'1159900003');
+  assert.deepEqual(Array.from(r.rows,row=>row.docNo),['1159900001','1159900003']);
   f.redraw();
   await f.until(()=>[...f.labels.values()].every(r=>r.host.isConnected && r.textContent.includes('如擬')),1000);
   f.press(f.doc.querySelector('.batch-archive'));
@@ -1348,7 +1347,7 @@ test('清單重畫後整批恢復批示，限同文號和主旨，不再開窗�
   assert.equal(f.actions.length,6);
   assert.deepEqual(f.errors,[]);
 });
-test('重進已決待歸，休眠喚醒及外框換號後只補讀過期或已換主旨的案',async t=>{
+test('重進已決待歸，休眠喚醒及外框換號後只補讀過期的案',async t=>{
   const f=fixture(t,'session');
   const ready=()=>f.labels.size===3 && [...f.labels.values()].every(r=>r.host.isConnected && r.firstElementChild.textContent==='主管批示　如擬');
   await f.until(ready,12000);
@@ -1376,7 +1375,7 @@ test('重進已決待歸，休眠喚醒及外框換號後只補讀過期或已�
   f.boot();
   f.redraw(12);
   await f.until(ready,11000);
-  assert.deepEqual(f.actions.slice(6),['開1159900001','讀畢關窗1159900001','開1159900003','讀畢關窗1159900003']);
+  assert.deepEqual(f.actions.slice(6),['開1159900001','讀畢關窗1159900001']);
   assert.ok(f.calls.every(x=>['preview','release'].includes(x)));
   f.boot();
   f.closeSource();

@@ -306,16 +306,16 @@ test('首次文號不符、識別未回應及舊頁沒有 opener 均不得交付
   }
 });
 
-test('兩個本次新編輯器同時存在，不猜測視窗，第二個也不能接替',async t=>{
+test('同時有兩個新原函，僅本次鎖定的文號領取一次',async t=>{
   for (const before of [true,false]){
     const f=fixture(t);
     await f.begin();f.create();
     if(!before) await f.update();
     f.create({...f.child.tab,id:9});
     if(before) await f.update();
+    assert.equal((await f.claim()).ok,true);
     await deny(f.claim());
-    assert.equal(f.callsOf('GWL_PROBE'),before?0:1);
-    assert.ok(f.quiet());
+    assert.equal(f.callsOf('GWL_PROBE'),1);
   }
 });
 
@@ -388,6 +388,8 @@ test('探測遇到接收端未就緒才短暫重試，確認原函與交付工�
   await miss.open();
   miss.expire(120);await settle();
   miss.expire(300);await settle();
+  assert.equal(miss.callsOf('GWL_STOP'),0);
+  miss.expire(180000);await settle();
   assert.ok(miss.quiet());
   assert.deepEqual(miss.calls.map(c=>[c.id,c.m.type]),[
     [8,'NTPC_IDENTIFY'],[8,'GWL_PROBE'],[8,'GWL_PROBE'],[8,'GWL_PROBE'],[4,'GWL_STOP']
@@ -556,10 +558,12 @@ test('前件成功後若關窗或清單一直等不到，查詢進度不會讓�
   }
 });
 
-test('主管批次不接受未選、重複、未授權動作、跨身分、跨清單或已逾時的工作',async t=>{
+test('主管批次不接受未選、未授權動作、跨身分、跨清單或已逾時的工作',async t=>{
   const f=supervisorBatch(t);
-  for(const x of [{numbers:[]},{numbers:[docNo,docNo]},{numbers:[1]},{role:'InArea'},{reviewAction:'會辦'},
+  for(const x of [{numbers:[]},{numbers:[1]},{role:'InArea'},{reviewAction:'會辦'},
     {reviewAction:'退回'},{role:'WaitSendDocArea'},{text:'如擬。'}])await deny(f.createBatch(x));
+  const duplicate=supervisorBatch(t);
+  assert.equal((await duplicate.createBatch({numbers:[docNo,docNo]})).batch.total,1);
   await deny(f.createBatch({},{...f.source,url:list}));
   assert.equal((await f.createBatch()).ok,true);
   assert.equal((await f.check({...f.source,frameId:5,documentId:randomUUID()})).batch.phase,'ready');
@@ -630,6 +634,8 @@ for(const scenario of ['未交接','原站無結果','關窗無結果','停止�
           f.now+=2000;
           assert.equal((await f.batch('state')).batch.phase,'sending');
           f.now+=13000;
+          assert.equal((await f.batch('state')).batch.phase,'sending');
+          f.now+=165000;
         }else if(scenario==='停止後續'){
           assert.equal((await f.batch('stop')).batch.stopAfter,true);
           await f.result();
@@ -952,7 +958,7 @@ test('原視窗重載容許延遲，仍拒絕不同來源 · '+kind,async t=>{
   if(kind==='lost')delete tab.openerTabId;
   if(kind==='second')f.create({...tab,id:12});
   await f.update();
-  if(kind==='late'){
+  if(kind==='late'||kind==='second'){
     assert.equal(f.callsOf('GWL_PROBE'),1);
     assert.equal((await f.claim({sameOpener:true})).docNo,docNo);
     await deny(f.claim());

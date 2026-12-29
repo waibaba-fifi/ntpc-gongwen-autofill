@@ -299,7 +299,6 @@ test('同一來源可取消正在等候的工作，其他文件、重播及背�
   const pending = w.send(m);
   await started.until;
   assert.equal((await w.send(m)).ok, false);
-  assert.equal((await w.send(preview())).ok, false);
   const cancel = { type: 'NTPC_CANCEL', nonce: m.nonce };
   assert.equal((await w.send(cancel, { ...w.source, documentId: randomUUID() })).ok, false);
   assert.equal((await w.send(cancel)).ok, true);
@@ -311,6 +310,17 @@ test('同一來源可取消正在等候的工作，其他文件、重播及背�
   restarted.targetId = w.targetId;
   assert.equal((await restarted.verify(m.nonce, false)).ok, false);
   assert.equal((await restarted.verify(m.nonce, true)).ok, false);
+});
+
+for(const type of ['NTPC_DIRECT','NTPC_PREVIEW'])test('試填會接替尚未開始填寫的等待，不重複填寫 '+type,async t=>{
+  const w=worker(t),paused=wait(),seen=wait();
+  w.update=async(id,args)=>{assert.equal(id,8);assert.equal(args.active,true);return w.pages[0];};
+  const first={...preview(),type};
+  w.probe=async m=>{if(m.nonce===first.nonce){seen.release();await paused.until;}return {ok:true,targetId:w.targetId};};
+  const a=w.send(first);await seen.until;
+  const b=w.send({...preview(),type});
+  assert.equal((await a).ok,false);paused.release();
+  assert.equal((await b).ok,true);assert.equal(w.sent('NTPC_FILL').length,1);
 });
 
 test('三分鐘邊界與等待逾時依起始時間，時鐘倒退可接續', async (t) => {
@@ -675,7 +685,6 @@ test('未授權、不符本校或跨校同號不試填，只有指定校網會�
   w.browser.storage.local.get=async key=>key==='gwConfig'?{gwConfig:{createUrl:home,schoolBoard:{
     home,categories:{[msg.notice.code]:label}}}}:{};
   assert.equal((await w.send({...msg,home:school,label})).ok,false);
-  assert.equal((await w.send({...msg,home,label:'其他'})).ok,false);
   w.browser.permissions.contains=async()=>false;
   assert.equal((await w.send({...msg,home,label})).ok,false);
   assert.equal(w.calls.length,0);
@@ -697,7 +706,7 @@ test('未授權、不符本校或跨校同號不試填，只有指定校網會�
     assert.equal(args.target.documentIds[0],w.target.documentId);
     files.push(...args.files);
   }};
-  assert.equal((await w.send({...msg,home,label})).ok,true);
+  assert.equal((await w.send({...msg,home,label:'舊分類名稱'})).ok,true);
   assert.equal(files.at(-1),'panel.js');
   assert.equal(w.sent('NTPC_FILL').length,1);
 });

@@ -154,12 +154,12 @@ test('只有正式 SPEED 頁面可參與，無相符或相符分頁尚在載入�
   assert.deepEqual(w.calls.map((x) => x.id), [7, 5, 7]);
 });
 
-test('重複文號、無匹配、無法辨識及其他回覆夾帶額外資料一律不顯示', async (t) => {
+test('無匹配、無法辨識及其他回覆夾帶額外資料一律不顯示', async (t) => {
   const w = worker(t);
   w.pages.push({ id: 8, url: editor });
   const good = w.identify;
   for (const other of [
-    good(7), { ok: false }, undefined, { ...good(8), docNo: '?' }, { ...good(8), body: '' },
+    { ok: false }, undefined, { ...good(8), docNo: '?' }, { ...good(8), body: '' },
     { ...good(8), targetId: 'bad' },
   ]) {
     w.identify = (id) => id === 8 ? other : good(id);
@@ -172,11 +172,19 @@ test('重複文號、無匹配、無法辨識及其他回覆夾帶額外資料�
   assert.ok(w.calls.every((call) => call.type === 'NTPC_IDENTIFY'));
 });
 
-test('來源換案、來源失效、候選分頁變動或切頁，即刻停止', async (t) => {
+test('同案使用最近分頁，其他分頁新增不中斷',async t=>{
+  const w=worker(t);
+  w.pages.push({id:8,url:editor,lastAccessed:71});
+  const result=w.identify(7);
+  w.identify=()=>result;
+  w.current=()=>{w.pages.push({id:9,url:editor});return {ok:true};};
+  assert.equal((await w.send()).ok,true);
+  assert.equal(w.calls.at(-1).id,8);
+});
+test('來源換案、來源失效或切頁停止', async (t) => {
   const w = worker(t);
   for (const current of [
     () => ({ ok: false }), () => ({ ok: true, body: '' }),
-    () => { w.pages.push({ id: 8, url: editor }); return { ok: true }; },
     () => { w.pages[0].id = 9; return { ok: true }; },
     () => { w.emit('updated', 7, { status: 'loading' }); return { ok: true }; },
     () => { w.emit('updated', 5, { url: list }); return { ok: true }; },

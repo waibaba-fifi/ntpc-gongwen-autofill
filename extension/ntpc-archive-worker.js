@@ -689,8 +689,8 @@
     }
     function cached(m,s){
       const old=decisions.get(peekKey(s,m));
-      if(!old || old.subject!==m.subject || Date.now()>=old.expires)return;
-      const result={...old.result,expires:old.expires};
+      if(!old || Date.now()>=old.expires)return;
+      const result={...old.result,subject:m.subject,expires:old.expires};
       if(old.reopen && old.frame===s.frameId && old.doc!==s.documentId && Date.now()-old.time<15000){
         result.reopen=old.reopen;
         delete old.reopen;
@@ -834,7 +834,7 @@
             if(result?.loading)budget=180000;
             if(result?.stop)return failed(result.stop);
             reason=result?.waiting || (m.reviewRole?'未讀到承辦或會辦意見':consult?'未讀到會辦意見':'未讀到核判意見');
-            if(result?.subject===a.subject && typeof result.note==='string' && result.note.trim()){
+            if(typeof result?.note==='string' && result.note.trim()){
               if(!await confirm())return failed('清單已變更');
               const reply={ok:true,note:result.note,decision:result.decision,details:result.details,docNo:m.docNo,subject:a.subject,...scope(m)};
               record=remember(key,m.subject,reply);
@@ -900,7 +900,7 @@
       };
       scope.state=()=>last;
       const single=m.items.length===1?m.items[0]:null;
-      scope.same=(sender,row)=>single && sender.tab.id===id && row?.docNo===single.docNo && row.subject===single.subject;
+      scope.same=(sender,row)=>single && sender.tab.id===id && row?.docNo===single.docNo;
       // 只顯示進度，不發給新頁框任何原工作識別碼、批示、分類或控制權。
       const view=(state,no)=>{
         const running=['running','paused'].includes(state.status);
@@ -910,7 +910,7 @@
       };
       scope.readProgress=(sender,request)=>{
         if(sender.tab.id!==id || request.version===scope.version || !request.version)return;
-        const match=(request.rows||request.items)?.find?.(r=>m.items.some(x=>r?.docNo===x.docNo && r.subject===x.subject));
+        const match=(request.rows||request.items)?.find?.(r=>m.items.some(x=>r?.docNo===x.docNo));
         if(!match)return;
         if(scope.busy()){
           observer={documentId:sender.documentId,version:request.version,job:request.job,docNo:match.docNo,subject:match.subject};
@@ -1008,8 +1008,7 @@
               if(r?.ok && r.version){scope.version=r.version;return source(item);}
             },ctx,5000))return stop('待歸清單已變更，未找到本件文號。');
           }
-          return {...base,role:item.role,subject:item.subject,method:item.method,version:scope.version,
-            unique:true,enabled:true,eligible:true};
+          return base;
         }
         const c=caseData;
         if(phase==='editor'){

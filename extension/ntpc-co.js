@@ -101,11 +101,9 @@
     }
     if (history?.length > index || prev?.expected.length > index) return wait('等待右側會辦名單更新。');
     if (!usable(right) || index<targets.length && (!usable(dept) || !usable(left))) return wait('等待會辦名單可用。');
-    const snapshot = [key, ...labels, ...[...right.options].map(o => o.value),
-      dept.selectedIndex, dept.value, serial.checked, parallel.checked];
     function step(phase, node, option, choice) {
       if (!usable(node)) return wait('等待會辦控制項可用。');
-      const signature = JSON.stringify([...snapshot, option?.value, choice]);
+      const signature = JSON.stringify([key,...labels,option?.value,choice]);
       return { phase, index, message:'', signature, node, option, choice, key, left, labels };
     }
     if (reuse) return step('reuse',right);

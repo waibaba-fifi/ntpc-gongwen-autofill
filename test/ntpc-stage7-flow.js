@@ -1134,9 +1134,16 @@ test('已開同案換範本時使用者在寫入後修改，保留手打內容�
   assert.equal(f.tools.saves(),0);
 });
 for(const reuse of ['duplicate','edited']){
-  test('已開同案保留重複視窗或編輯中擬辦 '+reuse,async t=>{
+  test('已開同案重複列只接手一次，保留編輯中擬辦 '+reuse,async t=>{
     const f=await signFromRow(t,{send:true,reuse});
     assert.equal(f.tools.saves(),0);
+    if(reuse==='duplicate'){
+      for(let i=0;i<65&&!f.messages.some(m=>m.type==='GWL_RESULT');i++)await delay(60);
+      assert.equal(f.messages.filter(m=>m.type==='GWL_CLAIM').length,1,f.messages.map(m=>m.type).join());
+      assert.equal(f.messages.filter(m=>m.type==='GWL_RESULT'&&m.result==='sent').length,1);
+      assert.equal(f.messages.filter(m=>m.type==='GWS_START').length,1);
+      return;
+    }
     assert.ok(!f.messages.some(m=>m.type==='GWL_CLAIM'||m.type==='GWS_START'));
     if(reuse==='edited')assert.equal(f.$('textarea').value,'編輯中的意見');
     assert.match(f.q('.gw-ntpc-save-note').textContent,/已保留|多個/);
@@ -1586,7 +1593,10 @@ test('承辦送校網 → 讀回有效新稿與原生附件欄 → 調整順序 
   const read=async file=>new Promise(resolve=>{const r=new f.school.defaultView.FileReader();r.onload=()=>resolve(r.result);r.readAsText(file);});
   for(const file of f.nativeFiles())assert.equal(await read(file),f.content);
 });
-for(const [mode,label] of Object.entries({different:'不同文號',wrong:'偽裝 PDF',truncated:'檔案不完整',swap:'讀取期間換案',outside:'另有網站下載'}))
+test('送校網依完整回應附檔，標示大小不同仍帶入',async t=>{
+  const f=await noticeTransfer(t,'truncated');assert.equal(f.nativeFiles().length,1);
+});
+for(const [mode,label] of Object.entries({different:'不同文號',wrong:'偽裝 PDF',swap:'讀取期間換案',outside:'另有網站下載'}))
   test('送校網不漏報缺件 · '+label,async t=>{
     const f=await noticeTransfer(t,mode);
     assert.equal(f.calls.length,mode==='different'?0:1);
@@ -1941,7 +1951,7 @@ for(const kind of ['existing','new','loading','dirty','switched','duplicate','fi
   assert.equal(opened,kind==='new'||kind==='cancel'?1:0);
   assert.equal(field.textContent,'');
   assert.ok(messages.every(m=>['NTPC_OPEN_MAIL','NTPC_IDENTIFY','NTPC_SOURCE_CURRENT','NTPC_SHOW_MAIL'].includes(m.type)));
-  if(['switched','expired','duplicate','cancel'].includes(kind)){
+  if(['switched','expired','cancel'].includes(kind)){
     assert.equal($('.mail'),null);
     return;
   }
@@ -2360,9 +2370,9 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
   };
   t.after(()=>{
     if(route.closedReports.length)assert.deepEqual(route.closedReports,[route.crystal.id]);
-    if(['承辦列三類檔案','承辦列外置同源舊表','承辦列外置無來源舊表','承辦列外置混合舊表','承辦列重存決行更新','承辦列歷程缺漏','承辦列少空白關卡','已決通知歷程缺漏','已決通知','草稿先存同窗'].includes(scenario))
+    if(['同源雙新報表','承辦列三類檔案','承辦列外置同源舊表','承辦列外置無來源舊表','承辦列外置混合舊表','承辦列重存決行更新','承辦列歷程缺漏','承辦列少空白關卡','已決通知歷程缺漏','已決通知','草稿先存同窗'].includes(scenario))
       assert.deepEqual(route.closedReports,[route.crystal.id],scenario);
-    if(['承辦列重存未送更動','承辦列重存未送沿用','多個來源不明報表','雙新報表','新舊時間不明','同源雙新報表'].includes(scenario))
+    if(['承辦列重存未送更動','承辦列重存未送沿用','多個來源不明報表','雙新報表','新舊時間不明'].includes(scenario))
       assert.deepEqual(route.closedReports,[],scenario);
   });
   const localAdapter=!scenario.startsWith('單獨歷程') &&
@@ -2562,7 +2572,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
       if(scenario.endsWith('未授權'))throw new TypeError('Cross-origin read denied');
       let data=url===otherUrl?Buffer.concat([Buffer.from(extra),Buffer.from('\n')]):publicPdf;
       if(scenario.endsWith('假檔'))data=Buffer.from('<html>login</html>');
-      const headers={'content-type':'application/pdf','content-length':String(data.length)};
+      const headers={'content-type':'application/pdf','content-length':String(data.length+19)};
       if(scenario.endsWith('截斷') && options.method==='GET')data=data.subarray(0,data.length-9);
       const response=new Response(options.method==='HEAD'?null:data,{headers});
       Object.defineProperty(response,'url',{value:url});
@@ -2884,7 +2894,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
       await pendingMail;
       assert.equal(q('.gw-transfer-progress'),null);
       const state=q('.gw-ntpc-save-note').textContent;
-      if(scenario.endsWith('保留清單')||scenario.endsWith('重複清單')){
+      if(scenario.endsWith('保留清單')){
         assert.equal(packet,undefined);assert.equal(count,0);
         if(scenario.endsWith('保留清單')){
           assert.equal($('.mail .body').value,'編輯中，保留內容');assert.match(state,/保留/);
@@ -3064,7 +3074,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
     await Promise.all([press('.mail-eml'),press('.mail-eml')]);
   }else await press('.mail-approval');
   const note=$('.feedback').textContent;
-  if(['多個來源不明報表','同源雙新報表','雙新報表','新舊時間不明'].includes(scenario)){
+  if(['多個來源不明報表','雙新報表','新舊時間不明'].includes(scenario)){
     assert.deepEqual(steps,[]);assert.equal(route.names.length,1);
     assert.equal(messages.filter(m=>m.type==='NTPC_CRYSTAL_EXPORT').length,0);
     assert.match(note,/多個歷程視窗|多個報表/);return;
@@ -3098,7 +3108,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
     }
     return;
   }
-  const complete=['完整','職稱分欄','新視窗缺來源','職稱不符','意見缺漏'].includes(scenario);
+  const complete=['同源雙新報表','完整','職稱分欄','新視窗缺來源','職稱不符','意見缺漏'].includes(scenario);
   assert.equal(route.names.length,complete?2:1,note);
   if(complete){
     assert.match(route.names[1],/\/簽辦歷程表\.pdf$/);
@@ -3313,7 +3323,7 @@ for(const kind of ['已開原函','新開原函','批次先篩選','批次稍後
       doc.dispatchEvent(new doc.defaultView.Event('visibilitychange'));
     }
   }
-  const expected=['批次先篩選','批次稍後開啟','批次載入中','已開原函','新開原函','批次','手動開原函','唯讀','明確異議','回清單換案','回清單關頁','清單變更','原頁更新批示'].includes(kind);
+  const expected=['重複頁','同案不同主旨','批次先篩選','批次稍後開啟','批次載入中','已開原函','新開原函','批次','手動開原函','唯讀','明確異議','回清單換案','回清單關頁','清單變更','原頁更新批示'].includes(kind);
   for(let n=0;n<40;n++){
     if(expected && panel.querySelector('.gw-note-pill').textContent===note)break;
     if(!expected && n>=11)break;

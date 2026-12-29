@@ -7,14 +7,14 @@ async function refresh(){
   el('forget').hidden=!directory;
   el('renew').hidden=!directory||ok;
   const auto=await CH_FOLDER.writable();
-  el('state').textContent=auto?'自動存檔已啟用，檔案會存入「公文」資料夾。':ok?'已連結「公文」資料夾，僅供讀取。':directory?'需要重新允許讀取。':'尚未連結。';
+  el('state').textContent=auto?'自動存檔已啟用，檔案會存入「'+directory.name+'」資料夾。':ok?'已連結「'+directory.name+'」資料夾，僅供讀取。':directory?'需要重新允許讀取。':'尚未連結。';
 }
 for(const id of ['pick','auto','renew','forget'])el(id).onclick=async e=>{
   if(!e.isTrusted)return;
   try{
     if(id==='pick'||id==='auto'){
       const dir=await showDirectoryPicker({mode:id==='auto'?'readwrite':'read',startIn:directory||'downloads',id:'chshs-documents'});
-      if(dir.name!=='公文'){el('state').textContent='請選取「公文」資料夾，原設定未更動。';return;}
+
       await CH_FOLDER.handle(dir,id==='auto');
     }else if(id==='renew')await directory.requestPermission({mode:'read'});
     else await CH_FOLDER.handle(null);

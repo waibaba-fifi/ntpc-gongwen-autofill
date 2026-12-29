@@ -366,6 +366,11 @@ test('歸檔欄位或結案方式不足仍須提示核對',t=>{
   }
 });
 
+test('同筆重繪只執行一次',t=>{
+  const f=fixture(t);f.open();f.cmd('all');f.entries.push(f.entries[0]);f.cmd('go');
+  assert.equal(f.started.length,1);
+});
+
 test('每次執行前主動回讀來源，換案或變更不依賴排程刷新',t=>{
   for (const change of [
     f=>{ f.entries[0].tr.cells[7].textContent='0110'; },
@@ -373,7 +378,6 @@ test('每次執行前主動回讀來源，換案或變更不依賴排程刷新',
     f=>{ f.entries[0].subjectCell.textContent='已換案'; },
     f=>{ f.entries[0].link.textContent='1159900002'; },
     f=>{ f.entries[0].tr.hidden=true; },
-    f=>{ f.entries.push(f.entries[0]); },
     f=>{ f.action.replaceWith(f.action.cloneNode(true)); },
     f=>{ f.tab.id='ctl00_MainPlace_bbtnHeadDeciWaitSend'; },
     f=>{ f.tab.value='已決待發'; }

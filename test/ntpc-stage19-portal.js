@@ -20,6 +20,7 @@ test('下載區限定同一個新分頁與發起的原 SPEED 文件，無關頁�
   const api=w.GW_NTPC_PORTAL.broker(tabs,s=>s.tab.id===17,{get:async()=>mem,set:async data=>Object.assign(mem,data)});
   const editor={frameId:0,tab:{id:17},documentId:'original'};
   const portal={frameId:0,tab:{url:base,id:18},url:base,documentId:'page'};
+  const post='12345678A';
   const open=api({type:'GW_PORTAL_OPEN',post,token,no},editor);
   await new Promise(r=>setImmediate(r));
   const hello={type:'GW_PORTAL_HELLO'};

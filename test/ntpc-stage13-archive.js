@@ -97,7 +97,7 @@ test('成功後五件抽回再進待歸，新批次每案各送一次',async()=>
   assert.deepEqual([...second.done],jobs.map(x=>x.docNo));
   for(const item of jobs)assert.equal(f.calls.filter(x=>x.docNo===item.docNo && x.phase==='confirm').length,2);
 });
-test('清單來源、十碼文號與歸檔欄位不可缺，重號及非字串案次不會送入佇列',async()=>{
+test('清單來源、十碼文號與歸檔欄位不可缺，同批重號只辦一次，拒絕非字串案次',async()=>{
   const f=setup();
   for (const change of [{role:'DeciWaitSend'},{role:'HdlArea'},{docNo:'錯案'},
     {subject:''},{classification:'待核對'},{caseNo:1},{fileNo:''},{retention:5}]) {
@@ -105,8 +105,9 @@ test('清單來源、十碼文號與歸檔欄位不可缺，重號及非字串�
     assert.equal(f.adapter.check(bad).ok,false);
     await f.run([rows()[1],bad]);
   }
-  await f.run([row(),row()]);
   assert.deepEqual(f.calls,[]);
+  await f.run([row(),row()]);
+  assert.deepEqual(f.actions,acts);
   assert.ok(f.adapter.check(rows()[1]).ok);
 });
 test('待發、涉及發文、非唯一或按鈕不可用都會在原清單止步',async()=>{

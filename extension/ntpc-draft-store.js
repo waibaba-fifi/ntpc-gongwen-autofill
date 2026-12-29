@@ -19,7 +19,7 @@
  const normal=s=>s.normalize('NFC').toLowerCase();
  const bare=s=>s.replace(/ \(\d+\)(?=\.[^.]+$)/,'');
  const good=s=>typeof s==='string' && s.length<165 && !/[\x00-\x1f\\/:*?"<>|\u202a-\u202e\u2066-\u2069]|\.\./.test(s)
-    && /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(s);
+    && /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(s);
  function encode(data){
    let out='';
    for(let i=0;i<data.length;i+=24576)out+=btoa(String.fromCharCode(...data.subarray(i,i+24576)));
@@ -91,7 +91,10 @@
    reusePath??=[...reports].sort((a,b)=>latest(a[1],b[1]))[0]?.[0];
    const report=reports.get(reusePath);
    const files=[];
-   for(const group of pool){
+   for(const [index,all] of pool.entries()){
+     const preferred=normal(index===0?labels.original:aliases[index][0]);
+     const exact=all.filter(f=>normal(f.name)===preferred);
+     const group=exact.length?exact:all;
      if(!group.length){files.push(null);continue;}
      group.sort((a,b)=>b.lastModified-a.lastModified);
      const best=group[0];
@@ -115,12 +118,12 @@
  }
  async function writable(){
    const dir=await handle(undefined,true);
-   if(dir?.name==='公文' &&
+   if(dir &&
       await dir.queryPermission({mode:'readwrite'})==='granted')return dir;
  }
  async function writeFile(dir,relative,b64){
    const [base,month,folder,name,...rest]=relative.split('/');
-   if(dir.name!=='公文'||base!=='公文'||rest.length||!/^\d{2,3}年\d{2}月$/.test(month)||
+   if(base!=='公文'||rest.length||!/^\d{2,3}年\d{2}月$/.test(month)||
       !/^\d{10}(_|$)/.test(folder)||!name)throw Error('無法建立公文路徑');
    const parent=await dir.getDirectoryHandle(month,{create:true});
    const target=await parent.getDirectoryHandle(folder,{create:true});

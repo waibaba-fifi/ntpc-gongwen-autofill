@@ -47,11 +47,11 @@
       if(!exact(m,['type','op','batchId','role','reviewAction','numbers']) || running(b) || live(pending) ||
          !manager(role) || !(role==='SubPreFlowArea'?['決行']:['陳核','決行']).includes(reviewAction) || !Array.isArray(numbers) ||
          !numbers.length || !numbers.every(n=>typeof n==='string' && /^\d{10}$/.test(n)) ||
-         new Set(numbers).size!==numbers.length || used.get(batchId)>Date.now())return deny();
+         used.get(batchId)>Date.now())return deny();
       const startedAt=Date.now();
       for(const x of outcomes.values())if(!x.done && x.expires>startedAt && x.tab===s.tab.id && x.frame===s.frameId)return deny();
       used.set(batchId,startedAt+ttl);
-      batch={batchId,role,reviewAction,numbers:[...numbers],total:numbers.length,done:0,startedAt,
+      batch={batchId,role,reviewAction,numbers:[...new Set(numbers)],total:new Set(numbers).size,done:0,startedAt,
         expires:startedAt+ttl,tab:s.tab.id,frame:s.frameId,incognito:!!s.tab.incognito,phase:'ready'};
       return progress(batch);
     }
@@ -73,9 +73,8 @@
         if(currentBatch()!==b)return deny();
         if(b.phase===phase && b.nonce===nonce && !tabs.some(t=>t.id===editorTab)){
           if(phase==='closing')b.phase='ready';
-          else if(!b.missingAt)b.missingAt=Date.now();
-          else if(Date.now()-b.missingAt>=15000)finishBatch(b,'unknown');
-        }else b.missingAt=0;
+          // 傳送中的視窗可能在成功回條前消失，沿用本件時效等待。
+        }
       }
     }else return deny();
     return progress(b);
@@ -286,16 +285,14 @@
   // 重載須同一來源與新的文件時間。未重載的原頁另核對本次領取碼。
   const validParent=(t,j)=>parentOK(t,j) && (!j.reloaded.has(t.id) || t.openerTabId===j.source);
   function openedByList(j,tabs){
-    const found=tabs.filter(t=>j.createdTabs.has(t.id) && at(t.url,editor));
-    const own=found.filter(t=>j.createdTabs.get(t.id));
-    return own.length===1?own:found;
+    return tabs.filter(t=>t.id===j.target && j.createdTabs.has(t.id) && at(t.url,editor));
   }
   async function unique(j) {
     const tabs=await chrome.tabs.query({url:[editor,editor+'?*']});
     if(!live(j)) return false;
     const found=openedByList(j,tabs);
     const t=found[0];
-    return found.length===1 && t.id===j.target && validParent(t,j) &&
+    return !!t && validParent(t,j) &&
       !t.pendingUrl && !t.discarded && !t.frozen && t.status!=='loading';
   }
   async function probe(j) {
@@ -308,7 +305,6 @@
         const tabs=await chrome.tabs.query({url:[editor,editor+'?*']});
         if(!live(j))return false;
         const found=openedByList(j,tabs);
-        if(found.length>1){clear(j,'duplicate');return false;}
         const tab=found[0];
         if(!tab || tab.id!==j.target || !validParent(tab,j) || tab.discarded || tab.frozen)return false;
         if(tab.pendingUrl || tab.status!=='complete')continue;
@@ -330,9 +326,9 @@
       }
     }
     // 只有已選定的分頁可收到探測訊息。訊息沒有文號、主旨、人員或範本。
-    // 主管視窗載入較慢時只等接收端就緒，不重開、不重送。
+    // 接收端載入較慢時沿用本件時效，不重開、不重送。
     const supervisorSign=manager(j.data.role) && !!j.data.reviewAction;
-    for (let i=0;supervisorSign || i<3;i++) {
+    for (let i=0;live(j);i++) {
       const wait=i===0?0:i===1?120:300;
       if (wait) await Promise.race([new Promise(resolve=>{j.retry=setTimeout(resolve,wait);}),j.stopped]);
       if(!live(j) || !await unique(j) || !live(j)) return false;
@@ -357,7 +353,7 @@
     const tabs=(await chrome.tabs.query({url:[editor,editor+'?*']})).filter(t=>
       t.id!==j.source && at(t.url,editor) && !!t.incognito===j.incognito);
     if(!live(j))return null;
-    const found=await Promise.all(tabs.map(async t=>{
+    const found=await Promise.all([...new Map(tabs.map(t=>[t.id,t])).values()].map(async t=>{
       if(t.pendingUrl||t.discarded||t.frozen||t.status==='loading'||sign && t.status!=='complete')return null;
       try {
         const r=await chrome.tabs.sendMessage(t.id,{type:'NTPC_IDENTIFY',nonce:j.nonce},{frameId:0});
@@ -368,9 +364,12 @@
     j.beforeOpen??=new Set(tabs.map(t=>t.id));
     const chosen=found.filter(Boolean);
     const own=chosen.filter(x=>x.opener===j.source), fresh=own.filter(x=>!j.beforeOpen.has(x.tab));
-    if(fresh.length===1)return fresh[0];
-    if(own.length===1)return own[0];
-    return chosen.length===1?chosen[0]:chosen.length>1?{multiple:true}:null;
+    const rank=new Map(tabs.map(t=>[t.id,t]));
+    const pool=fresh.length?fresh:own.length?own:chosen;
+    return pool.sort((x,y)=>{
+      const a=rank.get(x.tab),b=rank.get(y.tab);
+      return Number(!!b.active)-Number(!!a.active)||(b.lastAccessed||0)-(a.lastAccessed||0);
+    })[0]||null;
   }
   async function beginFiles(j,watch) {
     const relay=msg=>chrome.tabs.sendMessage(j.source,{...msg,nonce:j.nonce},{documentId:j.document});
@@ -386,7 +385,6 @@
       while(live(j)){
         const candidate=await findEditor(j);
         if(!live(j))return;
-        if(candidate?.multiple)return finish(false,'同文號開了多個視窗，請只保留一個。');
         if(candidate && j.prior===candidate.tab) {
           if(!ack(await relay({type:'GWL_FILE_CHECK'})) || !live(j))return clear(j);
           // 僅能交付剛才核對的原函，內容腳本再次驗證標題、文號、時效和附件。
@@ -438,7 +436,7 @@
     const wait=()=>Promise.race([new Promise(r=>{j.retry=setTimeout(r,400);}),j.stopped]);
     try{
       const existing=await findEditor(j);
-      if(!live(j) || existing?.multiple){clear(j);return deny();}
+      if(!live(j)){clear(j);return deny();}
       if(!existing)j.temp=watch?.();
       j.retry=setTimeout(()=>run().catch(()=>finish(false,'下載連線中斷，請核對原函及附件。')),200);
       return {ok:true,startedAt:j.startedAt,reuse:!!existing};
@@ -513,7 +511,6 @@
       b.phase='opening';
       b.expires=j.startedAt+ttl;
       b.nonce=nonce;
-      b.missingAt=0;
     }
     j.stopped=new Promise(resolve=>{j.cancel=resolve;});
     j.created=tab=>{
@@ -527,8 +524,7 @@
             const tabs=await chrome.tabs.query({url:[editor,editor+'?*']});
             if(!live(j) || j.target!=null)return;
             const candidates=tabs.filter(t=>j.createdTabs.has(t.id) && at(t.url,editor) && parentOK(t,j));
-            if(candidates.length>1)return clear(j,'duplicate');
-            const t=candidates[0];
+            const t=candidates.find(v=>v.status==='complete'&&!v.pendingUrl&&!v.discarded&&!v.frozen);
             if(t?.status==='complete' && !t.pendingUrl && !t.discarded && !t.frozen)
               return j.updated(t.id,{status:'complete'},t);
           }catch{ /* 仍可由原生分頁事件接手。 */ }
@@ -565,7 +561,7 @@
       if(!validParent(tab,j)) {j.createdTabs.delete(tabId);return;}
       if(!at(tab.url,editor) || (change.status || tab.status)!=='complete') return;
       if(tab.pendingUrl)return;
-      if(j.target!=null || tab.discarded || tab.frozen) {clear(j,'changed');return;}
+      if(j.target!=null || tab.discarded || tab.frozen)return;
       clearTimeout(j.discover);
       j.target=tabId;
       offer(j);
@@ -588,8 +584,8 @@
         const existing=await findEditor(j,true);
         if(!live(j))return deny();
         if(existing){
-          if(existing.multiple || j.target!=null || existing.opener!=null && existing.opener!==j.source){
-            clear(j);return {ok:false,code:existing.multiple?'duplicate':'source'};
+          if(j.target!=null || existing.opener!=null && existing.opener!==j.source){
+            clear(j);return {ok:false,code:'source'};
           }
           j.target=existing.tab;
           j.reuseId=existing.targetId;

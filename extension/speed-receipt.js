@@ -180,7 +180,7 @@
   }
   // 只有新北固定下載區提示可把「承」的參考附件視為補回的來文。
   // 來源章在 ::before，不在 innerText。會辦、核判及無從識別的附件留在 SPEED。
-  const portalMarker=/請至附件下載區https:\/\/doc2-attach\.ntpc\.gov\.tw\/ntpc_sodatt\/下載檔案[,、;]?驗證碼:/i;
+  const portalMarker=/請至附件下載區https:\/\/doc2-attach\.ntpc\.gov\.tw\/ntpc_sodatt\/?下載檔案[,、;]?驗證碼:/i;
   const portalLine=value=>portalMarker.test(compact(value));
   const pseudo=el=>(el.ownerDocument.defaultView.getComputedStyle(el,'::before').content||'').replace(/^["']|["']$/g,'').trim();
   const checkedPortal=new WeakMap();
@@ -235,7 +235,7 @@
     const token=compact(field).split(portalMarker)[1]?.match(/^([A-Z0-9_-]+)/i)?.[1];
     const entry=only(all(source,':scope > div').filter(el=>visible(el) &&
       /^發文字號:/.test(compact(pseudo(el)+raw(el))) && !el.querySelector(blocked)));
-    const post=entry && compact(raw(entry)).match(/第(\d{10}[A-Z0-9]?)號/i)?.[1];
+    const post=entry && compact(raw(entry)).match(/第(\d+[A-Z0-9]*)號/i)?.[1];
     return token && post ? {post,token} : null;
   }
   function verifyPortal(source,no,names){
@@ -579,7 +579,7 @@
     if(!visible(author) || !raw(author) || !visible(date) || minute(raw(date))===null)return;
     // 核判的短批示也可能帶原站的「...顯示全部」連結，不把按鈕算成批示。
     const note=sentContent(body);
-    if(!note || note.length>2000 || /^[-—…]+$/.test(note))return;
+    if(!note || /^[-—…]+$/.test(note))return;
     return note;
   }
   root.GW_SPEED_RECEIPT = Object.freeze({ capture, read, declaration, decision, waitingForAttachments, returned, maskedGrid,

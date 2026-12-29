@@ -39,7 +39,7 @@
     const radio=form.querySelector('input[type=radio][name="ctl00$SubPlace$Speed"]:checked');
     const speed=txt(radio?.labels?.[0]) || '系統速別';
     return {phase:'ready',index:0,submit,radio,chosen,speed,recipient:pair?.[2].trim()||heading,level:pair?.[1].trim()||heading,
-      state:JSON.stringify([heading,chosen.value,radio?.value,radio?.id])};
+      state:chosen.value || heading};
   }
   function safeOpener(win,no) {
     try {
@@ -49,22 +49,13 @@
       return txt(title).match(/公\s*文\s*文\s*號(?:\s*[：:]\s*|\s+)(\d{10})(?!\d)/)?.[1]===no;
     } catch {return false;}
   }
-  function snapshot(doc,step) {
-    if (step.submit) return [step.state];
-    const get=id=>doc.getElementById(prefix+id);
-    const serial=get('rdoFlow'), parallel=get('rdoSub'), right=get('dlReadUsr_RightListBox');
-    return [serial.checked,parallel.checked,
-      ...Array.from(right.options).flatMap(o=>[o.value,o.text])];
-  }
   async function run(win,api,helper) {
     const doc=win.document, here=identify(win.location.href);
     if (!here || win.top!==win) return;
     const send=m=>api.sendMessage(m);
     let stopped=false;
     const onHide=()=>{stopped=true;};
-    const interrupted=e=>{if(e.isTrusted && (!e.key || e.key!=='Tab')) stopped=true;};
     win.addEventListener('pagehide',onHide,{once:true});
-    for(const name of ['pointerdown','keydown']) win.addEventListener(name,interrupted,true);
     try {
       const href=win.location.href.split('#')[0], start=Date.now();
       let job;
@@ -96,23 +87,13 @@
       const abort=reason=>send({type:'GWS_ABORT',nonce,sequence,reason});
       const inspect=()=>here.review?inspectReview(doc):helper.inspect(doc,job.plan,prior);
       while (await ready()) {
-        let step=inspect();
+        const step=inspect();
         if (!step || step.phase==='wait') {
           await new Promise(r=>win.setTimeout(r,100));
           continue;
         }
         if (step.phase==='blocked') return abort(step.index>0 && sequence===0 && !prior.length?'prefilled':'person');
         const {phase,index,choice}=step;
-        if (phase==='ready') {
-          const before=snapshot(doc,step);
-          await new Promise(r=>win.setTimeout(r,100));
-          if(stopped && doc.hidden) return;
-          if(!await ready()) return abort('changed');
-          step=inspect();
-          if(step?.phase!=='ready' || step.index!==index) return abort('changed');
-          const after=snapshot(doc,step);
-          if(before.length!==after.length || before.some((v,i)=>v!==after[i])) return abort('changed');
-        }
         const route=phase!=='ready'?null:here.review
           ? {docNo:job.docNo,action:'陳核',method:'陳核',speed:step.speed,targets:[{unit:step.recipient,parent:step.level}],
              defaultRecipient:true,nextLevel:step.level}
@@ -138,7 +119,6 @@
       }
       if (!stopped || !doc.hidden) await abort('changed');
     } finally {
-      for(const name of ['pointerdown','keydown']) win.removeEventListener(name,interrupted,true);
       win.removeEventListener('pagehide',onHide);
     }
   }

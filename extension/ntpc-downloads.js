@@ -101,7 +101,6 @@
     }
     // 先用 HEAD 查公開 PDF 能否跨站讀取。未開放時沿用 Chrome 的一般下載，
     // 不讀下載歷史或本機檔。檔案內容只要求一次，不重抓已經開始的 GET。
-    let reserved=0;
     async function publicPdf(file,row){
       if(!/\.pdf$/i.test(file.name) || !root.fetch || !root.AbortSignal?.timeout || !root.btoa)return;
       const active=()=>current===j && live() && !row.bad && !j.stopped;
@@ -113,23 +112,25 @@
       try{header=await root.fetch(file.url,{...options,method:'HEAD',signal:root.AbortSignal.timeout(2500)});}
       catch{return;} // 網站不接受跨站讀取，交給原生下載。
       if(!active() || header.type==='opaqueredirect' || header.redirected)throw Error();
-      const size=Number(header.headers.get('content-length'));
-      if(!staticPdf(header) || !Number.isSafeInteger(size) || size<10)return;
-      reserved+=size;
+      if(!staticPdf(header))return;
       const response=await root.fetch(file.url,{...options,method:'GET',signal:root.AbortSignal.timeout(12000)});
       const reader=response.body?.getReader();
       if(!reader || !active() || !staticPdf(response)){
         await reader?.cancel();throw Error();
       }
-      const bytes=new Uint8Array(size);
-      let offset=0;
+      // HEAD 的長度可能是壓縮前或舊版本，以 GET 實際回應為準。
+      const parts=[];
+      let size=0;
       while(true){
         const {done,value}=await reader.read();
         if(done)break;
-        if(!active() || offset+value.length>size){await reader.cancel();throw Error();}
-        bytes.set(value,offset);offset+=value.length;
+        if(!active()){await reader.cancel();throw Error();}
+        parts.push(value);size+=value.length;
       }
-      if(!active() || offset!==size || String.fromCharCode(...bytes.subarray(0,5))!=='%PDF-' ||
+      const bytes=new Uint8Array(size);
+      let offset=0;
+      for(const part of parts){bytes.set(part,offset);offset+=part.length;}
+      if(!active() || !String.fromCharCode(...bytes.subarray(0,1024)).includes('%PDF-') ||
          !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024))))throw Error();
       const chunks=[];
       for(let i=0;i<size;i+=24576)chunks.push(root.btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));
@@ -140,7 +141,7 @@
     async function publicFile(url){
       const file=root.GW_EDITION?.publicAttachment?.(url);
       if(current!==j || mailOnly || !live() || !file || !good(file.name) ||
-          j.web.size>=10 || j.web.has(file.url) || j.names.has(file.name.toLowerCase()))return false;
+          j.web.has(file.url) || j.names.has(file.name.toLowerCase()))return false;
       const row={url:file.url,relative:folder+'/'+rename(file.name)};
       j.web.set(file.url,row);
       try{
@@ -183,7 +184,7 @@
           typeof b64!=='string' || !b64.startsWith('WC1VbnNlbnQ6IDE')))return false;
       if(current!==j || !live() || !good(name) || typeof b64!=='string' || !b64.length ||
          !/^[a-z\d+/]+=*$/i.test(b64) || b64.length%4 ||
-         (!draft && !/\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name)))return false;
+         (!draft && !/\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name)))return false;
       // RPage 也接受這些附件。只檢查本次已取得的檔頭，不為同步存檔另抓一次。
       if(/\.(?:gif|webp|bmp|od[fg])$/i.test(name)){
         const head=atob(b64.slice(0,16));

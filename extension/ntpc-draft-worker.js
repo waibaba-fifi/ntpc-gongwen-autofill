@@ -53,7 +53,7 @@
      if(message.to)url.searchParams.set('to',message.to);
      const tab=await openTab(url.href);
      j.tab=tab.id;
-     for(let k=0;k<75 && fresh(j);k++){
+     for(let k=0;k<600 && fresh(j);k++){
        await wait(300);
        try{
          const result=await chrome.tabs.sendMessage(j.tab,{type:'CH_GMAIL_OPEN',nonce,account},{frameId:0});

@@ -107,15 +107,12 @@
     const r=await root.fetch(entry.href,{credentials:'include',mode:'same-origin',redirect:'error',cache:'no-store',...(signal?{signal}:{})});
     // DOCX、XLSX、PPTX 的正常 MIME 包含 openxmlformats，不能當成 XML 錯誤頁。
     const mime=(r.headers.get('content-type')||'').split(';')[0].trim();
-    const size=Number(r.headers.get('content-length'));
-    if(!r.ok || r.status===206 || !valid() || /html|json|(?:^|[+/])xml$|javascript|svg/i.test(mime) ||
-       size>limit)return false;
+    if(!r.ok || r.status===206 || !valid() || /html|json|(?:^|[+/])xml$|javascript|svg/i.test(mime))return false;
     const bytes=new Uint8Array(await r.arrayBuffer());
-    if(!valid() || !bytes.length || bytes.length>limit ||
-       (size>0 && !r.headers.get('content-encoding') && bytes.length!==size))return false;
-    const head=String.fromCharCode(...bytes.subarray(0,256));
+    if(!valid() || !bytes.length || bytes.length>limit)return false;
+    const head=String.fromCharCode(...bytes.subarray(0,1024));
     if(/^\s*<(?:!doctype|html|head|form|script)/i.test(head) ||
-        (/\.pdf$/i.test(entry.name) && !head.startsWith('%PDF-')))return false;
+        (/\.pdf$/i.test(entry.name) && !head.includes('%PDF-')))return false;
     return bytes;
   }
   // 只在使用者要求同案存檔或本機草稿期間讀取 SPEED 產生的暫時 PDF。
@@ -1277,7 +1274,7 @@
       if(!/(?:附件|附檔|檔案|簡章|表件|資料|另行|網站|自行|請至|逕至|請上|下載區).{0,60}下載|下載.{0,24}(?:附件|附檔|檔案|區|網站|網址|連結|專區|簡章|表件|專頁|驗證碼)|附件.{0,18}https?:/i.test(t)) continue;
       // 系統操作指引可能寫「請自行下載並參閱『操作手冊』」。沒有檔案或連結的參閱指引不是另附檔案。
       const reference=/下載(?:並|及|後)?(?:請)?(?:參閱|參考|查閱|詳閱)[^。；]{0,55}(?:操作手冊|操作指南|操作說明)/.test(t);
-      if(reference && !/附件|附檔|檔案|簡章|表件|另附|檢附|表單|驗證碼|https?:|www\.|\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)\b/i.test(t)
+      if(reference && !/附件|附檔|檔案|簡章|表件|另附|檢附|表單|驗證碼|https?:|www\.|\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)\b/i.test(t)
          && t.match(/下載/g)?.length===1 && !el.querySelector('a[href]'))continue;
       outside=true;
       const textUrls=(s.match(/https:\/\/[^\s<>"'，；、。】）》]+/ig)||[]).map(u=>u.replace(/[).,;]+$/,''));
@@ -1319,11 +1316,10 @@
       if(busy || !files.length)return;
       if(!current())return say('本案已切換或逾時。請回原函核對。');
       const used=new Set(),names=files.map(f=>numbered('外站_'+f.name.normalize('NFC'),used));
-      if(files.length>20 ||
-         files.some((f,i)=>!f.size || names[i].length>120 ||
+      if(files.some((f,i)=>!f.size || names[i].length>120 ||
            /[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(names[i]) ||
-           !/\.(pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(names[i])))
-        return say('請檢查檔案格式及大小，一次至多 20 件。');
+           !/\.(pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(names[i])))
+        return say('請檢查檔案格式及大小。');
       const nonce=crypto.randomUUID();
       const send=(type,fields={})=>root.chrome.runtime.sendMessage({type,nonce,...fields});
       let start=false;
@@ -1482,11 +1478,8 @@
           const extra=plan.mailLinks.map(url=>root.GW_EDITION.publicAttachment(url).name);
           progress('正在核對同案資料夾，已存的檔案會沿用。');
           const local=existing || await root.chrome.runtime.sendMessage({type:'CH_CASE_FILES',no:docNo,subject,names:[...targets,...extra],...prefs,...legacyOriginal(source,docNo,subject)}).catch(()=>null);
-          const valid=()=>stillHere() && same(rows,rowsFor(doc)) &&
-            JSON.stringify(requirements(source).mailLinks.sort())===JSON.stringify([...plan.mailLinks].sort());
+          const valid=stillHere;
           if(!valid())return {ok:false,code:'changed'};
-          if(local?.reason==='size')
-            return {ok:false,note:'同案檔案超過核對上限，未重複下載。'};
           if(local?.ok && (local.history || local.files?.some(Boolean))){
             const authorize=async()=>valid() && (await root.chrome.runtime.sendMessage({type:'GWL_FILE_CACHED',nonce}))?.ok===true && valid();
             const tools=dispose.mail(subject);
@@ -1506,7 +1499,7 @@
         }
         if(!check()||!same(rows,rowsFor(doc)))return {ok:false,code:'changed'};
         if(ready?.ok && plan.direct.size && !restricted(source)){
-          for(const url of [...plan.direct.keys()].slice(0,10)){
+          for(const url of plan.direct.keys()){
             if(!stillHere() || !same(rows,rowsFor(doc)) || !requirements(source).direct.has(url))
               return {ok:false,code:'changed'};
             try{

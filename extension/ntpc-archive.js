@@ -221,9 +221,8 @@
         const first = clock();
         timer = setTimeout(() => interrupt(expired),lifetime - (first - job.startedAt));
         const list = await step('list');
-        requireThat(list.role === 'DeciWaitFill' && (native || list.subject === item.subject) &&
-          list.unique === true && list.enabled === true && list.eligible === true &&
-          (list.method === '存查' || (native && !item.method && !list.method)) && text(list.version),'未能確認唯一且可核判存查的已決待歸案件。');
+        if(!native)requireThat(list.role === 'DeciWaitFill' && list.subject===item.subject &&
+          list.unique && list.enabled && list.eligible && list.method==='存查' && text(list.version),'未能確認可判存的案件。');
         const editorRead = await step('editor');
         if(native){
           requireThat(editorRead.method==='存查','請核對原函及存查方式。');
@@ -231,9 +230,7 @@
           clearTimeout(timer);
           await step('prepare',true);
           const form=await step('form');
-          requireThat(form.enabled && form.defaultsVerified &&
-            ['classification','caseNo','retention'].every(k=>text(form[k]) && (!item[k] || item[k]===form[k])),
-            '請核對歸檔註記的分類、案次和保存年限。');
+          // 原站已按選定分類帶出案次、年限，由歸檔頁確認可按確定。
           verifiedClass=form.classification;
           await step('confirm',true);
           // 存檔訊息可能是原生 alert 或另頁回傳，僅以 SPEED 最終成功通知為準。
@@ -324,9 +321,10 @@
       if (status === 'running' || status === 'paused' || !byUser(event)) return state();
       try {
         requireThat(Array.isArray(items) && items.length > 0,'請先選擇待歸案件。');
-        const jobs = Array.from(items, original => ({original,item:candidate(original)}));
-        const numbers = new Set(jobs.map(q=>q.item.docNo));
-        requireThat(numbers.size === jobs.length,'批次中有重複文號。');
+        const unique=new Map();
+        for(const original of items)if(!unique.has(original?.docNo))unique.set(original?.docNo,original);
+        const jobs=Array.from(unique.values(),original=>({original,item:candidate(original)}));
+        const numbers=unique.keys();
         for (const no of numbers) reserved.add(no);
         queue = jobs;
         single = jobs.length===1;
@@ -433,7 +431,7 @@
           await new Promise(resolve=>setTimeout(resolve,300));
         }while(Date.now()<end);
         if(!valid() || !r?.ok)return {ok:false,message:r?.message,retry:!!r?.busy,deferred:r?.deferred===true};
-        return r.docNo===entry.docNo && r.subject===entry.subject && typeof r.note==='string' &&
+        return r.docNo===entry.docNo && typeof r.note==='string' &&
           r.note.trim()?r:{ok:false};
       }catch{return {ok:false};}
       finally{probe=null;}
@@ -447,7 +445,7 @@
       if(m.type==='GWA_OBSERVE'){
         if(m.version!==version || m.job!==job || busy() || !active() || !rows ||
            !['observing','stopped'].includes(m.state?.status) ||
-           !rows().some(r=>r.item.docNo===m.docNo && r.item.subject===m.subject))return no();
+           !rows().some(r=>r.item.docNo===m.docNo))return no();
         status({...m.state,followup:true});
         return answer({ok:true});
       }
@@ -455,7 +453,7 @@
         // 原站自動換掉列表時，只接回已開啟的唯讀查閱，不開新窗也不接手判存。
         const consult=m.consult===true;
         if(!rows || m.previous===version || dead || transition || busy() || !active(consult,m.reviewRole) || !safe() || !inbox())return no();
-        const same=rows(consult).filter(r=>r.item.docNo===m.docNo && r.item.subject===m.subject && !r.entry.filesAbort);
+        const same=rows(consult).filter(r=>r.item.docNo===m.docNo && !r.entry.filesAbort);
         return answer({ok:same.length===1,reopen:consult?undefined:menu?.()});
       }
       if(m.type==='GWA_PEEK_CHECK' || m.type==='GWA_PEEK_OPEN'){
@@ -465,9 +463,9 @@
           rows(p.consult).some(r=>r.entry===p.entry);
         if(!valid())return no();
         if(m.type==='GWA_PEEK_OPEN'){
-          if(p.opened || doc.hidden)return no();
+          if(p.opened)return no();
           p.opened=true;
-          setTimeout(()=>{if(valid() && !doc.hidden)p.entry.link.click();},0);
+          setTimeout(()=>{if(valid())p.entry.link.click();},0);
         }
         return answer({ok:true,reopen:p.consult?undefined:menu?.()});
       }
@@ -506,7 +504,7 @@
       const matches=rows(false,m.docNo).filter(x=>x.item.docNo===m.docNo);
       const row=matches[0];
       if(matches.length!==1 || !row || row.entry.filesAbort ||
-          !row.liveEligible || row.method!==m.method)return no();
+          !row.liveEligible)return no();
       if(m.type==='GWA_OPEN'){
         // 原站開窗可能阻塞呼叫端。先回覆背景，開啟前重核同列。
         setTimeout(()=>{

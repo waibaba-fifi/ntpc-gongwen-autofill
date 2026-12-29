@@ -3,7 +3,7 @@
   'use strict';
   // 僅限跨分頁的 Base64 訊息量。本機選檔由各校後台依自己的上限處理。
   const LIMIT = 50_000_000;
-  const allowed = /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i;
+  const allowed = /\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i;
   const disguised = /\.(?:di|exe|com|msi|bat|cmd|ps1|scr|js|vbs|hta|html?|svg|lnk|url|docm|xlsm|pptm)(?:\.|$)/i;
   // 名稱只供提醒，是否公開由發布者決定。
   const internal = /(?:^|[_-])(?:原函|原文|來函|來文|擬辦|簽核|簽辦|機密|密件|限閱)(?:[.(_-]|$)|簽核歷程|簽辦歷程|個人意見|內部意見|內部簽辦|不公開/;
@@ -48,7 +48,7 @@
       const name = file.name.normalize('NFKC').toLowerCase();
       const compact = name.replace(/\s+/g, '');
       if (name !== name.trim() || name.startsWith('.') || /[\\/:*?"<>|\x00-\x1f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(name) ||
-          (!allowed.test(file.name) && !/\.(?:epub|md|tex|pages|numbers|key|flac|ogg|avif|webm|mkv|json|srt|vtt|gpx|kml|aac)$/i.test(file.name)) || disguised.test(compact) || /html|script|svg|executable|macroenabled|msdownload/i.test(file.type)) {
+          (!allowed.test(file.name) && !/\.json$/i.test(file.name)) || disguised.test(compact) || /html|script|svg|executable|macroenabled|msdownload/i.test(file.type)) {
         return fail('檔名或格式不適合公告，請選擇文件、圖片或壓縮檔。');
       }
     }

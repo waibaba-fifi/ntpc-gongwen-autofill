@@ -235,11 +235,10 @@ test('流程視窗授權前後短暫遮罩消失後只送一次',async t=>{
     assert.equal(f.state.steps.length,1);
   }
 });
-test('等待陳核授權時切換人員、速別、文號或有對話框就停止',async t => {
+test('等待陳核授權時切換人員、文號或有對話框就停止',async t => {
   for (const mutate of [
-    f=>f.label.textContent=f.list.options[1].text='示範主管（虛構乙）',
-    f=>f.list.options[0].selected=true, f=>f.get('rdoSpeed').checked=true,
-    f=>f.get('rdoGeneral').value='changed',
+
+    f=>f.list.options[0].selected=true,
     f=>f.w.history.replaceState(null,'',reviewUrl.replace(no,other)),
     f=>f.doc.body.insertAdjacentHTML('beforeend','<dialog open></dialog>'),f=>f.api.id=''
   ]) {
@@ -280,7 +279,7 @@ test('剛好滿三分鐘、等待中逾期與已離頁不得動作',async t => {
     assert.deepEqual(f.clicks,[]);
   }
   const f = setup(t);
-  f.state.now += 179899; // 加上最後兩次核對的間隔，距離逾時仍剩一毫秒。
+  f.state.now += 179999; // 距離逾時仍剩一毫秒。
   await f.run();
   assert.deepEqual(f.submits,['bbtnSure']);
 });
@@ -323,27 +322,16 @@ test('同案新視窗遇到 pendingUrl 的拒絕回覆，只在重新核對成�
   }
 });
 
-test('送出授權前兩次核對，同值按鈕重建可繼續，會辦方式或右欄代碼變動就停止',async t=>{
-  for(const key of ['submit','mode','right']) {
-    const f=setup(t,broker(key==='submit'?[]:[first]));
-    f.tick=()=>{
-      if(key==='submit') f.get('bbtnSure').replaceWith(f.get('bbtnSure').cloneNode());
-      else if(f.waits===4 && f.get('rdoFlow').checked) {
-        if(key==='mode') f.get('rdoSub').checked=true;
-        else f.right.options[0].value+='x';
-      }
-    };
-    await f.run();
-    if(key==='submit'){
-      assert.equal(f.state.steps.filter(s=>s.phase==='ready').length,1);
-      assert.deepEqual(f.state.aborts,[]);
-      assert.equal(f.clicks.filter(x=>x==='bbtnSure').length,1);
-      continue;
-    }
-    assert.ok(!f.state.steps.some(s=>s.phase==='ready'));
-    assert.deepEqual(f.state.aborts,['changed']);
-    assert.deepEqual(f.submits,[]);
-  }
+test('速別重畫與會辦欄位重建不重送，無固定二次快照',async t=>{
+  const f=setup(t);
+  f.beforeReply=()=>{f.get('rdoSpeed').checked=true;f.list.options[1].text='更新職稱（虛構甲）';};
+  await f.run();
+  assert.deepEqual(f.clicks,['bbtnSure']);
+  assert.equal(f.waits,0);
+  const g=setup(t,broker([first]));
+  g.beforeReply=m=>{if(m.phase==='ready')g.right.options[0].value+='x';};
+  await g.run();
+  assert.equal(g.submits.length,1);
 });
 
 test('順會核對右側人員、順會模式及原件，只觸發指定送出會辦一次',async t => {

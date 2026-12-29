@@ -5,7 +5,7 @@
   const here=url=>{try{const u=new URL(url);return u.origin==='https://doc2-attach.ntpc.gov.tw' &&
     !u.username && !u.password && u.pathname.toLowerCase().startsWith('/ntpc_sodatt/');}catch{return false;}};
   const allowed=name=>typeof name==='string' && !/[/\\:*?"<>|\x00-\x1f]|\.\./.test(name) &&
-    /^[^.].*\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name);
+    /^[^.].*\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp)$/i.test(name);
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const fail={ok:false};
   const partSize=3*1024*1024;
@@ -36,7 +36,7 @@
     async function handle(m,sender){
       if(sender.frameId!==0 || !sender.tab?.id || !sender.documentId)return fail;
       if(m.type==='GW_PORTAL_OPEN'){
-        if(!editor(sender) || !/^\d{10}$/.test(m.no) || !/^\d{10}[A-Z0-9]?$/i.test(m.post) ||
+        if(!editor(sender) || !/^\d{10}$/.test(m.no) || !/^\d+[A-Z0-9]*$/i.test(m.post) ||
            !/^[A-Z0-9_-]+$/i.test(m.token) || [...jobs.values()].some(j=>j.owner===sender.documentId))return fail;
         const tab=await tabs.create({url:base,active:false});
         return new Promise(reply=>{
@@ -132,8 +132,8 @@
     if(!r.ok || r.status===206 || /html|json|javascript|svg/i.test(r.headers.get('content-type')||''))return fail;
     const data=new Uint8Array(await r.arrayBuffer());
     if(!data.length)return fail;
-    const head=String.fromCharCode(...data.subarray(0,120));
-    if(/^\s*</.test(head) || /\.pdf$/i.test(name) && !head.startsWith('%PDF-') ||
+    const head=String.fromCharCode(...data.subarray(0,1024));
+    if(/^\s*</.test(head) || /\.pdf$/i.test(name) && !head.includes('%PDF-') ||
        /\.(docx|xlsx|pptx|od[tsp]|zip)$/i.test(name) && !head.startsWith('PK') ||
        /\.(doc|xls|ppt)$/i.test(name) && !head.startsWith('\xd0\xcf\x11\xe0') ||
        /\.png$/i.test(name) && !head.startsWith('\x89PNG') ||

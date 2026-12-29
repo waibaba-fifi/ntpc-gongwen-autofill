@@ -32,7 +32,7 @@ test('同案多件與參考附件不錯配，重名保留兩份，原副檔名�
   assert.deepEqual(Array.from(p.attachmentNames(['1159900001_ATTACH1.pdf'],{field:'活動議程.docx'})),['活動議程.pdf']);
 });
 function directory(items){
-  return {kind:'directory',name:'公文',queryPermission:async()=> 'granted',
+  return {kind:'directory',name:'自訂目錄',queryPermission:async()=> 'granted',
     async *entries(){yield*Object.entries(items);},
     async getDirectoryHandle(name){if(items[name])return items[name];throw Object.assign(Error(),{name:'NotFoundError'});}};
 }
@@ -90,7 +90,7 @@ for(const legacy of [true,false])test('跨月限定同案，沿用原函及附�
   items[copy]=file(copy,'png');
   assert.ok((await read()).ok);
   items[copy]=file(copy,'different');
-  assert.equal((await read()).files[1],null);
+  assert.equal(atob((await read()).files[1].b64),'png');
 });
 test('同一案的新舊檔名均能沿用，部分補件仍保留原序號',async()=>{
   const c=context(),names=['1159900001_ATTACH1.pdf','1159900001_ATTACH2.pdf','1159900001_ATTACH3.pdf'];
@@ -133,7 +133,7 @@ test('原始檔名有 (1) 直接沿用，也可辨識同檔的 Chrome 副本',as
   delete items[name];
   assert.equal((await load([name])).files[1].name,copy);
   put(name,'different',Date.now());
-  assert.equal((await load([name])).files[1],null);
+  assert.equal(atob((await load([name])).files[1].b64),'different');
 });
 test('同名或改名後仍可處理本案',async()=>{
   const {load,labels}=savedCase();
@@ -187,9 +187,10 @@ test('草稿僅給本次新開的 Gmail 收取一次，未帶公文參數，無�
  vm.runInContext(read('ntpc-draft-worker'),c);
  assert.equal(c.GW_NTPC_WORK_BUSY.draft(),false);
  const receive=(m,s)=>new Promise(ok=>c.CH_DRAFT_RECEIVE(m,{id,frameId:0,...s},ok));
- let created,got,repeated,other;
+ let created,got,repeated,other,attempts=0;
  c.chrome.windows={getLastFocused:async()=>({id:1})};
  c.chrome.tabs={create:async entry=>{created=entry;return {id:3};},sendMessage:async(tab,m)=>{
+   if(++attempts<=80)throw Error('Receiving end does not exist');
    assert.equal(m.account,'teacher@demo.invalid');
    assert.equal(m.files,undefined);
    assert.equal(m.message,undefined);
