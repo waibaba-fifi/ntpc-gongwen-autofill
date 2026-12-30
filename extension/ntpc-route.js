@@ -17,9 +17,9 @@
       if (u.origin!==host || u.username || u.password || ![review,co].includes(u.pathname)) return null;
       const r=u.pathname===review;
       const fields=u.searchParams.getAll(r?'ACT_DATA':'CNO_CODE');
-      if (fields.length!==1 || u.searchParams.has(r?'CNO_CODE':'ACT_DATA')) return null;
+      if (new Set(fields).size!==1 || u.searchParams.has(r?'CNO_CODE':'ACT_DATA')) return null;
       const parts=r?fields[0].split('@').slice(1,-1).filter(x=>/^\d{10}$/.test(x)):fields;
-      if (parts.length!==1 || !/^\d{10}$/.test(parts[0])) return null;
+      if (new Set(parts).size!==1 || !/^\d{10}$/.test(parts[0])) return null;
       return {review:r,docNo:parts[0]};
     } catch {return null;}
   }
@@ -56,10 +56,11 @@
     const onHide=()=>{stopped=true;};
     win.addEventListener('pagehide',onHide,{once:true});
     try {
-      const href=win.location.href.split('#')[0], start=Date.now();
+      const start=Date.now();
       let job;
       while(true) {
-        if(stopped || !api.id || win.location.href.split('#')[0]!==href || Date.now()-start>=180000) return;
+        const page=identify(win.location.href);
+        if(stopped || !api.id || page?.docNo!==here.docNo || page.review!==here.review || Date.now()-start>=180000) return;
         const sameOpener=safeOpener(win,here.docNo);
         job=await send({type:'GWS_CLAIM',sameOpener,acceptsTrial:true});
         // Chrome 網址仍在切換時，背景入口只回 ok:false。同案來源可等待分頁就緒，不取得操作權。
@@ -68,18 +69,18 @@
       }
       if (job?.ok!==true || job.docNo!==here.docNo || (job.plan?.method==='陳核')!==here.review ||
           (job.trialOnly!==undefined && job.trialOnly!==true)) return;
+      if(!here.review)helper.begin?.(doc,job.nonce);
       const trialOnly=job.trialOnly;
       const prior=job.prior.slice(), nonce=job.nonce;
       let sequence=job.sequence;
       const active=()=>{
         const page=identify(win.location.href), now=Date.now();
         if (stopped || !api.id || now-job.startedAt>=180000 ||
-            page?.docNo!==job.docNo || page.review!==here.review ||
-            [...doc.querySelectorAll('input[type=password],dialog[open],[role=alertdialog]')].some(visible)) return false;
+            page?.docNo!==job.docNo || page.review!==here.review) return false;
         return true;
       };
       const ready=async()=>{
-        while(active() && [...doc.querySelectorAll('.k-overlay')].some(visible))
+        while(active() && [...doc.querySelectorAll('.k-overlay,input[type=password],dialog[open],[role=alertdialog]')].some(visible))
           await new Promise(resolve=>win.setTimeout(resolve,100));
         return active();
       };
@@ -105,18 +106,28 @@
         // 試跑到此為止。陳核的確定和會辦的 ready 都會正式送件。
         if (trialOnly && phase==='ready') return;
         if (here.review) {
-          const now=inspectReview(doc);
+          let now=inspectReview(doc);
+          while(!now && await ready()){
+            await new Promise(resolve=>win.setTimeout(resolve,100));
+            now=inspectReview(doc);
+          }
+          if(!active())return;
           if (!now || now.recipient.replace(/\s/g,'')!==step.recipient.replace(/\s/g,'')) return abort('changed');
           now.submit.click();
           return;
         }
-        if (!helper.execute(doc,job.plan,step)) return abort('changed');
+        let live=inspect();
+        while(live?.phase==='wait' && await ready()){
+          await new Promise(resolve=>win.setTimeout(resolve,100));
+          live=inspect();
+        }
+        if (!active() || !helper.execute(doc,job.plan,step)) return abort('changed');
         if (phase==='ready') return;
         if (phase==='reuse') prior.push(...step.choices);
         if (phase==='move') prior.push(choice);
         await new Promise(r=>win.setTimeout(r,100));
       }
-      if (!stopped || !doc.hidden) await abort('changed');
+      if (!stopped) await abort('changed');
     } finally {
       win.removeEventListener('pagehide',onHide);
     }

@@ -67,7 +67,7 @@
      return title && body && input;
    }
    for(let i=0;i<1440 && compose();i++){
-     if(locate() && (school() || /@/.test(doc.title)))break;
+     if(locate() && (school() || (i>=16 && school()===false)))break;
      await wait(125);
    }
    if(!school())return fail('account');
@@ -92,12 +92,16 @@
    title.value=message.title;
    title.dispatchEvent(new Event('input',{bubbles:true}));
    title.dispatchEvent(new Event('change',{bubbles:true}));
+   for(let i=0;i<1440 && compose() && (!locate() || !school());i++)await wait(125);
+   if(!valid())return fail('fields');
+   if(!title.value){title.value=message.title;title.dispatchEvent(new Event('input',{bubbles:true}));}
    body.focus();
    const text=doc.createElement('div');
    text.style.whiteSpace='pre-wrap';
    text.textContent=message.text;
    body.prepend(text,doc.createElement('br'));
    body.dispatchEvent(new Event('input',{bubbles:true}));
+   for(let i=0;i<1440 && compose() && (!locate() || !school());i++)await wait(125);
    if(!compose() || !school())return fail('changed');
    if(!input.isConnected)input=doc.querySelector('input[type=file][name=Filedata][multiple]');
    if(!input)return fail('fields');

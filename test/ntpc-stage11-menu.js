@@ -156,8 +156,9 @@ async function run() {
     f.press(get('.gw-sm-resume'));
     await flush();
     change(cells,head);
-    assert.deepEqual(f.validate(),{ok:false});
-    assert.deepEqual(f.messages[1],{type:'GWL_CANCEL',nonce:f.messages[0].nonce});
+    // 已明選同案沿用，清單顯示值重畫不代替 SPEED 決定能否執行。
+    assert.deepEqual(f.validate(),{ok:true});
+    assert.equal(f.messages.length,1);
     finish();
   }
   for(const bad of [
@@ -199,9 +200,8 @@ async function run() {
     f.trial().parentElement.open=true;
     f.press(f.trial());
     await flush();
-    assert.equal(f.validate(worker,undefined,{type:'GWL_STOP',code:'other'}),undefined);
-    assert.deepEqual(f.validate(worker,undefined,{type:'GWL_STOP',code:'identity'}),{ok:true});
-    assert.match(note.textContent,/識別碼.*未送件/);
+    assert.deepEqual(f.validate(worker,undefined,{type:'GWL_STOP',code:'other'}),{ok:true});
+    assert.match(note.textContent,/未能核對/);
     assert.equal(f.listeners.size,0);
     assert.equal(f.trigger.disabled,false);
     f.done();
@@ -277,7 +277,10 @@ async function run() {
     f.press(shadow.querySelector('.gw-sm-tpl'));
     await flush();
     assert.equal(f.opened,1);
-    f.item.tr.cells[5].textContent = '另一件示範主旨';
+    f.item.tr.cells[5].textContent = '同案主旨重畫';
+    f.doc.dispatchEvent(new f.w.Event('visibilitychange'));
+    assert.ok(host.isConnected);
+    f.item.tr.cells[4].querySelector('a').textContent = '1159900099';
     f.doc.dispatchEvent(new f.w.Event('visibilitychange'));
     assert.equal(host.isConnected,false);
     assert.equal(f.messages[1].type,'GWL_CANCEL');

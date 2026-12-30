@@ -69,7 +69,7 @@
      const candidates=new Set(targets);
      if(monthDir.entries)for await(const [name,node] of monthDir.entries())if(node.kind==='directory' && name.startsWith(no+'_'))candidates.add(name);
      for(const entry of candidates)try{folders.push({node:await monthDir.getDirectoryHandle(entry),path:'公文/'+month+'/'+entry});}
-     catch(e){if(e.name!=='NotFoundError')throw e;}
+     catch(e){if(e.name==='NotAllowedError')throw e;}
    }
    let reusePath;
    const reports=new Map();
@@ -79,7 +79,8 @@
      if(node.kind!=='file'||!good(name))continue;
      const exact=normal(name),key=slots.has(exact)?exact:bare(exact),slot=slots.get(key);
      if(slot===undefined)continue;
-     const file=await node.getFile();
+     const file=await node.getFile().catch(()=>null);
+     if(!file)continue;
      if(slot===historySlot){
        const prior=reports.get(folder.path),candidate={file,decided:decidedKeys.has(key)};
        if(file.size>0 && (!prior || latest(candidate,prior)<0))
@@ -89,7 +90,7 @@
      if(file.size>0){reusePath??=folder.path;pool[slot].push(file);}
    }
    reusePath??=[...reports].sort((a,b)=>latest(a[1],b[1]))[0]?.[0];
-   const report=reports.get(reusePath);
+   const report=[...reports.values()].sort(latest)[0];
    const files=[];
    for(const [index,all] of pool.entries()){
      const preferred=normal(index===0?labels.original:aliases[index][0]);
@@ -131,7 +132,7 @@
    for(let i=0;;i++){
      const actual=i?name.replace(/(\.[^.]+)$/, ' ('+i+')$1'):name;
      try{await target.getFileHandle(actual);continue;}
-     catch(e){if(e.name!=='NotFoundError')throw e;}
+     catch(e){if(e.name==='NotAllowedError')throw e;}
      const file=await target.getFileHandle(actual,{create:true});
      const stream=await file.createWritable({mode:'exclusive'});
      try{

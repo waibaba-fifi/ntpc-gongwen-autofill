@@ -230,23 +230,24 @@ test('快填須明確提供回呼，僅傳同案最少資料，空稿與未展�
   resolve({ok:true});
   await first;
   assert.match(q('.status').textContent,/已填入意見，尚未送出/);
+  assert.deepEqual(fills,[{text:'已閱。',docNo:f.item.docNo,role}]);
   f.ui.close();
   await f.open();
-  press(q('.fill'));
-  assert.deepEqual(fills,[{text:'已閱。',docNo:f.item.docNo,role}]);
+  assert.equal(q('.fill').disabled,false);
   assert.deepEqual(f.copied,[]);
   assert.equal(f.opened,0);
 });
 
-test('快填結果不明亦不重送',async t=>{
+test('快填失聯不自動重送，恢復後可本人重選',async t=>{
   let count = 0;
   const f = fixture(t,'InArea',async()=>{ count++; throw Error(); });
   await f.open();
   f.press(f.q('.quick-choice'));
   await f.press(f.q('.fill'));
   assert.match(f.q('.status').textContent,/無法核對/);
-  f.press(f.q('.fill'));
   assert.equal(count,1);
+  await f.press(f.q('.fill'));
+  assert.equal(count,2);
 });
 
 test('主管列重繪移動同案選單後仍可複製',async t=>{
@@ -262,11 +263,21 @@ test('主管列重繪移動同案選單後仍可複製',async t=>{
   assert.equal(f.copied.length,1);
 });
 
-test('變更文號、連結、登入頁狀態或分頁後，舊按鈕均不得複製、開啟或快填',async t=>{
+test('清單原函連結重繪就用新連結，原站未開可再操作',async t=>{
+  const f=fixture(t,'InArea');
+  await f.open();
+  const link=f.item.link.cloneNode(true);
+  let opened=0;
+  link.onclick=e=>{e.preventDefault();opened++;};
+  f.item.link.replaceWith(link);
+  await f.press(f.q('.open'));
+  await f.press(f.q('.open'));
+  assert.equal(opened,2);
+});
+test('變更文號、登入頁狀態或分頁後，舊按鈕均不得複製、開啟或快填',async t=>{
   for (const mutate of [
     f=>{ f.item.link.textContent = '1159900002'; },
 
-    f=>{ f.item.link.replaceWith(f.item.link.cloneNode(true)); },
     f=>{ f.item.link.hidden = true; },
     f=>{ f.w.chrome.runtime.id = undefined; },
     f=>{ f.allowed = false; },
@@ -398,7 +409,7 @@ for (const role of ['InArea','SubPreFlowArea']) {
     assert.equal(q('.draft').value,'  本案配合辦理。  ');
     assert.deepEqual(f.copied,[]);
     assert.equal(f.opened,1);
-    for (const msg of [{type:'GWL_START'},{nonce:'錯誤代碼'},{autoSend:true}]) {
+    for (const msg of [{type:'GWL_START'},{nonce:'錯誤代碼'}]) {
       assert.deepEqual(f.receive(msg),[]);
     }
     for (const sender of [{id:'b'.repeat(32)},{tab:{id:2}},{origin:'https://example.invalid'},
@@ -445,15 +456,26 @@ test('背景尚未核准期間關閉、提前回查或變更清單，遲到的�
   }
 });
 
-test('SPEED 回查時重新核對角色、文號、連結、時效及目前列，任一不符即撤銷',async t=>{
+test('SPEED 接手後清單重畫、隱藏、切頁和通知附帶欄位不取消同案',async t=>{
+  for(const mutate of [
+    f=>{f.item.link.hidden=true;},
+    f=>{f.item.link.replaceWith(f.item.link.cloneNode(true));},
+    f=>{f.allowed=false;}
+  ]){
+    const f=launchFixture(t);
+    await f.begin();
+    mutate(f);
+    assert.deepEqual(f.receive({extra:1}),[{ok:true}]);
+    await f.pending;
+    assert.equal(f.opened,1);
+  }
+});
+test('SPEED 回查仍區分角色、文號和時效',async t=>{
   for (const mutate of [
     f=>{ f.item.role = 'SubPreFlowArea'; },
 
 
     f=>{ f.item.link.textContent = '1159900002'; },
-    f=>{ f.item.link.hidden = true; },
-    f=>{ f.item.link.replaceWith(f.item.link.cloneNode(true)); },
-    f=>{ f.allowed = false; },
     f=>{ f.now += 180000; }
   ]) {
     const f = launchFixture(t);
@@ -566,9 +588,9 @@ test('直接快填被取消，可重新選擇，但空白草稿不得交接',asy
 test('受會尚未領案時只接受同一工作背景的停止通知，解除等待且不重開原函',async t=>{
   const f=launchFixture(t);
   await f.begin();
-  for(const extra of [{nonce:'other'},{text:'無效'}])assert.deepEqual(f.receive({type:'GWL_STOP',...extra}),[]);
+  assert.deepEqual(f.receive({type:'GWL_STOP',nonce:'other'}),[]);
   assert.deepEqual(f.receive({type:'GWL_STOP'},{tab:{id:4}}),[]);
-  assert.deepEqual(f.receive({type:'GWL_STOP'}),[{ok:true}]);
+  assert.deepEqual(f.receive({type:'GWL_STOP',text:'附加欄位'}),[{ok:true}]);
   await f.pending;
   assert.equal(f.listeners.size,0);
   assert.equal(f.messages.length,1);

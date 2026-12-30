@@ -55,12 +55,11 @@
     if (!Array.isArray(arr)) return [];
     return arr
       .map((g) => ({ name: String((g && g.name) || '').trim(), to: String((g && g.to) || '').trim() }))
-      .filter((g) => g.name || g.to)
-      .slice(0, 10);
+      .filter((g) => g.name || g.to);
   }
   function rawEmailGroups(arr) {
     if (!Array.isArray(arr)) return [];
-    return arr.map((g) => ({ name: String((g && g.name) || ''), to: String((g && g.to) || '') })).slice(0, 10);
+    return arr.map((g) => ({ name: String((g && g.name) || ''), to: String((g && g.to) || '') }));
   }
   // 所有本機與匯入的設定都經過相同的版別檢查，不使用舊版獨立記住的校網網址。
   const normalizeCreateUrl = ED.normalizeCreateUrl;
@@ -289,7 +288,8 @@
     target.focus({preventScroll:true});
     target.scrollIntoView({block:'center'});
   }
-  function touch() { dirty = true; $('#state-badge').textContent='尚未儲存'; setMsg('有修改還沒儲存。', ''); refreshSide(); }
+  let edits=0;
+  function touch() { edits++; dirty = true; $('#state-badge').textContent='尚未儲存'; setMsg('有修改還沒儲存。', ''); refreshSide(); }
 
   function renderRules(menu=ED.archiveMenu(cfg,catalog,cfg.classes)){
     renderRuleList($('#rule-list'),cfg.classRules,menu,false);
@@ -948,7 +948,12 @@
     try {
       selfSaving = true;
       const safe = ED.sanitizeConfig({...v,classProfiles:[...cfg.profiles.values()]});
+      const before=edits;
       await store.set(safe);
+      if(edits!==before){
+        setMsg('已儲存剛才的設定，後來的修改仍留在畫面。','');
+        return;
+      }
       cfg.gmailAccount = safe.gmailAccount || '';
       $('#gmail-account').value = cfg.gmailAccount;
       cfg.createUrl = safe.createUrl;
@@ -1032,8 +1037,8 @@
         const v = JSON.parse(r.result);
         // 只匯入個人常用名單，不替換職務、既有範本、檔號或轉寄群組。
         if (v?.kind === 'ntpc-contacts') {
-          if(Object.keys(v).length!==2 || !Array.isArray(v.contacts) || !v.contacts.length ||
-             v.contacts.some(row=>!row || Object.keys(row).some(k=>!['unit','parent','duty'].includes(k)) || !validSelection([row])))
+          if(!Array.isArray(v.contacts) || !v.contacts.length ||
+             v.contacts.some(row=>!row || !validSelection([row])))
             throw new Error('常用會辦名單格式不符，請核對人員及所屬單位。');
           const known=checkDuties(cfg.contacts);
           checkDuties(v.contacts);
@@ -1345,7 +1350,6 @@
   if ($('#add-emgrp')) {
     $('#add-emgrp').addEventListener('click', () => {
       if (!Array.isArray(cfg.emailGroups)) cfg.emailGroups = [];
-      if (cfg.emailGroups.length >= 10) { setMsg('最多可設定 10 組常用收件人群組', 'err'); return; }
       cfg.emailGroups.push({ name: '', to: '' });
       renderEmailGroups();
       touch();

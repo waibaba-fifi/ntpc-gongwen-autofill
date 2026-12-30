@@ -80,3 +80,11 @@ test('無效日期、時段逆序或候選衝突不使用主旨日期替代',()=
   assert.equal(event(['開會時間：116年6月12日','開會時間：116年6月13日']),null);
   verify(event(['會議時間：116年6月12日','地點：示範會場','地點：示範教室']),'20270612/20270613');
 });
+
+test('十二月原函列一月活動時使用翌年，明列年度仍優先',()=>{
+  const date='115年12月29日';
+  for(const [when,yr] of [['1月4日','2027'],['115年1月4日','2026']]){
+    const item=GW_NOTICE.calendar({date,subject:title,paragraphs:{說明:rows(['活動時間：'+when+'上午10時'])}});
+    assert.ok(new URL(item.url).searchParams.get('dates').startsWith(yr+'0104'));
+  }
+});

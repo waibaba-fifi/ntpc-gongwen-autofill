@@ -175,7 +175,7 @@ test('多頁判存 · 處理中不換頁，完成後僅提示下一批',async t=
   assert.equal(f.started.length,1);
 });
 
-test('核對窗預設全不勾選，篩選取消隱藏勾選，只快選純如擬',async t=>{
+test('篩選暫時排除隱藏列，清除搜尋可復原勾選，快選只作用於顯示列',async t=>{
   const f=fixture(t);
   f.batch().click();
   assert.equal(f.doc.querySelector('.gw-ntpc-archive-dialog'),null);
@@ -190,7 +190,11 @@ test('核對窗預設全不勾選，篩選取消隱藏勾選，只快選純如�
   f.cmd('all');
   assert.deepEqual(f.checked(),[true,true,true,false]);
   f.filter('乙類');
-  assert.deepEqual(f.checked(),[false,true,false,false]);
+  assert.deepEqual(f.checked(),[true,true,true,false]);
+  assert.match(f.q('#gw-bm-count').textContent,/已選 1/);
+  f.filter('');
+  assert.deepEqual(f.checked(),[true,true,true,false]);
+  f.filter('乙類');
   assert.equal(f.q('#gw-bm-only-ok').disabled,true);
   f.cmd('none');
   f.cmd('all');
@@ -261,7 +265,7 @@ test('單案獨立核對，預設不勾選，執行時按 Escape 也會停止後
   assert.equal(f.doc.querySelector('dialog,.gw-ntpc-archive-dialog'),null);
 });
 
-test('搭配歸檔核心，逐案核對回條；末筆僅有存檔訊息不視為歸檔成功，也不提供重送',async t=>{
+test('搭配歸檔核心，逐案核對回條；末筆僅有存檔訊息不視為歸檔成功，不自動重送，另開核對窗可重新選取',async t=>{
   const acts=[];
   function simulate(phase,item,context) {
     assert.equal(context.valid(),true);
@@ -294,8 +298,8 @@ test('搭配歸檔核心，逐案核對回條；末筆僅有存檔訊息不視�
   f.cmd('cancel');
   f.open();
   f.cmd('all');
-  // 新開核對窗時，已成功又回到待歸的案件可選，結果待查的第二案仍保留。
-  assert.deepEqual(f.checked(),[true,false,true,false]);
+  // 新開核對窗時，已成功又回到待歸的案件可選，核對後第二案可由本人重新選取。
+  assert.deepEqual(f.checked(),[true,true,true,false]);
   assert.equal(acts.length,6);
 });
 
@@ -380,7 +384,7 @@ test('每次執行前主動回讀來源，換案或變更不依賴排程刷新',
     f=>{ f.entries[0].tr.hidden=true; },
     f=>{ f.action.replaceWith(f.action.cloneNode(true)); },
     f=>{ f.tab.id='ctl00_MainPlace_bbtnHeadDeciWaitSend'; },
-    f=>{ f.tab.value='已決待發'; }
+    f=>{ f.tab.classList.remove('glossyButtonHover'); }
   ]) {
     const f=fixture(t);
     f.open();
@@ -406,10 +410,10 @@ test('僅承辦已決待歸掛載；更新不重複掛載，換頁、關閉設�
   assert.equal(f.batch(),null);
   f.w.GW_UI_BUTTONS.archive=true;
   f.ui.refresh();
-  f.tab.value='已決待發';
+  f.tab.id='ctl00_MainPlace_bbtnHeadDeciWaitSend';
   f.ui.refresh();
   assert.equal(f.batch(),null);
-  f.tab.value='已決待歸';
+  f.tab.id='ctl00_MainPlace_bbtnHeadDeciWaitFill';
   f.entries=[];
   f.ui.refresh();
   assert.equal(f.batch(),null);

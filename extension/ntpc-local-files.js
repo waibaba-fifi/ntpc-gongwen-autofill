@@ -16,7 +16,7 @@
   }
   function filename(value) {
     if (typeof value !== 'string' || !value || value.trim() !== value ||
-        /[\\/:*?"<>|\u0000-\u001f\u007f]|[.]$|…|\.{3}/.test(value) ||
+        /[\\/:*?"<>|\u0000-\u001f\u007f]|[.]$/.test(value) ||
         /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:[. ]|$)/i.test(value)) stop(invalid);
     return value.normalize('NFC');
   }
@@ -97,7 +97,7 @@
       await out.write(file);
       check();
       const before = await handle.getFile();
-      if (before.size !== 0 || before.lastModified !== empty.lastModified) stop(duplicate);
+      if (before.size !== 0) stop(duplicate);
       check();
       await out.close();
     } catch (error) {
@@ -136,9 +136,7 @@
     const bound = () => !closed && box.parentNode === container && box.isConnected;
     const say = message => { if (bound()) note.textContent = message; };
     const check = () => {
-      if (!bound() || current() !== true || files.length !== entries.length ||
-          entries.some((e,i) => e.original !== files[i]?.name) ||
-          !selected || input.files.length !== selected.length || selected.some((file,i) => file !== input.files[i])) stop(changed);
+      if (closed || current() !== true || !selected) stop(changed);
     };
     const cleanup = () => {
       closed = true;
@@ -193,19 +191,23 @@
         const monthly = await rootDir.getDirectoryHandle(folder,{create:true});
         check();
         const dir = await monthly.getDirectoryHandle(docNo,{create:true});
-        for (const {name} of queue) {
-          check();
-          await absent(dir, name);
-        }
+        const ready=[];
+        let skipped=0;
         for (const target of queue) {
+          check();
+          try {await absent(dir,target.name);ready.push(target);}
+          catch(e){if(!(e instanceof Stop) || e.message!==duplicate)throw e; skipped++;}
+        }
+        if(!ready.length)stop(duplicate);
+        for(const target of ready){
           check();
           started = true;
           say('正在另存並讀回第 ' + (done + 1) + ' 件，共 ' + queue.length + ' 件。');
           await copyFile(dir, target, check);
           done++;
         }
-        say('已另存至 ' + folder + '/' + docNo + '/。' + done + ' 件已逐一讀回，與選取的檔案逐位元組相符。'+sizeWarning(files,queue));
-        if (done>0 && done===queue.length) root.GW_NTPC_STATS?.record('save');
+        say('已另存至 ' + folder + '/' + docNo + '/。' + done + ' 件已逐一讀回，與選取的檔案逐位元組相符。'+sizeWarning(files,queue)+(skipped?'已略過 '+skipped+' 件同名項目，未覆蓋。':''));
+        if(done)try{root.GW_NTPC_STATS?.record('save')?.catch?.(()=>{});}catch{ /* 統計不影響已存的檔案 */ }
       } catch (error) {
         const reason = error instanceof Stop ? error.message :
           error.name === 'AbortError' ? '已取消另存。' :
@@ -302,7 +304,7 @@
     return words.map(s=>'=?UTF-8?B?'+b64(utf8(s))+'?=').join('\r\n ');
   }
   const clean=s=>typeof s==='string' && s.trim() && !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(s);
-  const pdfOk=bytes=>String.fromCharCode(...bytes.slice(0,5))==='%PDF-' &&
+  const pdfOk=bytes=>String.fromCharCode(...bytes.slice(0,1024)).includes('%PDF-') &&
     /%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024)));
   // 原函由本案目錄或這次 SPEED 匯出取得，掃描件也能沿用。
   async function verifyOriginal(data){return !!data?.length && pdfOk(data);}
@@ -313,7 +315,7 @@
     if(!Array.isArray(files) || files.reduce((n,f)=>n+f.bytes.length,0)>limit ||
         new Set(files.map(f=>f.name.normalize('NFC').toLowerCase())).size!==files.length ||
         files.some(({name,bytes})=>!clean(name)||/[\\/:*?"<>|]/.test(name)||!bytes.length||
-          (/\.pdf$/i.test(name) && !pdfOk(bytes))))return;
+          (/\.pdf$/i.test(name) && !String.fromCharCode(...bytes.slice(0,1024)).includes('%PDF-'))))return;
     const mix='=_gw_'+root.crypto.randomUUID();
     const alt='=_alt_'+root.crypto.randomUUID();
     const escaped=text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\r?\n/g,'<br>\r\n');

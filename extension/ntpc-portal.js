@@ -12,16 +12,25 @@
   function broker(tabs,editor,session=root.chrome?.storage?.session){
     const jobs=new Map();
     // session 只放單向摘要，瀏覽器關閉即消失。不以檔名相同替代來源核對。
+    const hash=async text=>{
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+    };
     async function verified(j,name,b64,remember){
       if(!session || typeof b64!=='string')return false;
-      const hash=async text=>{
-        const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
-        return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
-      };
       const key='gwPortal_'+await hash(JSON.stringify([j.no,j.post,name]));
-      const digest=await hash(b64);
-      if(remember){await session.set({[key]:digest});return true;}
-      return (await session.get(key))[key]===digest;
+      // 分段讀取也能在下次沿用。只記每段摘要，不把整份附件留在背景。
+      const size=partSize/3*4;
+      const parts=remember?j.parts.get(name):[];
+      if(remember){
+        parts.push(await hash(b64));
+        await session.set({[key]:parts.length===1?parts[0]:parts});
+        return true;
+      }
+      const prior=(await session.get(key))[key];
+      if(!Array.isArray(prior))return prior===await hash(b64);
+      for(let start=0;start<b64.length;start+=size)parts.push(await hash(b64.slice(start,start+size)));
+      return parts.length===prior.length && parts.every((v,i)=>v===prior[i]);
     }
     function finish(j){
       if(!jobs.delete(j.tab))return;
@@ -33,45 +42,59 @@
         if(ack?.id===j.id)await tabs.remove(j.tab);
       }).catch(()=>{});
     }
+    function touch(j){
+      clearTimeout(j.timer);
+      j.timer=setTimeout(()=>finish(j),600000);
+    }
     async function handle(m,sender){
       if(sender.frameId!==0 || !sender.tab?.id || !sender.documentId)return fail;
       if(m.type==='GW_PORTAL_OPEN'){
         if(!editor(sender) || !/^\d{10}$/.test(m.no) || !/^\d+[A-Z0-9]*$/i.test(m.post) ||
-           !/^[A-Z0-9_-]+$/i.test(m.token) || [...jobs.values()].some(j=>j.owner===sender.documentId))return fail;
+           !/^[A-Z0-9_-]+$/i.test(m.token))return fail;
+        for(const old of jobs.values())if(old.owner===sender.documentId)finish(old);
         const tab=await tabs.create({url:base,active:false});
         return new Promise(reply=>{
           const j={tab:tab.id,owner:sender.documentId,editor:sender.tab.id,reply,no:m.no,post:m.post,
-            id:crypto.randomUUID(),time:Date.now(),query:{post:m.post,token:m.token}};
+            id:crypto.randomUUID(),parts:new Map(),query:{post:m.post,token:m.token}};
           jobs.set(j.tab,j);
-          j.timer=setTimeout(()=>finish(j),600000);
+          touch(j);
         });
       }
       if(m.type==='GW_PORTAL_READ' || m.type==='GW_PORTAL_CLOSE' || m.type==='GW_PORTAL_REUSE'){
         const j=[...jobs.values()].find(job=>job.id===m.id);
         if(!j || !editor(sender) || sender.documentId!==j.owner || sender.tab.id!==j.editor ||
-           j.no!==m.no || Date.now()-j.time>=600000)return fail;
+           j.no!==m.no)return fail;
         if(m.type==='GW_PORTAL_CLOSE'){finish(j);return {ok:true};}
         if(!j.names?.includes(m.name))return fail;
+        touch(j);
         if(m.type==='GW_PORTAL_REUSE')return {ok:await verified(j,m.name,m.b64,false) && jobs.get(j.tab)===j};
         const res=await tabs.sendMessage(j.tab,{type:'GW_PORTAL_BYTES',name:m.name,id:j.id,offset:m.offset||0},{documentId:j.page});
         if(jobs.get(j.tab)!==j || !res?.ok || res.name!==m.name || typeof res.b64!=='string')return fail;
-        if(!m.offset && !res.more)await verified(j,m.name,res.b64,true).catch(()=>{});
+        if(!m.offset)j.parts.set(m.name,[]);
+        if(session && j.parts.has(m.name)){
+          if(res.more){
+            try{
+              j.parts.get(m.name).push(await hash(res.b64));
+            }catch{j.parts.delete(m.name);}
+          }else await verified(j,m.name,res.b64,true).catch(()=>{});
+        }
         return {ok:true,b64:res.b64,...(res.more?{more:true}:{})};
       }
       const j=jobs.get(sender.tab.id);
       if(!j || !here(sender.url) || sender.tab.url && !here(sender.tab.url) || !j.reply)return fail;
       if(m.type==='GW_PORTAL_HELLO'){
-        if(j.query && sender.url!==base)return fail;
+        if(j.query && !/^\/ntpc_sodatt\/(?:default\.aspx)?$/i.test(new URL(sender.url).pathname))return fail;
         const query=j.query;
         j.query=null;j.page=sender.documentId;
         return {ok:true,id:j.id,query};
       }
       if(m.type!=='GW_PORTAL_LIST' || m.id!==j.id || sender.documentId!==j.page)return fail;
-      j.names=Array.isArray(m.names)?m.names.filter(allowed):[];
-      if(!j.names.length){finish(j);return fail;}
-      clearTimeout(j.timer);
-      j.timer=setTimeout(()=>finish(j),Math.max(1,600000-(Date.now()-j.time)));
-      j.reply({ok:true,names:j.names,id:j.id,skipped:m.skipped||[]});j.reply=null;
+      const names=Array.isArray(m.names)?m.names:[];
+      j.names=names.filter(allowed);
+      const skipped=[...(m.skipped||[]),...names.filter(n=>typeof n==='string' && !allowed(n))];
+      if(!j.names.length && !skipped.length){finish(j);return fail;}
+      touch(j);
+      j.reply({ok:true,names:j.names,id:j.id,skipped});j.reply=null;
       return {ok:true};
     }
     tabs.onRemoved?.addListener(id=>{
@@ -84,12 +107,19 @@
     const map=new Map(),used=new Set(),urls=new Set();
     const validLink=a=>{
       try{
-        const u=new URL(a.getAttribute('href'),doc.baseURI);
-        if(!here(u) || u.hash || /(?:logout|delete|update|save|login)/i.test(u.pathname))return null;
+        // 結果列用 PostBack 當 href，實際檔案由 onclick 的 window.open 開啟。
+        // 只取字串網址，沿用同站下載，不執行腳本或重送表單。
+        const open=(a.getAttribute('onclick')||'').match(/\bwindow\.open\s*\(\s*(['"])(.*?)\1\s*[,)]/i);
+        const href=open?.[2]||a.getAttribute('href');
+        if(!href || href.startsWith('#'))return null;
+        const u=new URL(href,doc.baseURI);
+        u.hash='';
+        if(!here(u) || /\/(?:logout|delete|update|save|login)(?:[./]|$)/i.test(u.pathname))return null;
         return u;
       }catch{return null;}
     };
-    for(const a of doc.querySelectorAll('a[href]')){
+    const links='a[href],a[onclick],button[onclick],input[onclick]';
+    for(const a of doc.querySelectorAll(links)){
       if(!a.getClientRects().length || a.closest('[hidden],nav,footer,[aria-disabled=true]'))continue;
       const u=validLink(a);
       const row=a.closest('tr,li');
@@ -108,9 +138,11 @@
     }
     // 其餘無法直接下載的列留在原站，已取得的連結仍逐件處理。
     map.skipped=[];
-    for(const tr of doc.querySelectorAll('tr')){
-      if(!tr.getClientRects().length || [...tr.querySelectorAll('a[href]')].some(a=>urls.has(a.href)))continue;
-      const name=Array.from(tr.querySelectorAll(':scope > td'),td=>td.textContent.trim()).find(allowed);
+    for(const tr of doc.querySelectorAll('tr,li')){
+      // PostBack 的 href 不是檔案網址，缺件清單必須和取檔使用相同的連結。
+      if(!tr.getClientRects().length || [...tr.querySelectorAll(links)].some(a=>urls.has(validLink(a)?.href)))continue;
+      const name=Array.from(tr.querySelectorAll(':scope > td,a,button'),td=>td.textContent.trim())
+        .find(n=>allowed(n) || /^[^/\\:*?"<>|]+\.[a-z0-9]{1,12}$/i.test(n));
       if(name)map.skipped.push(name);
     }
     return map;
@@ -133,11 +165,7 @@
     const data=new Uint8Array(await r.arrayBuffer());
     if(!data.length || r.status===206 && r.headers.get('content-range')!=='bytes 0-'+(data.length-1)+'/'+data.length)return fail;
     const head=String.fromCharCode(...data.subarray(0,1024));
-    if(/^\s*<(?:!doctype|html|form|script)/i.test(head) || /\.pdf$/i.test(name) && !head.includes('%PDF-') ||
-       /\.(docx|xlsx|pptx|od[tsp]|zip)$/i.test(name) && !head.startsWith('PK') ||
-       /\.(doc|xls|ppt)$/i.test(name) && !head.startsWith('\xd0\xcf\x11\xe0') ||
-       /\.png$/i.test(name) && !head.startsWith('\x89PNG') ||
-       /\.jpe?g$/i.test(name) && !head.startsWith('\xff\xd8'))return fail;
+    if(/^\s*<(?:!doctype|html|form|script)/i.test(head))return fail;
     file.data=data;
     return part(file,name,0);
   }
@@ -153,13 +181,20 @@
     });
     const list=(names,skipped=[])=>api.sendMessage({type:'GW_PORTAL_LIST',id:task.id,names,skipped});
     const initial=scan(doc);
-    if(task.query){
+    for(let i=0;task.query && !initial.size;i++){
+      if(i>=2727)return list([]);
+      if(touched)return list([]);
       const form=doc.querySelector('form#frmMain');
-      const post=form?.querySelector('input#txtQueryPostCode[type=text]');
-      const token=form?.querySelector('input#txtQueryToken[type=text]');
-      const button=form?.querySelector('#btnClick[type=button]');
-      if(doc.URL!==base || !form || form.method!=='post' || !here(form.action) || !post || !token || post.value ||
-         token.value || button?.value?.trim()!=='查詢' || button.disabled || initial?.size)return list([]);
+      const post=form?.querySelector('input#txtQueryPostCode');
+      const token=form?.querySelector('input#txtQueryToken');
+      const button=form?.querySelector('#btnClick');
+      if(!form || !post || !token || !button || button.disabled){
+        if(scan(doc).size)break;
+        if(doc.readyState==='complete' && !doc.querySelector('[aria-busy=true]') && /查無資料|驗證碼錯誤|附件已過期/.test(doc.body?.innerText||''))return list([]);
+        await delay(220);continue;
+      }
+      if(!here(doc.URL) || form.method!=='post' || !here(form.action) ||
+         button.hasAttribute('formaction') && !here(button.formAction))return list([]);
       post.value=task.query.post;token.value=task.query.token;task.query=null;
       button.click();
     }
@@ -167,9 +202,9 @@
     for(let i=0;i<2727;i++){
       if(touched)return list([]);
       const result=scan(doc);
-      if(result?.size && !doc.querySelector('[aria-busy=true]')){
-        const key=result.size;
-        if(key===last || doc.readyState==='complete' && !result.skipped.length){
+      if((result?.size || result?.skipped.length) && !doc.querySelector('[aria-busy=true]')){
+        const key=JSON.stringify([[...result].map(([n,v])=>[n,v.url]),result.skipped]);
+        if(key===last){
           api.onMessage.addListener((m,s,reply)=>{
             if(touched || s.id!==api.id || s.tab || m?.type!=='GW_PORTAL_BYTES' || m.id!==task.id)return false;
             read(result.get(m.name),m.name,doc,m.offset).then(reply,()=>reply(fail));return true;
@@ -177,7 +212,10 @@
           return list([...result.keys()],result.skipped);
         }
         last=key;
-      }else last=null;
+      }else{
+        last=null;
+        if(!doc.querySelector('[aria-busy=true]') && /查無資料|查無符合|無符合條件的資料|驗證碼錯誤|附件已過期/.test(doc.body?.innerText||''))return list([]);
+      }
       await delay(220);
     }
     return list([]);

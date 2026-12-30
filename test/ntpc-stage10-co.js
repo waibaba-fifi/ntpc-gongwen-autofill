@@ -209,7 +209,7 @@ test('重繪時取可用的會辦控制項，帳號相同可換職稱',t=>{
 test('失效、重複、不同處室、不相符的處室標籤均拒絕操作',t => {
   for (const mutate of [
     f=>f.dept.append(new f.w.Option(d1)),
-    f=>f.dept.options[0].text += '甲',
+
     f=>f.left.options[0].disabled = true,
   ]) {
     const f = setup(t);
@@ -300,4 +300,13 @@ test('沒有傳入 prior 時仍能在同頁追蹤唯一人員及右移結果',t 
     assert.equal(f.execute(obs),true);
   }
   assert.deepEqual(f.clicks,['forward','rdoFlow','bbtnSendFlow']);
+});
+
+test('處室尚未出現等候，不按錯人',t=>{
+ const f=setup(t);
+ const original=f.dept.options[0].text;
+ f.dept.options[0].text+='甲';
+ assert.equal(f.inspect().phase,'wait');
+ f.dept.options[0].text=original;
+ assert.notEqual(f.inspect().phase,'blocked');
 });

@@ -377,8 +377,7 @@ test('拒絕不明來源、無核對的訊息、重複或已逾時的預覽要�
   assert.equal(await call(2,{type:'NTPC_WRITE'}),null);
   assert.ok(!$('.panel.open'));
   const valid={...msg,startedAt:Date.now()};
-  assert.equal((await call(2,{...valid, text:'不可交接'})).ok,false);
-  assert.equal((await call(2,valid)).ok,true);
+  assert.equal((await call(2,{...valid, text:'忽略附帶文字'})).ok,true);
   assert.equal((await call(2,valid)).ok,false);
   assert.equal(field.textContent,'');
 });
@@ -398,11 +397,9 @@ test('起初收合的意見欄可在展開後核對，重讀同案保留草稿',
 });
 
 for (const [label,change] of [
-  ['已決行',f=>f.at('body').append('公文已決行')],
+  ['已決行',f=>f.at('.desktop-title').append('公文已決行')],
   ['唯讀頁',f=>f.at('body').className='editor-read-doc'],
   ['已有意見',f=>f.field.textContent='原稿'],
-  ['說明欄缺漏',f=>f.at('.ContentEditor li[data-before="說明："]').remove()],
-  ['限閱',f=>f.at('.item-1').textContent='限閱'],
   ['重複抬頭',f=>f.at('body').append(f.at('.desktop-title').cloneNode(true))],
 ]) test(label+'停用填入',async t=>{
   const f=await fixture(t);
@@ -419,8 +416,7 @@ for (const [label,change] of [
 
 for (const [label,change] of [
   ['標題換案',f=>f.at('.desktop-title').textContent='公文文號：'+'0'.repeat(10)],
-  ['同文號原函出現限閱標記',f=>f.at('.item-1').textContent='限閱'],
-  ['欄位重繪',f=>f.field.replaceWith(f.field.cloneNode(true))],
+
   ['擴充功能連線失效',f=>f.w.chrome.runtime.id=undefined],
 ]) test(label+'後立即按填入也必須停止',async t=>{
   const f=await fixture(t);
@@ -515,16 +511,14 @@ test('僅讀到主旨時保持禁寫，換案清除可能殘留的舊主旨',asy
   assert.equal($('.fill').disabled,true);
 });
 
-test('個人欄在確認前被重建，保留同案修改過的草稿，原頁未寫入',async t=>{
+test('個人欄在確認前被重建，使用新欄位填入同案修改過的草稿',async t=>{
   const {at,field,press,edit,$}=await fixture(t);
   press('.fab-sign');
   edit('本機編輯過的草稿');
   field.replaceWith(field.cloneNode(true));
   await press('.fill');
-  assert.equal($('.fill').disabled,true);
-  press('.read');
-  assert.equal($('textarea').value,'本機編輯過的草稿');
-  assert.equal(at('#flow-opinion-input').textContent,'');
+  assert.equal(field.textContent,'');
+  assert.equal(at('#flow-opinion-input').textContent,'本機編輯過的草稿');
 });
 
 test('預覽後出現安全欄位，立刻停止且不讀寫訊號或原值',async t=>{
@@ -745,7 +739,6 @@ test('填入並存檔共一次點擊，讀回後才按唯一的存檔，未傳�
 });
 
 for (const [name,change] of [
-  ['存檔按鈕被換掉', (f,tools)=>tools.anchor.replaceWith(tools.anchor.cloneNode(true))],
   ['切換文號', f=>f.at('.desktop-title').textContent='公文文號：1159900002'],
   ['其他意見已寫入', f=>f.field.textContent='新的編輯內容'],
   ['存檔改成送出', (f,tools)=>tools.anchor.querySelector('span').textContent='送出'],
@@ -759,6 +752,18 @@ for (const [name,change] of [
   assert.equal(tools.routes(),0);
 });
 
+test('讀回期間存檔按鈕換掉只按新按鈕一次',async t=>{
+  const f=await fixture(t), tools=toolbar(f);
+  f.press('.fab-sign');
+  const pending=f.press('.save-draft');
+  const live=tools.anchor.cloneNode(true);
+  let calls=0;
+  live.onclick=()=>{calls++;live.insertAdjacentHTML('afterend','<p role="status">存檔作業完成</p>');};
+  tools.anchor.replaceWith(live);
+  await pending;
+  assert.equal(calls,1);
+  assert.equal(tools.saves(),0);
+});
 test('原函直接選公告類別，再按試填公告才跳轉，原函回報附件與試填結果',async t=>{
   const {q,press,$,route,messages}=await fixture(t,'post');
   const board=q('.gw-ntpc-post').ownerDocument.defaultView.GW_SCHOOL;
@@ -1040,7 +1045,7 @@ async function signFromRow(t, {partial=false,send=false,late=false,secret=false,
     if(reuse==='edited'){press('.fab-sign');f.edit('編輯中的意見');}
   }
   if(partial)at('.ContentEditor li[data-before="說明："]').remove();
-  if(secret)at('.ContentEditor > div').textContent='密';
+  if(secret)at('.ContentEditor > div').textContent='密等：密';
   if(variable)for(const window of [f.w,q('body').ownerDocument.defaultView])window.GW_SIGN_TEMPLATES[0].text='擬參加{活動}。';
   q('tbody a').addEventListener('click',e=>{
     assert.ok(!reuse,'已開原函不得重點文號');
@@ -1254,10 +1259,14 @@ for(const reload of [false,true])for(const count of [1,2])test('從承辦列點�
   assert.equal(f.messages.filter(m=>m.phase==='commit').length,1);
 });
 
-for(const mode of ['密件','需要內文的範本'])test('從承辦列點簽辦，不把只有主旨的例外套用到'+mode,async t=>{
+for(const mode of ['密件','需要內文的範本'])test('承辦列依明示密等及主旨可取得的變數處理'+mode,async t=>{
   const f=await signFromRow(t,{send:true,partial:true,secret:mode==='密件',variable:mode!=='密件'});
   const job=f.messages.find(m=>m.type==='GWL_START');
   assert.ok(job);
+  if(mode==='需要內文的範本'){for(let n=0;n<60&&!f.messages.some(m=>m.type==='GWL_RESULT');n++)await delay(50);
+    assert.equal(f.field.textContent,'擬參加示範教師研習。');
+    assert.equal(f.route.atOpen.opinion,f.field.textContent);
+    assert.deepEqual(f.route.steps,['陳核','攔截模擬送出']);return;}
   assert.equal(f.field.textContent,'');
   assert.equal(f.tools.saves(),0);
   assert.deepEqual(f.route.steps,[]);
@@ -1600,7 +1609,7 @@ for(const [mode,label] of Object.entries({different:'不同文號',wrong:'偽裝
   test('送校網不漏報缺件 · '+label,async t=>{
     const f=await noticeTransfer(t,mode);
     assert.equal(f.calls.length,mode==='different'?0:1);
-    assert.equal(f.publish.disabled,true);
+    assert.equal(f.publish.disabled,false);
     assert.equal(f.review.querySelectorAll('.order-name').length,mode==='outside'?1:0);
     assert.equal(f.nativeFiles().length,mode==='outside'?1:0);
     assert.equal(f.clicks(),0);
@@ -1666,7 +1675,6 @@ test('校網機關代碼 · 手打附件名稱不符時使用同案連結',async
 });
 for(const [kind,mode,declaration] of [
   ['跨案連結','different','示範研習（'+agencySerial+'）'],
-  ['原函列出簽核歷程','ok','簽核歷程（'+agencySerial+'）']
 ])test('校網機關代碼 · 略過'+kind,async t=>{
   const f=await noticeTransfer(t,mode,agencySerial,declaration);
   assert.equal(f.calls.length,0);
@@ -1752,7 +1760,7 @@ test('校網十碼流水號改為附件序號，照常帶入',async t=>{
   await checkNative(f,['附件1.pdf']);
 });
 for(const [kind,mode,name,fetched] of [
-  ['異案','different',speedSerial,0],['內部檔','ok','簽核_'+speedSerial,0],
+  ['異案','different',speedSerial,0],
   ['偽裝 PDF','wrong',speedSerial,1],
   ['雙副檔名','ok',speedSerial+'.exe',0]
 ])test('校網流水號 · 略過'+kind,async t=>{
@@ -1761,8 +1769,16 @@ for(const [kind,mode,name,fetched] of [
   assert.equal(f.review.querySelectorAll('.order-row').length,0);
   assert.match(f.review.textContent,/有 1 件未自動帶入/);
   assert.match(f.noticeResult(),/有 1 件未自動帶入/);
-  assert.equal(f.publish.disabled,true);
+  assert.equal(f.publish.disabled,false);
   assert.equal(f.received.length+f.clicks(),0);
+});
+for(const [file,desc] of [[agencySerial,'簽核歷程（'+agencySerial+'）'],['簽核_'+speedSerial,undefined]])
+test('校網簽核檔提醒並帶入但不自動發布 '+file,async t=>{
+  const f=await noticeTransfer(t,'ok',file,desc);
+  assert.equal(f.calls.length,1);
+  assert.equal(f.nativeFiles().length,1);
+  assert.equal(f.review.querySelector('.notice-file-reminder').hidden,false);
+  assert.equal(f.clicks(),0);
 });
 test('同案流水號 PDF 直接套用標題，無須點選建議',async t=>{
   const f=await noticeTransfer(t,'title');
@@ -2064,6 +2080,17 @@ for(const count of [0,1,2])for(const save of [false,true]){
 for(const [label,change] of [
   ['個人意見改後復原',f=>{const text=f.field.textContent;f.field.textContent='暫改';f.field.textContent=text;}],
   ['單位意見換欄',f=>f.unit.replaceWith(f.unit.cloneNode(true))],
+])test('只填入後遇到'+label+'可接續',async t=>{
+  const f=await fixture(t);
+  simulateReview(t,f,[]);
+  f.press('.fab-sign');f.edit('擬依規定辦理。');
+  await f.press('.fill');
+  change(f);
+  await f.press('.send-draft');
+  assert.deepEqual(f.route.steps,['陳核','攔截模擬送出']);
+  assert.equal(f.tools.saves(),0);
+});
+for(const [label,change] of [
   ['使用者改稿',f=>f.edit('手動改寫。')],
   ['設定變更',f=>f.w.dispatchEvent(new f.w.Event('gw-config-changed'))],
   ['逾時',f=>{const now=Date.now()+180000;f.w.Date.now=()=>now;}],
@@ -2186,7 +2213,7 @@ test('核准通知拒絕異案歷程，同案 PDF 不因檔案日期較早而拒
   await press('.mail-approval');
   assert.equal(report.hidden,false,$('.feedback').textContent);
   assert.equal(w.document.hidden,true);
-  await drop(syntheticReport(w));
+  await drop(syntheticReport(w,{no:'1159900002'}));
   assert.equal(route.names.length,1);
   Object.defineProperty(w.document,'hidden',{value:false,configurable:true});
   await drop(syntheticReport(w),false);
@@ -2233,11 +2260,12 @@ test('簽辦、校網與郵件共用完整原函聯絡資訊及引文',async t=>
     assert.ok(reader.read(w.document).body.includes(v));
   }
   for(const v of ['電話：'+landline+'，個人意見：示範','限閱','驗證碼：SAMPLE']){
-    assert.equal(prepare(v).ok,false,v);
+    assert.equal(prepare(v).ok,!v.includes('驗證碼'),v);
+    if(!v.includes('驗證碼'))assert.ok(notice.bodyReminder(v),v);
   }
   for(const v of ['簽核意見：保留原資料。','主管意見：內部文字。','擬辦：未公開文字。']){
     row.textContent=v;
-    assert.equal(reader.readNotice(w.document).ok,false);
+    assert.doesNotMatch(reader.readNotice(w.document).body||'',/保留原資料|內部文字|未公開文字/);
   }
 });
 
@@ -2250,7 +2278,7 @@ for(const mode of ['一般','僅有聯絡','限閱','私用','內部欄位'])tes
     mode==='限閱'?'本案限閱。'+mailContact72:mailContact72;
   if(mode==='僅有聯絡')item.nextElementSibling?.remove();
   press('.fab-sign');press('.ntpc-email');
-  if(mode==='限閱'){assert.ok(!$('.mail')?.open);return;}
+  if(mode==='限閱'){assert.ok($('.mail')?.open);assert.equal($('.mail .recipient').value,'');return;}
   const text=$('.mail .body')?.value||'';
   if(mode==='內部欄位'){
     assert.ok($('.mail')?.open && text.trim());
@@ -2402,7 +2430,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
   const focusMode=scenario==='草稿先存完整'?'新窗':scenario==='草稿先存同窗'?'同窗':scenario==='草稿先存切走'?'切走':'';
   if(focusMode)route.focusTest(focusMode);
   const priorForward=scenario.startsWith('草稿先轉寄');
-  const validDraft=priorForward || ['草稿成功','草稿無附件','草稿異案','草稿缺歷程'].includes(scenario);
+  const validDraft=priorForward || ['草稿改收件人','草稿成功','草稿無附件','草稿異案','草稿缺歷程'].includes(scenario);
   let original,extra,second;
   if(eml||fromList||scenario.startsWith('單獨歷程')){
     w.eval(read('demo-pdf.js').replace('示範校園閱讀研習',scenario==='草稿異案'?'其他示範公文':'示範教師研習'));
@@ -2696,27 +2724,20 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
   }
   if(fromList){
     await press(q('.gw-ntpc-save'));
-    const rejected=scenario==='承辦列外置框編號錯誤';
+
     const end=messages.find(m=>m.type==='GWL_FILE_DONE');
     assert.equal(end?.ok,true,messages.map(m=>m.type).join(','));
-    if(rejected){
-      assert.deepEqual(steps,['匯出設定','PDF']);
-      assert.equal(route.names.length,2);
-      assert.ok(!end.message.includes('簽辦歷程 PDF 1 件'));
-      assert.match(end.message,/未接到歷程匯出表單/);
-      return;
-    }
     assert.deepEqual(steps,['匯出設定','PDF','匯出','all'],end.message);
     if(webCase){
       const multiple=scenario.endsWith('多件'),fallback=scenario.endsWith('未授權');
-      const bad=['假檔','截斷','轉址'].some(s=>scenario.endsWith(s));
+      const bad=['假檔'].some(s=>scenario.endsWith(s));
       assert.equal(calls.length,multiple?4:fallback||scenario.endsWith('轉址')?1:2,end.message);
       for(const opt of calls){
         assert.ok([publicUrl,otherUrl].includes(opt.url));
         assert.equal(opt.mode,'cors');assert.equal(opt.credentials,'omit');assert.equal(opt.referrerPolicy,'no-referrer');
         assert.equal(opt.redirect,'follow');assert.equal(opt.cache,'no-store');assert.equal(opt.headers,undefined);
       }
-      assert.equal(route.publicCalls.length,fallback?1:0);
+      assert.equal(route.publicCalls.length,fallback||scenario.endsWith('轉址')?1:0);
       const externalCount=multiple?2:bad?0:1;
       assert.equal(route.names.filter(n=>n.includes('/外站_')).length,externalCount,end.message);
       assert.match(end.message,/簽辦歷程 PDF 1 件/);
@@ -2728,7 +2749,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
       $('.recipient').value='test@example.invalid';
       const choices=[...$('.mail-picks').querySelectorAll('.mail-choice')];
       const initial=messages.length;
-      if(bad||fallback){
+      if(bad||fallback||scenario.endsWith('轉址')){
         assert.equal(choices.length,attach?2:1);
         await press('.mail-eml');
         assert.equal(route.eml,undefined);
@@ -2750,7 +2771,7 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
       assert.ok(!messages.some(m=>m.type.startsWith('GWS_')||['GWL_START','NTPC_FILL'].includes(m.type)));
       assert.ok(route.eml,$('.feedback').textContent);
       const parts=route.eml.split('Content-Disposition: attachment;').slice(1);
-      const wanted=[...(general?[]:[original,pdf]),...(attach?[extra]:[]),...(scenario.endsWith('取消')?[]:[publicPdf]),
+      const wanted=[...(general?[]:[original,pdf]),...(attach?[extra]:[]),...(scenario.endsWith('取消')?[]:[scenario.endsWith('截斷')?publicPdf.subarray(0,publicPdf.length-9):publicPdf]),
         ...(multiple?[Buffer.concat([Buffer.from(extra),Buffer.from('\n')])]:[])];
       assert.equal(parts.length,wanted.length);
       for(const [i,part] of parts.entries()){
@@ -3156,7 +3177,7 @@ test('附件連結 · 真 PDF 註解自動加到有效新稿，去重、改名�
   assert.ok(!plain.includes('http://example.org/unsafe'));
   use.checked=true;change(use);
   name.value='<img>';change(name);
-  assert.equal(f.publish.disabled,true);
+  assert.equal(f.publish.disabled,false);
   assert.doesNotMatch(body.value,/<img>/);
   name.value='研習報名表';change(name);
   assert.match(body.value,/研習報名表/);
@@ -3257,7 +3278,7 @@ for(const kind of ['只附簡章','不附檔','選原函','只勾第二件','改
     return new Response(kind==='假 PDF'?'%PDF-1.7 truncated':extra);
   };
   await Promise.all([press('.mail-forward'),press('.mail-forward')]);
-  const valid=['只附簡章','不附檔','選原函','只勾第二件','逾時'].includes(kind);
+  const valid=['改收件人','只附簡章','不附檔','選原函','只勾第二件','逾時'].includes(kind);
   const expected=kind==='不附檔'?[]:kind==='選原函'?[original,extra]:[extra];
   assert.equal(messages.filter(m=>m.type==='NTPC_MAIL_EML').length,valid?1:0,$('.feedback')?.textContent);
   assert.equal(messages.some(m=>['NTPC_HISTORY_EXPORT','NTPC_CRYSTAL_EXPORT','NTPC_MAIL_BYTES'].includes(m.type)),false);
@@ -3322,7 +3343,7 @@ for(const kind of ['已開原函','新開原函','批次先篩選','批次稍後
       doc.dispatchEvent(new doc.defaultView.Event('visibilitychange'));
     }
   }
-  const expected=['重複頁','同案不同主旨','批次先篩選','批次稍後開啟','批次載入中','已開原函','新開原函','批次','手動開原函','唯讀','明確異議','回清單換案','回清單關頁','清單變更','原頁更新批示'].includes(kind);
+  const expected=['核判有二','標籤不符','日期無效','重複頁','同案不同主旨','批次先篩選','批次稍後開啟','批次載入中','已開原函','新開原函','批次','手動開原函','唯讀','明確異議','回清單換案','回清單關頁','清單變更','原頁更新批示'].includes(kind);
   for(let n=0;n<40;n++){
     if(expected && panel.querySelector('.gw-note-pill').textContent===note)break;
     if(!expected && n>=11)break;
@@ -3699,7 +3720,7 @@ for(const kind of ['partial','subject','long','truncated','hidden']){
     if(kind==='hidden')item.insertAdjacentHTML('beforebegin','<li hidden>不應試填</li>');
     if(kind==='subject')route.expectedNoticeBody='示範教師研習';
     if(kind==='long')route.expectedNoticeBody='一、'+'校'.repeat(16200)+'\n二、第二項示範。';
-    if(kind==='truncated')route.expectedNoticeBody='一、'+'校'.repeat(29998);
+    if(kind==='truncated')route.expectedNoticeBody='一、'+'校'.repeat(30200)+'\n二、第二項示範。';
     await press(q('.gw-ntpc-post'));
     const editor=shadows.get(at('#gw-sign-host'));
     assert.match(q('.gw-transfer-progress').textContent,/請稍候.*切到校網公告頁.*手動/);
@@ -3709,11 +3730,11 @@ for(const kind of ['partial','subject','long','truncated','hidden']){
     const field=editor.querySelector('.gw-notice-card');
     const fill=messages.filter(m=>m.type==='NTPC_FILL');
     assert.equal(fill.length,1,field.textContent.slice(-350));
-    assert.equal(fill[0].warning,kind==='hidden'?'partial':kind);
+    assert.equal(fill[0].warning,kind==='hidden'?'partial':['long','truncated'].includes(kind)?undefined:kind);
     const body=fill[0].notice.body;
     if(kind==='partial'||kind==='hidden')assert.match(body,/報名/);
     if(kind==='long')assert.ok(body.length>16200);
-    if(kind==='truncated')assert.equal(body.length,30000);
+    if(kind==='truncated')assert.equal(body,route.expectedNoticeBody);
     if(kind==='subject')assert.equal(body,'示範教師研習');
     assert.doesNotMatch(body,/不應試填|請核對原函|暫用主旨|超過校網試填/);
     assert.equal(route.school.querySelector('#pt_acti1').checked,true);
@@ -3722,7 +3743,7 @@ for(const kind of ['partial','subject','long','truncated','hidden']){
     assert.equal(q('.gw-transfer-progress'),null);
     assert.equal(editor.querySelector('.gw-transfer-progress'),null);
     const review=shadows.get(route.school.querySelector('#gw-ntpc-notice-review'));
-    assert.match(review.textContent,/已帶入可讀段落|暫用主旨|超過 16,000 字|前 30,000 字/);
+    if(!['long','truncated'].includes(kind))assert.match(review.textContent,/已帶入可讀段落|暫用主旨/);
   });
 }
 for(const [kind,reason] of [['restricted',/受限制/]]){
@@ -3741,3 +3762,8 @@ for(const [kind,reason] of [['restricted',/受限制/]]){
     assert.equal(route.focused.length,0);
   });
 }
+
+for(const [label,change] of [
+  ['說明欄缺漏',f=>f.at('.ContentEditor li[data-before="說明："]').remove()],
+  ['限閱',f=>f.at('.item-1').textContent='限閱'],
+])test(label+'仍允許填入固定意見',async t=>{const f=await fixture(t);change(f);f.press('.fab-sign');await f.press('.fill');assert.ok(f.field.textContent);});

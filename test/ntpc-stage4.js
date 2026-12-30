@@ -117,7 +117,7 @@ test('保留自訂內容及前導零，舊設定不能啟用送件或發布', ()
   ctx.GW_APPLY_CONFIG({ ...raw, classes: [] });
   ctx.GW_APPLY_CONFIG({ templates: [{ label: '', text: '' }] });
   assert.equal(ctx.GW_FILE_CLASSES.length, 0);
-  assert.equal(ctx.GW_SIGN_TEMPLATES[0].text, '擬陳閱。');
+  assert.equal(ctx.GW_SIGN_TEMPLATES[0].text,ctx.GW_EDITION.defaults.templates[0].text);
 });
 
 test('安裝只開本機設定，更新與背景啟動不續辦，所有未開放操作均拒絕', async () => {
@@ -772,7 +772,7 @@ test('會辦選取核對處室、完整帳號及人員，避免重複或混淆�
     assert.equal(valid([{...a,unit}]),false);
     assert.equal(valid([{...a,parent:unit,unit:'示範處'}]),false);
   }
-  assert.equal(valid([{...a,unit:'錯_人員'}]),false);
+  assert.equal(valid([{...a,unit:'錯_人員'}]),true);
   for (const invalid of [null, [a,a], [a,qualified], [qualified,a], [a,{...a,parent:'測試處'}],
     [qualified,{...qualified,unit:'zz0001_示範人員乙'}]]) assert.equal(valid(invalid),false);
 });
@@ -1030,7 +1030,7 @@ test('舊版分類僅留給原校，未授權或找不到公告模組仍保留�
   assert.equal(ed.schoolTopic('示範研習'),'training');
   assert.equal(ed.schoolTopic('示範比賽'),'contest');
   for(const url of ['https://ntpc.edu.tw','https://*.ntpc.edu.tw','https://fake.ntpc.edu.tw.example.org',
-    'http://demo.ntpc.edu.tw','https://demo.ntpc.edu.tw/platform/home.php?category=demo']){
+    'http://demo.ntpc.edu.tw','https://demo.ntpc.edu.tw/platform/home.php?token=test']){
     assert.equal(ed.normalizeCreateUrl(url),'');
   }
   const f=await options(t,{...ed.defaults,createUrl:rpage});

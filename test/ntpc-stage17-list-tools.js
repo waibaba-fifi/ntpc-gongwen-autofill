@@ -246,7 +246,7 @@ test('同文號重繪後複製目前主旨及期限',async t=>{
   assert.match(f.received[0],/116\/02\/04.*已更新/);
 });
 
-test('文號改變、重複文號或切頁尚未重繪時，不把舊內容寫到剪貼簿',async t=>{
+test('清單保留有效列並去重，文號改變不複製失效列',async t=>{
   for (const change of [
     f=>f.a.link.textContent=other,
     f=>f.active.value='內會(2)',
@@ -257,7 +257,12 @@ test('文號改變、重複文號或切頁尚未重繪時，不把舊內容寫�
     change(f);
     await f.press('複製清單');
     await f.press(old);
-    assert.deepEqual(f.received,[],String(change));
+    if(f.a.link.textContent===other){
+      assert.equal(f.received.length,1);
+      assert.ok(f.received[0].includes(other) && !f.received[0].includes(no));
+    }else if(f.entries.length>2){
+      assert.ok(f.received[0].includes('共 2 件'));
+    }else assert.deepEqual(f.received,[]);
   }
 });
 

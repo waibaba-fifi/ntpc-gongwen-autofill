@@ -2,7 +2,6 @@
 (function () {
   'use strict';
   const snapshots = new WeakMap();
-  const attemptedFields = new WeakSet();
   const writing = new WeakSet();
   const fail = message => ({ ok: false, message });
   const stale = '案件、欄位或核對時間已變更，未填入。請重新核對。';
@@ -24,10 +23,12 @@
     return true;
   }
 
-  // 僅看靜態文字中的決行提示，略過輸入區和腳本。不讀取任何表單欄位值。
+  // 原函內文與歷程也可能引用「公文已決行」，只有原站標題代表本案狀態。
   function decided(doc) {
     const filter = doc.defaultView.NodeFilter;
-    const walker = doc.createTreeWalker(doc.body, filter.SHOW_TEXT);
+    const title=[...doc.querySelectorAll('.desktop-title')].find(el=>visible(el,true));
+    if(!title)return false;
+    const walker = doc.createTreeWalker(title, filter.SHOW_TEXT);
     const marker = '公文已決行';
     let tail = '';
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -43,13 +44,12 @@
     return false;
   }
 
-  // 只接受空白字元和瀏覽器留在空行的無屬性換行節點，未知節點一律保留。
+  // SPEED 可能在空白欄位包入排版標籤。
   const blankText = n => n.nodeType === 3 && /^[ \t\r\n\u00a0\u3000]*$/.test(n.data);
-  const br = n => n.nodeName === 'BR' && !n.attributes.length;
+  const br = n => n.nodeName === 'BR';
   function blank(field) {
     return [...field.childNodes].every(n => blankText(n) || br(n) ||
-      (['DIV', 'P'].includes(n.nodeName) && !n.attributes.length &&
-       n.childNodes.length === 1 && br(n.firstChild)));
+      (['DIV','P','SPAN'].includes(n.nodeName) && blank(n)));
   }
 
 
@@ -81,21 +81,14 @@
       const result = find(doc);
       if (!result.ok) return result;
       const { field } = result;
-      if (writing.has(doc) || attemptedFields.has(field)) return fail('本欄已嘗試填入，請人工核對。');
+      if (writing.has(doc)) return fail('正在填入個人意見。');
       if (!blank(field)) return fail('個人意見已有內容或無法確認為空白，已保留原狀。');
       return snapshotOf(doc,result);
     } catch { return fail('無法確認意見欄狀態，未填入。'); }
   }
 
   function matchesText(field, text) {
-    let actual = '';
-    for (const n of field.childNodes) {
-      if (n.nodeType === 3) actual += n.data;
-      else if (br(n)) actual += '\n';
-      else return false;
-    }
-    const rendered = field.innerText;
-    return actual === text && (typeof rendered !== 'string' || rendered.replace(/\r\n?/g, '\n') === text);
+    return opinionText(field)===text.replace(/\r\n?/g,'\n').trim();
   }
 
   async function fill(doc, snapshot, text, validate, signing = false) {
@@ -103,7 +96,8 @@
     snapshots.delete(snapshot);
     const stopped = { ok: false, attempted: false, message: stale };
     const pending = { ok: false, attempted: true, message: uncertain };
-    if (!saved || writing.has(doc) || (!saved.prior && attemptedFields.has(snapshot.field)) || typeof validate !== 'function')
+    let attempted=false;
+    if (!saved || writing.has(doc) || typeof validate !== 'function')
       return stopped;
     if (typeof text !== 'string' || !text.trim())
       return { ...stopped, message: '請先確認擬辦文字，未填入。' };
@@ -127,20 +121,20 @@
       });
       if (!same() ||
           !(saved.prior ? saved.prior.matches() : blank(field))) return stopped;
-      attemptedFields.add(field);
+      attempted=true;
       field.replaceChildren(content);
       field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
       // 等待頁面處理 input 及可能的重繪。結果不符只提示，不復原也不再寫入。
       await new Promise(resolve => setTimeout(resolve, 120));
       if (!same() || !filled()) return pending;
       return { ok: true, attempted: true, message: '已填入並核對個人意見，尚未存檔或送出。' };
-    } catch { return attemptedFields.has(field) ? pending : stopped; }
+    } catch { return attempted ? pending : stopped; }
     finally { writing.delete(doc); }
   }
 
   // 存檔前再檢查一次，拒絕換欄位或有其他編輯。存檔提示可能遮住欄位，提示後只讀回文字。
   function retained(doc, snapshot, text, beforeSave = false) {
-    const field=doc.querySelector('#flow-opinion-input');
+    const field=[...doc.querySelectorAll('#flow-opinion-input')].find(el=>visible(el,true));
     return !!snapshot?.ok && !!field && matchesText(field,text) && (!beforeSave || find(doc).ok);
   }
   // 已存意見可直接銜接傳送。這裡僅取得原稿，不修改網站。
@@ -155,10 +149,8 @@
     const text=opinionText(now.field);
     if (!text) return null;
     const record={text, matches:(duringCheck=false)=> {
-      const next=duringCheck && doc.querySelectorAll('#flow-opinion-input').length===1 &&
-        now.field.isConnected && visible(now.field) &&
-        now.field.matches('[contenteditable=true]') && !decided(doc)
-        ? {ok:true,field:doc.querySelector('#flow-opinion-input'),unit:doc.querySelector('#unit-opinion-input')} : find(doc);
+      const field=duringCheck && [...doc.querySelectorAll('#flow-opinion-input[contenteditable=true]')].find(el=>visible(el,true));
+      const next=field && !decided(doc)?{ok:true,field}:find(doc);
       return next.ok && opinionText(next.field)===text;
     },
     // 僅在承辦人改選範本時取用。直接換成新文字，不先清空，也不重用前一次填入的快照。
@@ -168,20 +160,21 @@
   // 會畢後的空欄不寫入。原生附件窗或成功提示遮住原頁時仍核對欄位身分及內容。
   function unchangedBlank(doc,snapshot,masked=false) {
     const saved=snapshots.get(snapshot);
-    if(!saved || writing.has(doc) || attemptedFields.has(snapshot.field))return false;
-    const field=doc.querySelector('#flow-opinion-input');
+    if(!saved || writing.has(doc))return false;
+    const field=[...doc.querySelectorAll('#flow-opinion-input')].find(el=>visible(el,true));
     return !!field && blank(field) && (masked || find(doc).ok);
   }
   // 僅用於成功後的關窗檢查。SPEED 可能已清空剛填過的欄位，不能再用 inspect 取得可寫快照。
   function cleanAfterReview(doc,text) {
     if(writing.has(doc))return false;
-    const unit=doc.querySelectorAll('#unit-opinion-input'),field=doc.querySelectorAll('#flow-opinion-input');
+    const unit=[...doc.querySelectorAll('#unit-opinion-input')].filter(el=>visible(el,true));
+    const field=[...doc.querySelectorAll('#flow-opinion-input')].filter(el=>visible(el,true));
     if(!unit.length && !field.length)return doc.body.matches('.editor-read-doc:not(.editor-normal)') &&
       !doc.querySelector('textarea,[contenteditable=true],input[type=file],input[type=password]');
-    if(unit.length!==1 || !blank(unit[0]))return false;
+    if(unit.some(el=>!blank(el)))return false;
     if(!field.length)return doc.body.matches('.editor-read-doc');
     // 原站送出後可能包入段落、換行或清空。保留另外輸入的草稿。
-    return field.length===1 && (blank(field[0]) || opinionText(field[0]).replace(/\s/g,'')===text.replace(/\s/g,''));
+    return field.every(el=>blank(el) || opinionText(el).replace(/\s/g,'')===text.replace(/\s/g,''));
   }
   globalThis.GW_SPEED_OPINION = Object.freeze({ inspect, fill, retained, existing, unchangedBlank, cleanAfterReview });
 })();

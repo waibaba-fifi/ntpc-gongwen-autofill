@@ -161,13 +161,14 @@ test('試跑及正式頁面的授權不可混用，回覆僅 ok 或旗標變更�
 test('只接受指定網域、路徑、唯一 ACT_DATA 分段文號或完整 CNO_CODE',t => {
   const {identify} = setup(t).route;
   assert.equal(identify(reviewUrl).docNo,no);
+  assert.equal(identify(coUrl+'&CNO_CODE='+no).docNo,no);
   assert.equal(identify(review+'?ACT_DATA=@'+no+'@').review,true);
   assert.equal(identify(coUrl).review,false);
   assert.equal(identify(coUrl).docNo,no);
   assert.equal(identify(coUrl+'#step').docNo,no);
   for (const u of [
     review+'?ACT_DATA='+no,review+'?ACT_DATA=@'+no+'@'+other+'@',reviewUrl+'&ACT_DATA=@'+no+'@',
-    review+'?ACT_DATA=@'+no+'1@',review+'?CNO_CODE='+no,coUrl+'&CNO_CODE='+no,coUrl+'0',
+    review+'?ACT_DATA=@'+no+'1@',review+'?CNO_CODE='+no,coUrl+'&CNO_CODE='+other,coUrl+'0',
     reviewUrl+'&CNO_CODE='+other,coUrl+'&ACT_DATA=@'+other+'@',
     coUrl.replace('https:','http:'),coUrl.replace(host,'https://example.invalid'),
     coUrl.replace('ODCMPRESETFLOW','OTHER'),co+'?ACT_DATA=@'+no+'@','無效網址'

@@ -83,37 +83,36 @@
         !confirm('換檔將清除已輸入的公開文字，確定繼續嗎？')) { $('file').value=''; return; }
     clear();
     const token = fileRevision;
-    if (file && (!/\.pdf$/i.test(file.name) || !file.size || file.size > 50*1024*1024)) {
+    if (file && (!file.size || file.size > 50*1024*1024)) {
       say('source','請選擇 50 MB 以內的 PDF 檔。',true); return;
     }
     say('source','正在本機讀取 PDF…');
     try {
       const bytes = file ? new Uint8Array(await file.arrayBuffer()) : GW_DEMO_PDF();
       if (token !== fileRevision) return;
-      if (String.fromCharCode(...bytes.slice(0,5)) !== '%PDF-') throw Error();
+      if (!String.fromCharCode(...bytes.slice(0,1024)).includes('%PDF-')) throw Error();
       pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', location.href).href;
       const pdf = await P.readPdf(pdfjsLib,bytes,{maxPages:30});
       if (token !== fileRevision) return;
-      if (pdf.numPages !== pdf.pages.length || pdf.pages.some(page=>!page.items.length)) {
-        say('source','超過 30 頁或有頁面讀不到文字。請直接核對原函。',true); return;
+      if (!pdf.pages.some(p=>p.items.length)) {
+        say('source','前 30 頁讀不到文字，請直接核對原函。',true); return;
       }
-      if (/(?:^|\n)(?:本案|本文|本件)?(?:機密|限閱|限制閱覽|密件)(?:[。，\n]|$)|不得公開|密等(?:及解密條件或保密期限)?[：:]?(?:密|機密|一般公務機密|極機密|絕對機密)/.test(P.pdfPlainText(pdf).replace(/[^\S\n]+/g,''))) {
-        say('source','偵測到限制公開的標記，已停止預覽。',true); return;
-      }
+      const partial=pdf.numPages!==pdf.pages.length || pdf.pages.some(p=>!p.items.length);
+      const marked=/不得公開|內部使用|限閱|密件|機密/.test(P.pdfPlainText(pdf));
       const g = P.parseGongwen(pdf);
       const body = (g.paragraphs['說明'] || []).map(p=>p.text).join('\n');
-      if (!g.subject || !body) { say('source','未完整辨識主旨與說明，請回原函核對。',true); return; }
-      $('subject').textContent = g.subject;
+      if (!g.subject && !body) { say('source','未完整辨識主旨與說明，請回原函核對。',true); return; }
+      $('subject').textContent = g.subject || '';
       $('original').textContent = body;
       $('letter').hidden = false;
-      say('source',(file ? '本機原函' : '虛構示範') + ' · 已解析 ' + pdf.numPages + ' 頁，請與原件逐段核對。');
+      say('source',(file ? '本機原函' : '虛構示範') + ' · 已解析 ' + pdf.pages.length + ' 頁。'+(partial||!g.subject||!body?'部分內容未辨識，請核對原件。':'')+(marked?'原函提及限制公開，請留意。':''),partial||marked);
       if (!file && g.docNo === '1159900001') {
         sample = { docNo:g.docNo, subject:g.subject, body };
         started = Date.now();
         document.body.classList.add('editor-normal');
         $('practice').hidden = false;
         if (!edited) {
-          $('title').value = g.subject;
+          $('title').value = g.subject || '';
           $('body').value = body;
           await output('preview');
         }

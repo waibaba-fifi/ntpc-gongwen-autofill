@@ -161,7 +161,7 @@ test('同名附件分別另存並讀回，保留兩份',async t=>{
 });
 test('不接受無效文號、空清單或可能越出目標資料夾的檔名',t=>{
   const invalid = [[],
-    ...['../附件','.', '..', '資料夾\\檔案.pdf','簡…章.pdf','附件:資料','頁尾.','CON.pdf','nul',' 空白'].map(name=>[{name,size:4}])];
+    ...['../附件','.', '..', '資料夾\\檔案.pdf','附件:資料','頁尾.','CON.pdf','nul',' 空白'].map(name=>[{name,size:4}])];
   for (const list of invalid) {
     const f=setup(t,list);
     assert.ok(f.input.disabled && f.button.disabled);
@@ -169,16 +169,17 @@ test('不接受無效文號、空清單或可能越出目標資料夾的檔名',
   }
   assert.ok(setup(t,metadata,{docNo:'其他'}).button.disabled);
 });
-test('遇到任何同名項目整批先停止，包括空檔和目錄。權限錯誤不當成缺檔',async t=>{
+test('同名項目略過並處理其餘檔案，包括空檔和目錄。權限錯誤不當成缺檔',async t=>{
   for (const condition of ['zero','full','directoryAsFile','rejectAccess']) {
     const f=setup(t);
     if (condition === 'zero' || condition === 'full') f.output.set(second,data(second,condition==='zero'?0:4));
     else f[condition]=true;
     f.select();
     await f.save();
-    assert.deepEqual(f.created,[]);
-    assert.deepEqual(f.writes,[]);
-    assert.match(f.status(),/未寫入附件/);
+    const partial=['zero','full'].includes(condition);
+    assert.deepEqual(f.created,partial?[first]:[]);
+    assert.deepEqual(f.writes,partial?[first]:[]);
+    assert.match(f.status(),partial?/略過 1 件/:/未寫入附件/);
   }
 });
 test('預查之後才出現的項目不覆蓋，取得把手後或寫入期間有其他內容也停止',async t=>{
@@ -208,14 +209,14 @@ test('讀回能攔下超過 1 MiB 後的最後一個位元組不符、長度不�
     assert.ok(f.button.disabled);
   }
 });
-test('選取後換案、清單異動或 File 被換掉，不啟動另存',async t=>{
+test('選取後換案不啟動另存，同案清單重繪沿用本人選取',async t=>{
   for (const change of [f=>{f.valid=false;}, f=>{f.files[0].name=second;}, f=>f.set(sources())]) {
     const f=setup(t);
     f.select();
     change(f);
     await f.save();
-    assert.equal(f.pickers.length,0);
-    assert.match(f.status(),/已改變/);
+    assert.equal(f.pickers.length,f.valid?1:0);
+    assert.match(f.status(),f.valid?/逐位元組相符/:/已改變/);
   }
 });
 test('選擇資料夾後、建立目錄時或寫入中換案，關閉面板及離開頁面都不繼續寫入',async t=>{

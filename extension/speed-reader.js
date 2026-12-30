@@ -37,7 +37,7 @@
         return result;
       }
       const editors = [...doc.querySelectorAll('.ContentEditor')].filter(visible);
-      if (editors.length !== 1) return editors.length ? {...fail(multiple, true),loading:true} : fail(unknown);
+      if (editors.length !== 1) return {...fail(editors.length ? multiple : unknown),loading:true};
       const editor = editors[0];
       const outerForm = editor.closest('form');
 
@@ -47,7 +47,7 @@
         for (const child of el.childNodes) {
           if (child.nodeType === 3) text += child.data;
           else if (child.nodeType === 1) {
-            if (!child.matches('span,b,i,u,strong,em,font,sub,sup,small,a,br,wbr') ||
+            if (!child.matches('span,b,i,u,strong,em,font,sub,sup,small,a,br,wbr,mark,p,div') ||
                 child.matches('[contenteditable=true]') || !visible(child)) return null;
             const part = child.tagName === 'BR' ? '\n' : leaf(child);
             if (part === null) return null;
@@ -67,8 +67,8 @@
         const prefix = (aria || before).replace(/\s+/g, '').replace(/[：:]$/, '');
         const value = el === editor || el.tagName === 'UL' ? '' : leaf(el);
         const text = value === null ? null : tidy(value);
-        if ((/^密等/.test(prefix) && text === null) ||
-            [before, aria, text || '', prefix + '：' + (text || '')].some((s) => restricted.test(s.replace(/\s+/g, '')))) {
+        if ((/^密等/.test(prefix) && (text===null || restricted.test(plain(prefix+'：'+text)))) ||
+            (/^密等/.test(text||'') && restricted.test(plain(text)))) {
           return fail(secret, true);
         }
         // 只有外層列能開始新欄位，子項內的「說明」只是小標。
@@ -83,8 +83,7 @@
       }
       if (titles.length > 1) return {...fail(multiple, true),loading:true};
       const title = titles[0];
-      if (!title || title.el.tagName !== 'LI' || title.el.parentElement?.tagName !== 'UL' ||
-          title.el.parentElement.parentElement !== editor || !title.value) return fail(unknown);
+      if (!title?.value) return {...fail(unknown),loading:true};
       const subject = title.value.replace(/\n/g, '');
       const validText=s=>{
         const value=plain(s);
@@ -110,8 +109,7 @@
       const missing=notes.length===0;
       let incomplete=missing;
       // 缺少「說明」標記時只接續主旨後的項次，不往其他公文欄位延伸。
-      if (!(missing && trial) && (notes.length !== 1 || note.el !== following(title.el) || note.el.tagName !== 'LI' ||
-          bare(title.el.parentElement) || note.text === null)) return partial('主旨後未找到唯一可讀的說明欄。');
+      if (!missing && (notes.length !== 1 || note.el !== following(title.el) || note.text === null)) return partial('主旨後未找到唯一可讀的說明欄。');
 
       // SPEED 已有列界線，直接用原版 joinParagraphs 處理折行、網址與項次。
       // 編號只供排版。保留機關原有順序、跳號和重號，無須與 HTML 縮排相符。
@@ -142,7 +140,7 @@
       }
       function readRow(el) {
         const row = entries.get(el);
-        if (!row || el.tagName !== 'LI') return false;
+        if (!row) return false;
         if (row.text !== null) {
           if (row.prefix && (!validText(row.prefix+'：'))) {
             reason='說明含其他公文欄位或附件下載驗證資料。';
@@ -152,18 +150,16 @@
         }
         // 未編號的 li > ul 是 SPEED 的子清單。只讀說明區內的可見文字。
         const ul = el.firstElementChild;
-        if (row.prefix || el.children.length !== 1 || bare(el) || ul.tagName !== 'UL' ||
-            !visible(ul) || bare(ul)) return false;
+        if (row.prefix || el.children.length !== 1 || ul?.tagName !== 'UL' || !visible(ul))return false;
+        if (bare(el) || bare(ul))incomplete=true;
         for(const child of ul.children){
           if(!readRow(child)){
-            if(!trial)return false;
             incomplete=true;
           }
         }
         return true;
       }
       if (note?.value && !add(note.value)) {
-        if(!trial)return partial();
         incomplete=true;
       }
       for (let next = following(note?.el || title.el); next; next = following(next)) {
@@ -172,17 +168,17 @@
             /^(正本|副本|抄本|附件|辦法|署名|簽名)(?:[：:]|$)/.test(row?.prefix || row?.text || '')) break;
         if(missing && row?.text!==null && !parser.markerLevel(row?.lead || row?.text || ''))break;
         if (!readRow(next)){
-          if(!trial)return partial();
           incomplete=true;
           if(row?.prefix && !validText(row.prefix+'：'))break;
         }
       }
       const paragraphs = parser.joinParagraphs(lines, 0);
-      if(trial){
+      if(trial || incomplete){
         const readable=paragraphs.filter(p=>validText(p.text));
         const text=readable.map(p=>p.text).join('\n');
-        if(incomplete || readable.length!==paragraphs.length || !text)
-          return trialLetter(text,incomplete || readable.length!==paragraphs.length?'partial':'long');
+        if(!text)return partial();
+        if(incomplete || readable.length!==paragraphs.length)
+          return {...trialLetter(text,'partial'),paragraphs:readable,message:'已擷取可讀段落，請核對原函。'};
       }
       if (paragraphs.some(p => !validText(p.text))) return partial('說明含其他公文欄位或附件下載驗證資料。');
       const body = paragraphs.map((p) => p.text).join('\n');

@@ -89,14 +89,14 @@ test('隨信原函只能在勾選附件已交付後要求一次，忽略其他�
   assert.equal(f.log.length,2);f.job.end();
 });
 
-test('已回報完成但實際檔案大小不符，不可認定取檔成功',async()=>{
+test('已完成且有內容，大小差異超過兩成提醒，不要求再下載',async()=>{
   const f=fixture({includePdf:false,mailOnly:true,testSize:1});
   const pdf=Buffer.from('%PDF-1.7\n%%EOF').toString('base64');
   assert.ok(await f.job.save('活動說明.pdf',pdf));
   await new Promise(r=>setImmediate(r));
   const r=await f.job.done();
-  assert.equal(r.ok,false);assert.match(r.reason,/檔案大小/);
-  assert.equal(f.job.receipt(),undefined);
+  assert.equal(r.ok,true);assert.match(r.warning,/檔案大小/);
+  assert.equal(f.job.receipt(),11);
   f.job.end();
 });
 
@@ -116,4 +116,11 @@ test('下載管理員拒絕跨案原函名稱、路徑及偽裝副檔名',()=>{
   for(const mainName of ['../原函.pdf','1159900002-研習（公文）.pdf','1159900001_原函(PDF).exe','1151201函-a/../a（公文）.pdf','abc.pdf',null]){
     assert.equal(fixture({mainName}).job,undefined);
   }
+});
+
+test('同名附件依序另存，第三次非計畫下載不接管',()=>{
+  const f=fixture({names:['文件.pdf','文件.pdf'],count:2});
+  for(let i=1;i<=3;i++)f.start(i,'文件.pdf');
+  assert.deepEqual(f.log.map(x=>x.filename.split('/').pop()),['文件.pdf','文件 (1).pdf']);
+  f.job.end();
 });

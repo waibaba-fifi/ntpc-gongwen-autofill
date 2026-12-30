@@ -13,6 +13,16 @@
     .replace(/\s+/g,'').replace(/\.{2,}/g,'_').replace(/^[. ]+|[. ]+$/g,'');
   const good=f=>typeof f==='string' && f.length>0 && !/[\\/:*?"<>|\x00-\x1f]/.test(f) &&
     !/^\.+$|^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:[.]|$)/i.test(f);
+  function pdfHeader(data){
+    if(typeof data!=='string')return false;
+    try{return data.startsWith('JVBERi0') || atob(data.slice(0,1368)).includes('%PDF-');}catch{return false;}
+  }
+  function recordSize(j,row,f){
+    const size=f.fileSize>0?f.fileSize:f.bytesReceived;
+    if(row.size && size>0 && Math.abs(size-row.size)>row.size*.2)
+      j.warning='檔案大小差異超過 20%，請核對下載是否完整。';
+    return size;
+  }
   function folderFor(no,subject,legacy=false){
     const today=new Date();
     const month=(today.getFullYear()-1911)+'年'+String(today.getMonth()+1).padStart(2,'0')+'月';
@@ -44,7 +54,7 @@
         const old=proto[key],descriptor=Object.getOwnPropertyDescriptor(proto,key);
         function relay(...args){
           if(!this.isConnected && (key==='click'||args[0]?.type==='click') &&
-             /^\d{3}[a-z]\d{6,10}\.pdf$/i.test(this.download)){
+             /\.pdf$/i.test(this.download)){
             const event=new CustomEvent('gw-pdf-export',{cancelable:true,detail:JSON.stringify([this.href,this.download])});
             if(!document.dispatchEvent(event)){stop();return key==='click'?undefined:false;}
           }
@@ -58,6 +68,7 @@
     setTimeout(()=>document.removeEventListener('gw-pdf-start',start),180000);
   }
   function begin({no,subject,names,count,incognito,includePdf=true,mailOnly=false,mainName,renames,priorFolder},live){
+    if(current && !current.live())current=null;
     if(current || !/^\d{10}$/.test(no)||typeof subject!=='string'||
        !Number.isSafeInteger(count)||count<0||!Array.isArray(names)||
        names.some(x=>!good(x)))return;
@@ -71,18 +82,26 @@
     }
     const currentPath=folderFor(no,subject);
     const known=[currentPath,folderFor(no,subject,'short'),folderFor(no,subject,true)].map(p=>p.split('/')[2]);
-    const folder=mailOnly && /^公文\/\d{2,3}年\d{2}月\/[^/]+$/.test(priorFolder) &&
-      known.includes(priorFolder.split('/')[2]) ? priorFolder : currentPath;
+    const folder=/^公文\/\d{2,3}年\d{2}月\/[^/]+$/.test(priorFolder) &&
+      (known.includes(priorFolder.split('/')[2]) || priorFolder.split('/')[2].startsWith(no+'_') && good(priorFolder.split('/')[2])) ? priorFolder : currentPath;
     const labels=root.GW_EDITION?.archiveNames?.(no,subject,renames);
-    const rename=name=>labels?.attachment(name)||name;
-    const sourceNames=new Map();
+    const sourceNames=new Map(), allocated=new Set([(mainName||labels?.original||keyName).toLowerCase()]);
+    const plans=new Map();
+    const normalized=n=>n.normalize('NFC').toLowerCase();
     for(const name of names){
-      const target=rename(name);
-      if(!good(target)||sourceNames.has(target)||target===labels?.original)return;
+      const base=labels?.attachment(name)||name;
+      if(!good(base))return;
+      let target=base, i=1;
+      while(allocated.has(normalized(target)))target=base.replace(/(\.[^.]+)?$/,(_,ext)=>' ('+(i++)+')'+(ext||''));
+      allocated.add(normalized(target));
       sourceNames.set(target,name);
+      const k=normalized(name);
+      if(!plans.has(k))plans.set(k,[]);
+      plans.get(k).push(target);
     }
+    const rename=name=>plans.get(normalized(name))?.shift() || name;
     const total=count+Number(includePdf);
-    const j=current={no,live,folder,rename,sourceNames,mainName:mainName||labels?.original||keyName,mailOnly,pdfReady:includePdf&&!mailOnly,names:new Set(names.map(n=>n.toLowerCase())),count,incognito,
+    const j=current={no,live,folder,rename,sourceNames,mainName:mainName||labels?.original||keyName,mailOnly,pdfReady:includePdf&&!mailOnly,plans,names:new Set(plans.keys()),count,incognito,
       ids:new Map(),web:new Map(),used:new Set(),opened:Date.now(),pdf:false,stopped:false};
     async function prepare(sender){
       if(!incognito && root.CH_FOLDER?.writable){
@@ -113,7 +132,7 @@
       let header;
       try{header=await root.fetch(file.url,{...options,method:'HEAD',signal:root.AbortSignal.timeout(2500)});}
       catch{return;} // 網站不接受跨站讀取，交給原生下載。
-      if(!active() || header.type==='opaqueredirect')throw Error();
+      if(!active() || header.type==='opaqueredirect')return;
       if(!staticPdf(header))return;
       const response=await root.fetch(file.url,{...options,method:'GET',signal:root.AbortSignal.timeout(180000)});
       const reader=response.body?.getReader();
@@ -133,8 +152,7 @@
       let offset=0;
       for(const part of parts){bytes.set(part,offset);offset+=part.length;}
       if(!active() || !size || /^\s*<(?:!doctype|html|form|script)/i.test(String.fromCharCode(...bytes.subarray(0,1024))) ||
-         pdf && (!String.fromCharCode(...bytes.subarray(0,1024)).includes('%PDF-') ||
-         !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024)))))throw Error();
+         pdf && !String.fromCharCode(...bytes.subarray(0,1024)).includes('%PDF-'))throw Error();
       const chunks=[];
       for(let i=0;i<size;i+=24576)chunks.push(root.btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));
       row.size=size;
@@ -167,9 +185,9 @@
         if(j.ids.size===total && [...j.ids.values()].some(v=>v.bad))break;
         if((j.pdf || !includePdf) && j.ids.size===total && [...j.ids.values()].every(v=>v.finished)){
           const web=[...j.web.values()];
-          if(!web.length)return {ok:true,received:j.ids.size,folder:true};
+          if(!web.length)return {ok:true,received:j.ids.size,folder:true,...(j.warning?{warning:j.warning}:{})};
           if(i===74 || web.every(row=>row.finished || row.bad)){
-            return {ok:true,received:j.ids.size,folder:true,webRequested:web.length,
+            return {ok:true,received:j.ids.size,folder:true,...(j.warning?{warning:j.warning}:{}),webRequested:web.length,
               webSaved:web.filter(row=>row.finished && !row.bad).length};
           }
         }
@@ -179,7 +197,7 @@
     }
     async function save(name,b64,draft=false){
       if(name===null && !draft && j.dir && j.pdfReady && !j.pdf && current===j && live() &&
-         typeof b64==='string' && b64.startsWith('JVBERi0')){
+         pdfHeader(b64)){
         j.pdf=true;
         return direct(j.mainName,b64,true);
       }
@@ -188,22 +206,14 @@
       if(current!==j || !live() || !good(name) || typeof b64!=='string' || !b64.length ||
          !/^[a-z\d+/]+=*$/i.test(b64) || b64.length%4 ||
          (!draft && !/\.(?:pdf|docx?|xlsx?|pptx?|od[tfspg]|epub|md|tex|pages|numbers|key|flac|ogg|avif|mkv|srt|vtt|gpx|kml|aac|rtf|txt|csv|tsv|ics|ppsx?|potx|dotx|xltx|tiff?|heic|mp3|mp4|m4a|wav|mov|avi|webm|zip|rar|7z|png|jpe?g|gif|webp|bmp|json|xml|tar|gz|bz2|m4v|opus|dxf|dwg|psd|ai|indd|pub|eml|msg)$/i.test(name)))return false;
-      // RPage 也接受這些附件。只檢查本次已取得的檔頭，不為同步存檔另抓一次。
-      if(/\.(?:gif|webp|bmp|od[fg])$/i.test(name)){
-        const head=atob(b64.slice(0,16));
-        if(/\.gif$/i.test(name) && !/^GIF8[79]a/.test(head) ||
-           /\.bmp$/i.test(name) && !head.startsWith('BM') ||
-           /\.webp$/i.test(name) && !(head.startsWith('RIFF') && head.slice(8)==='WEBP') ||
-           /\.od[fg]$/i.test(name) && !head.startsWith('PK\x03\x04'))return false;
-      }
       const key=name.normalize('NFC').toLowerCase();
-      if(j.used.size>=count || !j.names.has(key) || j.used.has(key))return false;
+      if(j.used.size>=count || !j.plans.get(key)?.length)return false;
       const pdf=/\.pdf$/i.test(name);
-      if(pdf && !b64.startsWith('JVBERi0'))return false;
-      j.used.add(key);
+      if(pdf && !pdfHeader(b64))return false;
       const type=draft?'message/rfc822':pdf?'application/pdf':'application/octet-stream';
       const size=b64.length/4*3-(b64.endsWith('==')?2:b64.endsWith('=')?1:0);
       name=rename(name);
+      j.used.add(name);
       if(j.dir && !draft)return direct(name,b64,false);
       const own={url:'data:'+type+';base64,'+b64,relative:folder+'/'+name,size};
       (j.own??=new Set()).add(own);
@@ -243,8 +253,8 @@
       const original=list.find(r=>r.native);
       if(!original?.source)return;
       const packet={source:original.source,files:list.map(r=>({name:r.native?keyName:j.sourceNames.get(r.relative.split('/').pop())||r.relative.split('/').pop(),actual:r.actual,size:r.bytes}))};
-      const web=[...j.web.values()];
-      if(web.length && web.every(r=>r.finished && !r.bad && r.payload && r.actual))
+      const web=[...j.web.values()].filter(r=>r.finished && !r.bad && r.payload && r.actual);
+      if(web.length)
         packet.publicFiles=web.map(r=>({url:r.url,name:root.GW_EDITION.publicAttachment(r.url)?.name||r.actual,size:r.size,b64:r.payload.slice(r.payload.indexOf(',')+1)}));
       return packet;
     }
@@ -257,14 +267,7 @@
         (f.finalUrl && f.finalUrl!==source))return false;
     const type=(f.mime||'').split(';')[0].toLowerCase().trim();
     if(!type || type==='application/octet-stream')return true;
-    const ext=row.relative.split('.').pop().toLowerCase();
-    const mime={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',
-      docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-      odt:'application/vnd.oasis.opendocument.text',ods:'application/vnd.oasis.opendocument.spreadsheet',
-      odp:'application/vnd.oasis.opendocument.presentation'};
-    return type===mime[ext];
+    return !/html|javascript|ecmascript/.test(type);
   }
   function verifyPublic(j,row){
     api.search({id:row.id}).then(items=>{
@@ -273,8 +276,8 @@
       if(!f || f.state==='in_progress')return;
       const path=f.filename?.replace(/\\/g,'/').replace(/ \(\d+\)(?=\.[^./]+$)/,'');
       if(items.length===1 && f.id===row.id && webSource(row,f) && f.state==='complete' &&
-          f.exists===true && (f.fileSize>0 || f.bytesReceived>0) && path?.endsWith('/'+row.relative) &&
-          (!row.size || (f.fileSize>0?f.fileSize:f.bytesReceived)===row.size)){
+          f.exists===true && (f.fileSize>0 || f.bytesReceived>0) && path?.endsWith('/'+row.relative)){
+        recordSize(j,row,f);
         row.finished=true;
         row.actual=f.filename.split(/[\\/]/).pop();
       }
@@ -318,12 +321,14 @@
     const raw=name.normalize('NFC').toLowerCase();
     const key=j.names.has(raw)?raw:raw.replace(/ \(\d+\)(?=\.[^./]+$)/,'');
     let dest,native=false;
-    if(!j.mailOnly && j.names.has(key) && !j.used.has(key) && j.used.size<j.count){
-      dest=j.names.has(raw)?name:name.replace(/ \(\d+\)(?=\.[^./]+$)/,'');j.used.add(key);
-    }else if(j.pdfReady && !j.pdf && /^\d{3}[A-Z]\d{6,10}\.pdf$/i.test(key)){
+    if(!j.mailOnly && j.plans.get(key)?.length && j.used.size<j.count){
+      dest=j.names.has(raw)?name:name.replace(/ \(\d+\)(?=\.[^./]+$)/,'');
+    }else if(j.pdfReady && !j.pdf && (/^\d{3}[A-Z]\d{6,10}\.pdf$/i.test(key) ||
+        ((key===j.mainName.toLowerCase() || key===j.no+'_原函.pdf') && !j.names.has(key) && /^(blob:|data:application\/pdf)/i.test(item.url)))){
       dest=j.mainName;j.pdf=native=true;
     }else return;
-    const relative=j.folder+'/'+(native?dest:j.rename(dest));
+    if(!native){dest=j.rename(dest);j.used.add(dest);}
+    const relative=j.folder+'/'+dest;
     // 僅回傳本次同案編輯器的本機 Blob 或 PDF data URI。不可再向其他主機下載。
     const source=native && (/^blob:https:\/\/doc2-4\.ntpc\.gov\.tw\/[\da-f-]{36}$/i.test(item.url) ||
       /^data:application\/pdf;base64,JVBERi0/i.test(item.url)) && item.url.length<=33554500 ? item.url:null;
@@ -352,14 +357,11 @@
       const f=items[0];
       if(!f || f.state==='in_progress')return;
       const actual=f?.filename?.replace(/\\/g,'/').replace(/ \(\d+\)(?=\.[^./]+$)/,'');
-      if(row.size && f.state==='complete' && f.fileSize!==row.size){
-        row.bad=true;j.reason='檔案大小與交付的原始資料不符。';return;
-      }
       if(items.length===1 && f.id===id && f.exists===true && f.state==='complete' &&
           (f.fileSize>0 || f.bytesReceived>0) && actual?.endsWith('/'+row.relative)){
         row.finished=true;
         row.actual=f.filename.split(/[\\/]/).pop();
-        row.bytes=f.fileSize>0?f.fileSize:f.bytesReceived;
+        row.bytes=recordSize(j,row,f);
       }
       else {row.bad=true;j.reason='實際儲存路徑未符合。';}
     }).catch(()=>{row.bad=true;});

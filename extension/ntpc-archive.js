@@ -77,7 +77,7 @@
     }
     await storage.set({[key]:memory});
   }
-  const reserved = new Set(), attempted = new Set(), commands = new WeakSet();
+  const reserved = new Set(), commands = new WeakSet();
   const identity = ['docNo','subject','role','fileNo','classification','caseNo','retention'];
   const fields = ['fileNo','classification','caseNo','retention'];
   const missing = '尚未核實新北的歸檔畫面，現在只能核對清單。';
@@ -91,7 +91,7 @@
   const requireThat = (condition,message=invalid) => { if (!condition) throw new Halt(message); };
   function snapshot(item,liveForm) {
     const row = Object.fromEntries(identity.map(k => [k,item?.[k]]));
-    requireThat(row.role === 'DeciWaitFill' && docNumber(row.docNo) && text(row.subject),
+    requireThat(row.role === 'DeciWaitFill' && docNumber(row.docNo) && (liveForm || text(row.subject)),
       '只接受已決待歸原列的完整文號與主旨。');
     // 新北的分類與案次通常只在歸檔註記出現。清單只帶使用者選定的分類，後續必須在表單核對。
     if(liveForm){
@@ -126,7 +126,6 @@
     function candidate(item) {
       requireThat(available(),missing);
       const row = snapshot(item,native);
-      requireThat(!attempted.has(row.docNo),'這件仍在處理或結果待查，不能再次送出。');
       requireThat(!reserved.has(row.docNo),'這件已在處理中。');
       return row;
     }
@@ -165,7 +164,7 @@
         if (failure) throw failure;
         if (intent && !controls.confirmed) throw new Halt('本案操作已中止。');
         clock();
-        requireThat(available() && controls === active && identity.every(k=>original[k]===item[k]) &&
+        requireThat(available() && controls === active && (native || identity.every(k=>original[k]===item[k])) &&
           io.current(item,phase) === true);
         clock();
       };
@@ -184,21 +183,16 @@
           catch (err) { failure = err instanceof Halt ? err : new Halt(invalid); return false; }
         };
         const context = Object.freeze({startedAt:job.startedAt,valid});
-        if (name === 'prepare') {
-          // 從核判存查開始就可能已改變原案，任何未能確認的結果都不可重試。
-          requireThat(!attempted.has(item.docNo));
-          attempted.add(item.docNo);
-          controls.attempted = true;
-        }
+        // reserved 只鎖正在執行或排隊的文號。開表單尚未提交，確認後只等結果。
+        if (name === 'prepare') controls.preparing = true;
         if (name === 'confirm') controls.confirmed = true;
         const result = await Promise.race([stopped,act ? io.act(name,item,context) : io.read(name,item,context)]);
         verify();
         if(native && result?.stop){
-          if(result.unsubmitted===true && (name==='form' || name==='confirm')){
-            attempted.delete(item.docNo);
-            controls.attempted=false;
-            // 已明確停在確定前，結束這批並保留原表單。未收到回覆則不能假設未送。
-            intent='cancelled';
+          if(result.unsubmitted===true && ['prepare','form','confirm'].includes(name)){
+            controls.confirmed=false;
+            // 保留表單及批次餘件，單件交回原頁。未收到回覆則不能假設未送。
+            if(single)intent='cancelled';
           }
           throw new Halt(result.stop);
         }
@@ -264,17 +258,16 @@
       while (queue.length && !intent) {
         const job = queue[0];
         current = job.item.docNo;
-        // 各案首次啟動才開始計時。同一案中斷後續辦仍沿用原時間。
+        // 每件獨立計時，只有本人明確續辦才重算尚未執行的項目。
         if (job.startedAt === undefined) job.startedAt = Date.now();
-        active = {attempted:false,confirmed:false};
+        active = {preparing:false,confirmed:false};
         publish('正在逐案核對歸檔資料。');
         try {
           const verifiedClass=await execute(job,active);
           done.push(current);
           // 成功後可能抽回，同一文號可以重新出現在待歸清單。
-          attempted.delete(current);
           // 記憶失敗不會改變已完成的判存結果，也不能觸發重送。
-          if(native && verifiedClass)try{await io.remember?.(job.item,verifiedClass);}catch{}
+          if(native && verifiedClass)try{Promise.resolve(io.remember?.(job.item,verifiedClass)).catch(()=>{});}catch{}
           if(native)root.GW_NTPC_STATS?.bump?.('archive');
           else root.GW_NTPC_STATS?.record('archive');
           reserved.delete(current);
@@ -283,12 +276,13 @@
           if(native)try{await io.followList?.(queue[0]?.item);}catch{ /* 不改變已成功的結果。 */ }
         } catch (error) {
           problem = error instanceof Halt ? error.message : '作業中斷。';
-          if (active.attempted) {
+          if (active.confirmed) {
             unknown.push(current);
             reserved.delete(current);
             queue.shift();
-            problem += '本案結果待查，請核對原頁與歷程，勿重送。';
+            problem += '本案結果待查，請查最新歷程。確認仍待歸且未送出後才可重新判存。';
           }
+          if(native && active.preparing && !active.confirmed && !problem.includes('確定'))problem+=' 尚未按歸檔註記的「確定」。';
         } finally { active = null; current = ''; }
         if (problem) break;
       }
@@ -297,11 +291,11 @@
         status = 'cancelled';
         publish('已停止批次。' + problem);
       } else if (native && problem && !intent && (single || !queue.length)) {
-        // 單案失敗沒有下一件要續辦。釋放選案，不清除已經進入核判存查的防重送紀錄。
+        // 單案失敗沒有下一件要續辦。釋放選案，不自動重送。
         const before = queue.length>0;
         discard();
         status = 'stopped';
-        publish(problem + (before && !problem.includes('未按') ? ' 本次未按「核判存查」。' : ''));
+        publish(problem + (before && !problem.includes('未按') && !problem.includes('確定') ? ' 本次未按「核判存查」。' : ''));
       } else if (problem || (intent && queue.length)) {
         status = 'paused';
         publish(problem || '已暫停，檢查後可續辦。');
@@ -338,11 +332,13 @@
     }
     async function resume(event) {
       if (status !== 'paused' || !queue.length || !byUser(event)) return state();
+      // 已送出或結果待查的項目已移出 queue，不會在此重送。
+      queue[0].startedAt = Date.now();
       return pump();
     }
     return Object.freeze({check,start,resume,state,subscribe,
       editorClosed(detail=''){
-        if(native && !intent && status==='running' && active && !active.attempted)
+        if(native && !intent && status==='running' && active && !active.preparing)
           active.interrupt?.(detail+'SPEED 原函已關閉，本次未按「核判存查」。');
       },
       pause:()=>request('paused'),cancel:()=>request('cancelled')});
@@ -382,15 +378,15 @@
     const stopped={status:'stopped',message:'判存連線中斷，請先核對最新歷程，勿重送。'};
     // 僅讀取原工作的進度。即使背景工作中斷也不能由計時器重啟。
     async function checkProgress(key,prior){
-      if(dead || transition || key!==job || prior!==last)return;
+      if(dead || key!==job || prior!==last)return;
       let reply;
       try{reply=await api.sendMessage({type:'GWA_CONTROL',action:'status',version,job:key});}catch{}
-      if(dead || transition || key!==job || prior!==last)return;
+      if(dead || key!==job || prior!==last)return;
       status(reply?.ok && reply.state?reply.state:stopped);
     }
     async function control(action,items,profileKey){
       // 自動重回待辦會觸發舊頁的 pagehide，不能把移除舊對話框當成人工取消。
-      if(transition || dead)return;
+      if(dead)return;
       try{
         const result=await api.sendMessage({type:'GWA_CONTROL',action,version,job,...(items?{items,profileKey}:{})});
         if(!result?.ok)status({...stopped,message:result?.message||stopped.message});
@@ -398,9 +394,9 @@
       return last;
     }
     const supervisor=doc.location.pathname==='/NTPC_SOD20/OD40/OD4000080_2.ASPX';
-    const active=(consult=false,role)=>doc.querySelectorAll('#tblHead input.glossyButtonHover').length===1 &&
+    const active=(consult=false,role)=>
       (supervisor?consult && ['WaitAuditArea','SubPreFlowArea'].includes(role):!role) &&
-      doc.querySelector('#tblHead input.glossyButtonHover')?.id==='ctl00_MainPlace_bbtnHead'+(role || (consult?'HdlArea':'DeciWaitFill'));
+      !!doc.querySelector('#tblHead input.glossyButtonHover#ctl00_MainPlace_bbtnHead'+(role || (consult?'HdlArea':'DeciWaitFill')));
     const safe=(opening=false)=>![...doc.querySelectorAll(opening?'dialog[open],#gw-ntpc-dialog':
       'textarea,[contenteditable=true],input[type=checkbox]:checked,dialog[open],[aria-busy=true],#gw-ntpc-dialog')]
       .some(el=>el.getClientRects().length && !el.closest('[hidden],[aria-hidden=true]')) &&
@@ -449,13 +445,6 @@
         status({...m.state,followup:true});
         return answer({ok:true});
       }
-      if(m.type==='GWA_PEEK_REBIND'){
-        // 原站自動換掉列表時，只接回已開啟的唯讀查閱，不開新窗也不接手判存。
-        const consult=m.consult===true;
-        if(!rows || m.previous===version || dead || transition || busy() || !active(consult,m.reviewRole) || !safe() || !inbox())return no();
-        const same=rows(consult).filter(r=>r.item.docNo===m.docNo && !r.entry.filesAbort);
-        return answer({ok:same.length===1,reopen:consult?undefined:menu?.()});
-      }
       if(m.type==='GWA_PEEK_CHECK' || m.type==='GWA_PEEK_OPEN'){
         const p=probe;
         const valid=()=>p && p===probe && p.key===m.key && m.version===version && !dead && !transition && !busy() &&
@@ -465,7 +454,8 @@
         if(m.type==='GWA_PEEK_OPEN'){
           if(p.opened)return no();
           p.opened=true;
-          setTimeout(()=>{if(valid())p.entry.link.click();},0);
+          const live=rows(p.consult,m.docNo).find(r=>r.item.docNo===m.docNo);
+          (live.link||live.entry.link).click();
         }
         return answer({ok:true,reopen:p.consult?undefined:menu?.()});
       }
@@ -483,21 +473,13 @@
         return answer({ok:true,version});
       }
       if(!job || m.job!==job)return no();
-      // 清單換頁期間只讓新清單顯示停辦訊息。
-      if(m.version!==version){
-        if(m.type==='GWA_PROGRESS' && m.state?.status==='paused'){
-          transition=false;
-          status({...m.state,status:'stopped'});
-        }
-        return no();
-      }
+      if(m.version!==version)return no();
       if(m.type==='GWA_PROGRESS'){status(m.state);return answer({ok:true});}
       if(!active() || !safe(m.type==='GWA_ROW' || m.type==='GWA_OPEN') || !inbox() || transition || !rows)return no();
       if(m.type==='GWA_REFRESH'){
-        const link=inbox();
         transition=true;
         answer({ok:true});
-        setTimeout(()=>{if(!dead && link===inbox() && safe())link.click();},30);
+        setTimeout(()=>{if(!dead && safe())inbox()?.click();},30);
         return false;
       }
       if(!['GWA_ROW','GWA_OPEN'].includes(m.type))return no();
@@ -506,13 +488,7 @@
       if(matches.length!==1 || !row || row.entry.filesAbort ||
           !row.liveEligible)return no();
       if(m.type==='GWA_OPEN'){
-        // 原站開窗可能阻塞呼叫端。先回覆背景，開啟前重核同列。
-        setTimeout(()=>{
-          if(!dead && job===m.job && last.status==='running' && active() && safe(true) && inbox() && !transition){
-            const live=rows(false,m.docNo).filter(r=>r.liveEligible && r.item.docNo===m.docNo);
-            if(live.length===1)live[0].link.click();
-          }
-        },0);
+        row.link.click();
       }
       return answer({ok:true,version});
     }

@@ -169,7 +169,7 @@ test('斷線的校網頁有試填稿或已選附件時仍暫緩，絕不重新�
   p.w.GW_NTPC_UPDATE_CLEANUP();
   delete p.w.__gongwenPanel;
   f.freshWorld();
-  for(const tag of ['<input id="TB_pt_name" hidden value="測試">','<input type="file">','<textarea name="TB_pt_detail">內容</textarea>',
+  for(const tag of ['<input id="TB_pt_name" hidden value="測試">','<input type="file" name="ptaFile_1">','<textarea name="TB_pt_detail">內容</textarea>',
     '<form id="C11_RightList_FullForm"><div contenteditable="true">試填</div></form>']){
     p.w.document.body.innerHTML=tag;
     const node=p.w.document.body.firstChild;
@@ -233,7 +233,7 @@ test('第二頁在清理前開始操作，第一頁就地復原，不碰新稿',
   assert.deepEqual(f.calls.filter(x=>x.files).map(x=>x.files),[['odis.js']]);
   assert.deepEqual(f.local,{});
 });
-for(const mode of ['改頁','新稿','逾期','偽造類型','寫入失敗'])test('不對已變更或無法核對的文件注入 · '+mode,async t=>{
+for(const mode of ['改頁','新稿','逾期','偽造類型','寫入失敗'])test('接回同一份頁面不依賴時間，已改頁不注入 · '+mode,async t=>{
   const f=fixture(t),api=f.load(),p=await f.add(school);
   f.failWrite=mode==='寫入失敗';
   assert.equal(await api.busy(true),f.failWrite);
@@ -242,7 +242,7 @@ for(const mode of ['改頁','新稿','逾期','偽造類型','寫入失敗'])tes
     f.freshWorld();
     if(mode==='改頁')p.documentId=randomUUID();
     if(mode==='新稿')p.w.document.body.innerHTML='<input id="TB_pt_name" value="草稿">';
-    if(mode==='逾期')f.local[key].at-=180000;
+    if(mode==='逾期'){f.local[key].at-=180000;assert.equal(await f.load().reconnect(),true);assert.ok(f.calls.some(x=>x.files));return;}
     if(mode==='偽造類型')f.local[key].pages[0].kind='editor';
     assert.equal(await f.load().reconnect(),false);
   }
@@ -288,7 +288,7 @@ test('手動更新讓查詢頁留在公務雲框架，空白校網欄位不影�
 test('校網有內文、附件或試填稿時，暫緩原因清楚且不包含欄位值',async t=>{
   const f=fixture(t),api=f.load(),r=manualRequest(f),p=await f.add(school);
   for(const markup of ['<input id="TB_pt_name" value="TESTTEXT">','<textarea name="TB_pt_detail">TESTTEXT</textarea>',
-      '<div hidden id="gw-ntpc-notice-review"></div>','<input type=file>']){
+      '<div hidden id="gw-ntpc-notice-review"></div>','<input type=file name=ptaFile_1>']){
     p.w.document.body.innerHTML=markup;
     if(markup.includes('type=file'))Object.defineProperty(p.w.document.body.firstChild,'files',{value:[{}]});
     assert.equal(await api.busy(true,r),true);
@@ -317,11 +317,12 @@ test('判存核對窗剛在清理前打開時，保留選擇與操作按鈕',asy
   assert.ok(p.w.document.querySelector('.gw-ntpc-archive-dialog'));
 });
 
-test('手動更新會指出原站開啟中的確切流程視窗',async t=>{
+test('手動更新略過閒置的流程頁，背景更新仍等候',async t=>{
   for(const [type,name] of [['PRESETFLOW','會辦設定'],['SETDECISPEED','陳核速別'],['SETFILLDATA_1','歸檔註記']]){
     const f=fixture(t),api=f.load(),r=manualRequest(f);
     await f.add(doc+'/NTPC_SOD20/ODCM/ODCM'+type+'.aspx');
-    assert.equal(await api.busy(false,r),true);
+    assert.equal(await api.busy(false,r),false);
+    assert.equal(await api.busy(false),true);
     assert.ok(api.reason().includes(name));
   }
 });

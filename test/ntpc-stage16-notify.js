@@ -197,7 +197,7 @@ test('日曆只帶行程欄位。單獨的報名期限不可作為活動日期',
   assert.equal($('calendar').disabled,true);
   press('calendar');assert.equal(calls.length,1);
 });
-test('不接受錯誤收件人、偽造標頭、內部資訊與過長網址',t=>{
+test('不接受錯誤收件人、偽造標頭與過長網址，內文用語不擋',t=>{
   const {$,press,edit,calls}=create(t);
   for (const addr of ['bad address','one@example.invalid?bcc=more@example.invalid','one@example.invalid%0Acc=x']) {
     edit('recipient',addr);press('gmail');press('mailto');
@@ -206,7 +206,8 @@ test('不接受錯誤收件人、偽造標頭、內部資訊與過長網址',t=>
   edit('recipient','');
   edit('body','限閱。活動時間：116年6月12日。');
   press('gmail');press('calendar');
-  assert.match($('feedback').textContent,/限閱/);
+  assert.equal(calls.length,2);
+  calls.length=0;
   edit('body','長'.repeat(2000));press('mailto');press('gmail');
   assert.equal(calls.length,2);
   for (const [url] of calls) assert.equal(new URL(url).searchParams.has('body'),false);
@@ -250,6 +251,14 @@ test('開 Gmail 前複製長文完整內容，僅複製目前編輯內容，日�
   assert.deepEqual(records,['email']);
   edit('body','擬辦：內部意見。');
   await press('gmail');
-  assert.equal(copied.length,1);
-  assert.equal(calls.length,2);
+  assert.equal(copied.at(-1),'擬辦：內部意見。');
+  assert.equal(calls.length,3);
+});
+
+test('寄信面板已收到本人點擊，原函退到背景仍接續一次',async t=>{
+  let invoked=0;
+  const {w,press}=create(t,exampleMail(async()=>{invoked++;return {ok:false,message:'模擬'};}));
+  Object.defineProperty(w.document,'hidden',{value:true});
+  await press('mail-gmail');
+  assert.equal(invoked,1);
 });

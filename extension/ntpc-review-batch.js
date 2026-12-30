@@ -183,13 +183,18 @@
       if(!job || job!==run || job.stopAfter)return;
       job.stopAfter=true;
       refresh();
-      try{await request('stop',job);}catch{}
+      try{
+        if(!(await request('stop',job))?.ok)job.retryStop=true;
+      }catch{job.retryStop=true;}
       later(job);
     }
     async function poll(job){
       if(dead || job!==run)return;
       let r;
-      try{r=await request('state',job);}catch{return later(job);}
+      try{
+        r=await request(job.retryStop?'stop':'state',job);
+        if(r?.ok)job.retryStop=false;
+      }catch{return later(job);}
       if(dead || job!==run)return;
       if(!r?.batch)return conclude(job,'批次簽核已失去連線。請核對目前這件的原站結果，勿重送。');
       advance(job,r.batch);
@@ -234,8 +239,6 @@
       const ctl=controller=new AbortController();
       let result;
       try{
-        const reading=ctx.archive?.previewRequest?.();
-        if(reading)await Promise.resolve(reading).catch(()=>{});
         if(!current() || job.stopAfter){result={waiting:true};return;}
         ctx.refresh();
         const item=findRow();

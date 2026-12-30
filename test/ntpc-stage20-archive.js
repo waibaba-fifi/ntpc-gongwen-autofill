@@ -96,6 +96,19 @@ function fixture(t,mode){
           d.querySelector('input[value="10"]').value='5';
           d.body.append(d.querySelector('button').cloneNode(true));
         }
+        if(phase==='prepare' && mode==='emptyVerifyBatchCache' && !r.prepared){
+          r.prepared=true;
+          const source=r.window.document.querySelector('.ContentEditor'), parent=source.parentNode;
+          source.remove();
+          setTimeout(()=>parent.append(source),300);
+        }
+        if(phase==='confirm' && mode==='emptyVerifyBatchCache' && !r.redrawn){
+          r.redrawn=true;
+          const d=r.window.document, button=d.querySelector('button');
+          button.remove();
+          d.querySelector('table').insertAdjacentHTML('beforeend','<tr><td>主旨</td><td>示範</td></tr>');
+          setTimeout(()=>d.body.append(button),310);
+        }
         if(phase==='confirm' && mode==='emptyReadConfirmMismatch')
           r.window.document.querySelector('tr td:nth-child(2)').textContent='1159900099';
         if(phase==='editor' && mode==='emptyReadInFlight' && target.tabId===2)await delay(250);
@@ -247,6 +260,10 @@ function fixture(t,mode){
         w.dispatchEvent(new w.Event('pagehide'));
         w.alert=()=>errors.push('換頁提示未由同案接手');
         w.eval(read(registered.js[0]));
+      }
+      if(mode==='emptyVerifyBatchCache'){
+        const cell=d.querySelector('tr td:nth-child(2)');
+        cell.replaceWith(cell.cloneNode(true));
       }
       w.alert('存檔作業完成');
       if(mode==='alertOnly')return;
@@ -432,6 +449,11 @@ function fixture(t,mode){
         row.remove();
         w.setTimeout(()=>list.append(row),800);
       }
+      if(mode==='allOpinions' && i===2){
+        const next=b.cloneNode(true);
+        b.replaceWith(next);
+        tags[i]=next;
+      }
       if(mode==='mixed' && i!==2){
         const list=d.querySelector('.comment-list-group');
         list.replaceChildren();
@@ -503,7 +525,7 @@ function fixture(t,mode){
           const box=d.querySelector('.k-window');
           box.setAttribute('aria-hidden','true');
           box.classList.add('k-window-formbox');
-          box.innerHTML='<div class="k-window-content" role="dialog"><p>核判存查作業成功！</p><div class="modal-footer"><a role="button" class="btn" id="close-kendo-modal" href="#">關閉</a></div></div>';
+          box.innerHTML='<div class="k-window-content" role="dialog"><span>系統提示</span><p class="modal-body">核判存查作業成功！</p><div class="modal-footer"><a role="button" class="btn" id="close-kendo-modal" href="#">關閉</a></div></div>';
           d.body.insertAdjacentHTML('beforeend','<div class="k-loading-mask"></div><div class="k-window">加簽處理中</div>');
         }
         d.querySelector(mode==='emptyVerifyBatchAria'?'#close-kendo-modal':'button').onclick=()=>{
@@ -511,7 +533,7 @@ function fixture(t,mode){
           if(mode==='receiptRedraw'||verifyBatch){
             // 關閉成功提示時原站也會關閉本案並重載原清單，早於背景要求刷新。
             tabs.delete(editorId);
-            doc.defaultView.dispatchEvent(new doc.defaultView.Event('pagehide'));
+            doc.defaultView.dispatchEvent(new doc.defaultView.PageTransitionEvent('pagehide',{persisted:mode==='emptyVerifyBatchCache'}));
             updates++;
             build();
           }
@@ -756,7 +778,7 @@ for(const mode of ['emptyReadLateOpener','emptyReadMissing'])test('開原函後�
   const f=fixture(t,mode);
   await f.start(false);
   await f.until(()=>f.state?.status==='done',11000);
-  assert.equal(f.calls.filter(s=>s==='readers').length,mode==='emptyReadMissing'?1:0);
+  assert.ok(!f.calls.includes('readers'));
   assert.equal(f.calls.filter(s=>s==='prepare').length,1);
   assert.equal(f.calls.filter(s=>s==='confirm').length,1);
   assert.deepEqual(f.actions,['開1159900001','判1159900001','確定1159900001 1109','關1159900001']);
@@ -774,16 +796,19 @@ test('批次第一案仍在讀原函，清單重畫自動顯示原步驟，不�
   assert.deepEqual(f.actions,['開1159900001']);
   assert.ok(!f.calls.includes('prepare'));
 });
-test('確認後關窗仍保留待查，不再重開或重按',async t=>{
+test('確認後關窗保留待查，清單重整不自動重按，重新選案可辦',async t=>{
   const f=fixture(t,'emptyVerifyClosed');
   await f.start(false);
   await f.until(()=>f.state?.message.includes('親自完成憑證驗證'));
   f.finishCheck();
   await f.until(()=>f.state?.status==='stopped');
+  assert.deepEqual([...f.state.unknown],['1159900001']);
   f.redraw(2);
-  await f.start(false);
-  await f.until(()=>f.menu.querySelector('#gw-bm-live').textContent.includes('不能再次送出'));
+  await f.until(()=>f.doc.querySelector('.archive'));
   assert.deepEqual(f.actions,['開1159900001','判1159900001','確定1159900001 1109']);
+  await f.start(false);
+  await f.until(()=>f.actions.filter(x=>x==='確定1159900001 1109').length===2);
+  f.finishCheck();
   assert.deepEqual(f.errors,[]);
 });
 for(const mode of ['emptyReadAbsent','emptyReadStuck'])test('判存跳過會辦，沒有會辦標籤或原函停在無回應的會辦都能到核判 · '+mode,async t=>{
@@ -854,7 +879,7 @@ for(const mode of ['emptyVerify','emptyVerifyClosed'])test('加簽與憑證視�
   assert.equal(f.progress.filter(x=>x?.includes('親自完成憑證驗證')).length,1);
   assert.deepEqual(f.errors,[]);
 });
-for(const mode of ['emptyVerifyBatchAria','emptyVerifyBatchFast','emptyVerifyBatchRefresh','emptyVerifyBatchModal','emptyVerifyBatchReload'])test(mode,async t=>{
+for(const mode of ['emptyVerifyBatchAria','emptyVerifyBatchFast','emptyVerifyBatchRefresh','emptyVerifyBatchModal','emptyVerifyBatchReload','emptyVerifyBatchCache'])test(mode,async t=>{
   const f=fixture(t,mode);
   await f.start(true);
   await f.until(()=>f.state?.message.includes('親自完成憑證驗證'));
@@ -865,7 +890,8 @@ for(const mode of ['emptyVerifyBatchAria','emptyVerifyBatchFast','emptyVerifyBat
     f.finishCheck();f.finishCheck();
     await f.until(()=>f.state?.status==='done');
     assert.deepEqual([...f.state.done],['1159900001','1159900003']);
-    assert.equal(f.calls.filter(x=>x==='confirm').length,2);
+    assert.deepEqual(f.actions.filter(x=>x.startsWith('確定')).map(x=>x.split(' ')[0]),['確定1159900001','確定1159900003']);
+    if(mode==='emptyVerifyBatchCache')assert.ok(f.calls.filter(x=>x==='confirm').length>2);
     if(mode==='emptyVerifyBatchAria')assert.deepEqual(f.actions.filter(x=>x.startsWith('關')),['關1159900001','關1159900003']);
   }else{
     await f.until(()=>f.state?.status==='paused' && f.doc.querySelector('.gw-archive-progress')?.textContent.includes('繼續'));
@@ -891,6 +917,11 @@ for(const mode of ['emptyVerifyBatchClosed','emptyVerifyBatchNoCard','emptyVerif
     assert.equal(f.state.done.length,0);
     assert.equal(f.count,0);
     assert.deepEqual(f.focused,[102]);
+    if(mode==='emptyVerifyBatchNext'){
+      f.expireJob();
+      await delay(550);
+      assert.ok(atPrompt(first));
+    }
     f.finishCheck();
     if(mode==='emptyVerifyBatchNext'){
       await f.until(()=>f.state?.message.includes('加簽處理中'));
@@ -1298,7 +1329,7 @@ for(const mode of ['peekIgnored','peekFailed','peekRetry','peekNoBody','peekLost
       f.labels.get('1159900003')?.textContent.includes('其他原函'),30000);
     assert.equal(f.labels.get('1159900003').firstElementChild.textContent,'主管批示　如擬');
     const second=f.labels.get('1159900002').textContent;
-    if(['peekFailed','peekNoBody','peekLostReply','peekHang','peekBlank'].includes(mode))assert.doesNotMatch(second,/如擬|讀取中/);
+    if(['peekNoBody','peekLostReply','peekHang','peekBlank'].includes(mode))assert.doesNotMatch(second,/如擬|讀取中/);
     else assert.equal(second,'主管批示　如擬承辦擬辦　閱後存查。');
     assert.deepEqual(f.actions.filter(s=>s.startsWith('開')),['開1159900001','開1159900002','開1159900003']);
     assert.equal(f.actions.filter(s=>s==='補關3').length,['peekRerender','peekMask','peekBlank','peekLoading'].includes(mode)?0:mode==='peekRetry'?2:1);
@@ -1443,7 +1474,7 @@ for(const mode of ['existing','stale'])test('已開同案原函只讀不關，�
   assert.equal(f.labels.get('1159900001').firstElementChild.textContent,'主管批示　如擬');
   assert.deepEqual(f.actions,['開1159900001']);
   assert.equal(f.calls.includes('release'),false);
-  assert.equal(f.calls.includes('readers'),mode==='stale');
+  assert.ok(!f.calls.includes('readers'));
 });
 test('其他原函占用時保留原窗，回清單補讀兩筆缺漏，不重讀第一筆',async t=>{
   const f=fixture(t,'session');
@@ -1599,14 +1630,15 @@ for(const mode of ['batch','single','receiptRedraw','mixed','onlySelect','mail',
       assert.equal(f.state.status,'running');
       assert.equal(f.actions.length,3);
     }else if(mode==='partial'){
-      await f.until(()=>f.state?.status==='stopped');
+      await f.until(()=>f.state?.status==='paused');
       assert.deepEqual(f.saved,{ntpcArchiveClassesV1:{last:'0202',byTopic:{}}});
       assert.deepEqual([...f.state.done],['1159900001']);
-      assert.deepEqual([...f.state.unknown],['1159900003']);
+      assert.deepEqual([...f.state.unknown],[]);
+      assert.deepEqual([...f.state.remaining],['1159900003']);
       assert.equal(f.count,1);
       assert.deepEqual(f.actions,['開1159900001','判1159900001','確定1159900001 0202','關1159900001','開1159900003','判1159900003']);
     }else if(mode==='wrong'){
-      await f.until(()=>f.state?.status==='stopped');
+      await f.until(()=>f.state?.status==='cancelled');
       assert.equal(f.count,0);
       assert.equal(f.actions.length,2);
       assert.match(f.state.message,/文號/);

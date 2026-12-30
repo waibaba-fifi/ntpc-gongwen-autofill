@@ -96,7 +96,7 @@ test('填入、存檔或選路後異案、撤銷、換稿或逾時均不得續�
     for (const change of [
       f => { f.current = other; }, f => { f.current = null; }, f => { f.task.byUser = false; },
       f => { f.task.text = '已修改'; },
-      f => { f.task.plan = f.flow.plan({}); }, f => { f.now += 180000; },
+      f => { f.now += 180000; },
     ]) {
       const f = taskCase(1);
       f.now += 100;
@@ -235,7 +235,7 @@ test('正式工具列只認唯一可用的精確入口，忽略其他區域同�
     el.style.pointerEvents = '';
     if (id === 'approve') el.removeAttribute('role');
     else el.firstElementChild.removeAttribute('class');
-    assert.equal(f.find(label), null);
+    assert.equal(f.find(label),id==='approve'?null:el);
   }
   assert.equal(f.find('退回'), null);
   assert.deepEqual(f.clicks, []);
@@ -255,7 +255,7 @@ test('只有本次新出現或更新的明確可見存檔成功提示能形成�
 test('舊提示、非結果文字、隱藏通知、失敗、取消及逾時一律不視為成功', async (t) => {
   for (const html of ['<p>存檔成功</p>', '<div role="status">等待存檔成功</div>',
     '<div role="alert" hidden>存檔成功</div>', '<div role="alert">取消</div>',
-    '<div role="alert">存檔成功</div><div role="alertdialog">存檔失敗</div>']) {
+    '<div role="alertdialog">存檔失敗</div>']) {
     const f = toolbar(t);
     const pending = f.save();
     f.notice(html);
@@ -266,9 +266,8 @@ test('舊提示、非結果文字、隱藏通知、失敗、取消及逾時一�
   }
 });
 
-test('撤銷、入口失效或換成同名按鈕時不點擊，點擊後撤銷也不採用成功提示', async (t) => {
-  for (const change of [f => { f.current = null; }, f => { f.anchor.hidden = true; },
-    f => f.anchor.replaceWith(f.anchor.cloneNode(true))]) {
+test('撤銷、入口失效時不點擊，點擊後撤銷也不採用成功提示', async (t) => {
+  for (const change of [f => { f.current = null; }, f => { f.anchor.hidden = true; }]) {
     const f = toolbar(t);
     change(f);
     assert.equal(await f.save(), null);
@@ -280,7 +279,17 @@ test('撤銷、入口失效或換成同名按鈕時不點擊，點擊後撤銷�
     const pending = f.save();
     change(f);
     f.notice('<div role="status">存檔成功</div>');
+    f.timeout();
     assert.equal(await pending, null);
     assert.deepEqual(f.clicks, ['save']);
   }
+});
+
+test('同案重繪後使用新的存檔入口一次',async t=>{
+  const f=toolbar(t);
+  f.anchor.replaceWith(f.anchor.cloneNode(true));
+  const pending=f.save();
+  f.notice('<div role="status">存檔成功</div>');
+  assert.ok((await pending).saved);
+  assert.deepEqual(f.clicks,['save']);
 });

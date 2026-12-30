@@ -63,20 +63,23 @@
   const reviewActions=role=>role==='SubPreFlowArea'?['決行']:role==='InArea'?['會畢','陳核']:manager(role)?['陳核','決行','會辦']:[];
   let visiblePanel;
   const TTL = 180000;
-  const incomplete = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f{}｛｝]|待填|請改姓名|請填寫|<\/?[a-z][^>]*>|<!--|<!doctype/i;
+  const incomplete = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|[｛{][^｝}\n]+[｝}]|[（(]待填[^）)]*[）)]|^\s*(?:待填|請改姓名|請填寫)[。！\s]*$|<\/?[a-z][^>]*>|<!--|<!doctype/i;
 
   function sameRow(item, expected, isCurrent) {
     try {
       const {docNo,role} = expected;
       if (!root.chrome?.runtime?.id || !isCurrent()) return false;
-      const {tr,numberCell,link}=item;
-      const style = root.getComputedStyle(link);
+      const {tr,numberCell}=item;
+      if(!numberCell.contains(item.link)){
+        const live=[...numberCell.querySelectorAll('a')].find(a=>a.textContent.trim()===docNo);
+        if(live)item.link=live;
+      }
+      const {link}=item;
       return tr.isConnected && tr.contains(numberCell) && numberCell.contains(link) &&
         item.docNo === docNo &&
         (item.role == null || item.role === role) &&
         /^\d{10}$/.test(docNo) && link.textContent.trim() === docNo &&
-        !link.closest('[hidden],[inert],[disabled],[aria-hidden=true],[aria-disabled=true],.disabled,.k-disabled') &&
-        link.getClientRects().length > 0 && style.visibility === 'visible';
+        !link.closest('[hidden],[inert],[disabled],[aria-hidden=true],[aria-disabled=true],.disabled,.k-disabled');
     } catch {return false;}
   }
 
@@ -99,10 +102,16 @@
     const launched = request.batchId ? Date.now() : clicked;
     return new Promise(resolve => {
       let done = false, sent = false, timer, job, api, id, startedAt;
+      function leaving(){
+        if(startedAt!==undefined)finish({handedOff:true});
+      }
       function current() {
         if (done || signal.aborted || api.id !== id) return false;
         if (request.batchId && request.resolveRow) item=request.resolveRow();
-        if (!item || !sameRow(item,expected,isCurrent)) return false;
+        if (startedAt===undefined){
+          if(!item || !sameRow(item,expected,isCurrent))return false;
+        }else if(item && (item.docNo!==docNo || item.role && item.role!==role ||
+          item.link?.isConnected && /^\d{10}$/.test(item.link.textContent.trim()) && item.link.textContent.trim()!==docNo))return false;
         const now = Date.now();
         if (now - launched >= TTL) return false;
         return true;
@@ -111,6 +120,7 @@
         if (done) return;
         done = true;
         clearTimeout(timer);
+        root.removeEventListener('pagehide',leaving,true);
         signal?.removeEventListener('abort',cancel);
         try { api?.onMessage.removeListener(receive); } catch { /* 已重載 */ }
         if (sent && !result.handedOff) {
@@ -125,8 +135,8 @@
             (sender.origin && sender.origin !== 'chrome-extension://'+id) ||
             (sender.url && sender.url !== 'chrome-extension://'+id+'/background.js')) return;
         try {
-          if(filesOnly && msg.type==='GWL_FILE_DONE' && Object.keys(msg).length===4 &&
-              typeof msg.ok==='boolean' && typeof msg.message==='string' && msg.message.length<=220){
+          if(filesOnly && msg.type==='GWL_FILE_DONE' &&
+              typeof msg.ok==='boolean' && typeof msg.message==='string'){
             const ok=startedAt!==undefined && current();
             reply({ok});
             if(ok)finish({handedOff:msg.ok,message:msg.message});
@@ -134,9 +144,9 @@
             return false;
           }
           if(formal && msg.type==='GWL_CURRENT'){
-            if(Object.keys(msg).length!==(manager(role)?4:3) || msg.reviewAction!==reviewAction ||
+            if(msg.reviewAction!==reviewAction ||
                 (manager(role) && msg.reviewRole!==role)){reply({ok:false});cancel();return false;}
-          }else if(Object.keys(msg).length!==2)return;
+          }
           if(filesOnly && msg.type==='GWL_FILE_CHECK'){
             reply({ok:startedAt!==undefined && current()});
             return false;
@@ -175,6 +185,7 @@
           if(reviewAction==='會辦')job.override=request.override;
         }
         signal.addEventListener('abort',cancel,{once:true});
+        root.addEventListener('pagehide',leaving,true);
         api.onMessage.addListener(receive);
         timer = setTimeout(()=>finish({cancelled:true,expired:true}),TTL);
         sent = true;
@@ -264,12 +275,15 @@
       try{
         const result=await onSend({text:defaultOpinion(role),docNo,role,reviewAction:mode},controller.signal,(message,sent)=>{
           finished=true;
+          attempted=false;
+          for(const b of buttons)b.disabled=false;
           if(!dead)status.textContent=sent?mode+'成功':message;
         });
-        if(result?.cancelled)attempted=false;
+        if(!result?.handedOff || finished)attempted=false;
         if(!finished && !dead)status.textContent=result?.handedOff?'等待 SPEED 回報…':
           result?.cancelled?'交接已停止，未送出。':'請查看原公文的辦理結果。';
       }catch{
+        attempted=false;
         if(!dead)status.textContent='未收到結果，請查看原公文。';
       }finally{
         sending=null;
@@ -481,7 +495,8 @@
         if (!e.isTrusted || original.disabled || !valid(s)) return;
         original.disabled = true;
         status.textContent = '已要求開啟本案原函，請切至公文視窗。';
-        link.click();
+        try{item.link.click();}
+        finally{queueMicrotask(()=>{if(valid(s) && !s.locked)original.disabled=false;});}
       });
       copy.addEventListener('click',async e=>{
         if (!e.isTrusted || copy.disabled || !valid(s)) return;
@@ -515,15 +530,13 @@
             ...(consult?{override:recipients.map(({parent,unit})=>({parent,unit}))}:{})},s.events.signal,(message,sent)=>{
             finished=true;
             // 只快填並未送件。回報後，同一列可以改選陳核、決行或會辦。
-            if(supervisor && !mode){
-              attempted=false;
-              session?.unlock?.();
-            }
+            attempted=false;
+            session?.unlock?.();
             if(!valid(s))return;
             if(mode && sent===true)close();
             else status.textContent=message;
           });
-          if (result?.cancelled) attempted = false;
+          if (!result?.handedOff) attempted = false;
           if (!valid(s)) return;
           if (finished) return;
           if (result?.handedOff) status.textContent = mode?'已交給 SPEED 辦理'+mode+'，等候系統回報，勿重送。':'已交給 SPEED 核對，請查看原頁，未存檔或傳送。';
@@ -532,12 +545,14 @@
             status.textContent = result.expired ? '已逾三分鐘，請重新快填。' : '交接已停止，請重新核對清單。';
           } else status.textContent = result?.ok === true ? '已填入意見，尚未送出。' : '請查看原公文的填入結果，勿重複操作。';
         } catch {
+          attempted=false;
           if (valid(s)) status.textContent = '無法核對填入結果，請查看原公文。';
         } finally {
           s.locked = null;
           if (s === session) {
             for (const el of controls) el.disabled = false;
             lockQuick();
+            fill.disabled=attempted || !draft.value.trim() || incomplete.test(draft.value) || needsPerson();
           } else if (session && !attempted) session.unlock?.();
         }
       }

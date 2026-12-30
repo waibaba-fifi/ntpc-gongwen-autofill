@@ -200,7 +200,7 @@ test('加欄入口可能送出、導向外站、名稱不符、位於區外時�
   form.insertAdjacentHTML('beforeend', more);
   for (const controls of ['<button>上傳更多附件</button>',
     '<input type="button" value="上傳更多附件" onclick="void 0">', '',
-    '<a href="#">上傳更多附件</a>', more.replace('#', 'https://example.invalid/'),
+    more.replace('#', 'https://example.invalid/'),
     more.replace('#', 'javascript:submit()'), more.replace('addAttachment', 'submit'),
     more.replace('上傳更多附件', '上傳附件')]) {
     section.innerHTML = slot(0) + controls;
@@ -219,7 +219,7 @@ test('重複加欄連結只使用一個',async t=>{
   const r=await attach(form,[file('甲.pdf'),file('乙.pdf')],()=>true);
   assert.equal(clicks,1);assert.ok(r.ok && r.verify());
 });
-test('一次可加多個空欄，沒有新增或序號錯誤不寫檔', async (t) => {
+test('一次可加多個空欄及跳號欄，沒有新增不寫檔', async (t) => {
   const { attach, section, form, file, byIndex } = fixture(t);
   for (const html of ['', slot(1) + slot(2), slot(2)]) {
     section.innerHTML = slot(0) + zip + more.replace('#', 'javascript:void(0);');
@@ -229,22 +229,25 @@ test('一次可加多個空欄，沒有新增或序號錯誤不寫檔', async (t
       section.insertAdjacentHTML('beforeend', html);
     });
     const res = await attach(form, [file('甲.pdf'), file('乙.pdf')], () => true);
-    const added=html===slot(1)+slot(2);
+    const added=!!html;
     assert.equal(res.ok && res.verify(),added);
     assert.equal(clicks, 1);
     assert.equal(byIndex(0).files.length, Number(added));
   }
 });
 
-test('拒絕現有檔案、既有下載、錯誤序號、多檔欄及變動的表單', async (t) => {
+test('保護現有檔案及既有下載，容許跳號、多檔欄及其他空欄', async (t) => {
   const { attach, form, file, byIndex, section } = fixture(t);
   const old = file('原有簡章.pdf');
   byIndex(1).files = [old];
   const select = () => attach(form, [file('活動辦法.pdf')], () => true);
   assert.ok(!(await select()).ok);
   assert.equal(byIndex(1).files[0], old);
-  for (const bad of [slot(0) + '<a download>先前附件</a>', slot(1), slot(0).replace('input', 'input multiple'),
-    slot(0) + '<input type=file>', slot(0).replace('input', 'input disabled')]) {
+  for (const valid of [slot(1),slot(0).replace('input','input multiple'),slot(0)+'<input type=file>']){
+    section.innerHTML=valid;
+    assert.ok((await select()).verify());
+  }
+  for (const bad of [slot(0) + '<a download>先前附件</a>', slot(0).replace('input', 'input disabled')]) {
     section.innerHTML = bad;
     assert.ok(!(await select()).ok);
   }

@@ -90,7 +90,7 @@ async function fixture(t, role = 'HdlArea', uiButtons = {}) {
     w.close();
     assert.deepEqual(blocked, []);
     assert.equal(listeners.size, 0);
-    assert.ok(messages.every(m => ['NTPC_READ_NOTICE', 'NTPC_NOTICE_CARD', 'NTPC_DIRECT', 'GWL_FILES', 'GWL_CANCEL'].includes(m.type)),
+    assert.ok(messages.every(m => ['NTPC_READ_NOTICE', 'NTPC_NOTICE_CARD', 'NTPC_DIRECT', 'GWL_FILES', 'GWL_CANCEL', 'GWL_RECHECK'].includes(m.type)),
       '送校網限試填新稿（預選有效），看範本與存檔不能建立簽辦工作或發布');
   });
   const list = manifest.content_scripts.find(script => script.matches.includes(url));
@@ -250,7 +250,7 @@ for (const [reason,waiting,opened,success] of [
 }
 
 for(const action of ['改稿','逾時']) {
-  test('校網等候原函期間'+action+'，停止重讀且不覆寫',async t=>{
+  test('校網等候原函期間'+action+'，保留改稿、載入中繼續讀取',async t=>{
     const f=await fixture(t);
     const delay=f.w.setTimeout.bind(f.w);
     let resume;
@@ -268,7 +268,7 @@ for(const action of ['改稿','逾時']) {
     }else f.now+=180000;
     resume();
     await flush();
-    assert.deepEqual(f.messages.map(m=>m.type),['NTPC_READ_NOTICE']);
+    assert.deepEqual(f.messages.map(m=>m.type),Array(action==='改稿'?1:2).fill('NTPC_READ_NOTICE'));
     assert.equal(f.opened,0);
     assert.equal(body.value,action==='改稿'?'手動修改的公開說明':'');
     f.$('.gw-ntpc-close').click();
@@ -325,8 +325,8 @@ test('存檔只交接文號與限辦日期，核對背景來源後限領一次�
   assert.equal(save.textContent, '取消存檔');
   assert.deepEqual(f.query('GWL_CURRENT', 'other'), []);
   assert.deepEqual(f.query('GWL_CURRENT', nonce, { ...worker, tab: { id: 1 } }), []);
-  assert.deepEqual(f.query('GWL_CURRENT', nonce, worker, { autoSend: true }), []);
-  assert.deepEqual(f.query('GWL_CURRENT', nonce), [{ ok: true }]);
+  assert.deepEqual(f.query('GWL_CURRENT', nonce, worker, { autoSend: true }), [{ok:true}]);
+  assert.deepEqual(f.query('GWL_CURRENT', nonce), []);
   await pending;
   assert.deepEqual(f.query('GWL_CURRENT', nonce), []);
   assert.equal(save.disabled, true);
@@ -397,7 +397,7 @@ test('內會、主管會辦陳核、已決待發和待歸保留原清單工具�
     assert.equal(!!f.$('.gw-ntpc-save'),role!=='DeciWaitSend',role);
     assert.equal(f.$('.gw-ntpc-approval,.gw-mail-group'),null,role);
     if(role!=='DeciWaitSend')assert.equal(f.$('.gw-ntpc-save').textContent,'存檔');
-    assert.deepEqual(f.messages, []);
+    assert.ok(f.messages.every(m=>m.type==='GWL_RECHECK'));
   }
 });
 
@@ -421,7 +421,7 @@ for(const reason of ['取消','換案','離頁','逾時','取檔失敗']){
     await pending;
     assert.equal(f.opened,1);
     assert.equal(f.messages.some(m=>m.type.startsWith('NTPC_')),false);
-    assert.equal(f.messages.at(-1).type,'GWL_CANCEL');
+    assert.equal(f.messages.at(-1).type,reason==='離頁'?'GWL_FILES':'GWL_CANCEL');
     assert.equal(f.$('.gw-ntpc-archive-dialog'),null);
   });
 }

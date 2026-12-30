@@ -1000,11 +1000,10 @@
       const elapsed = now - stamp;
       return Number.isSafeInteger(stamp) && Number.isSafeInteger(now) && elapsed < MAX_AGE;
     };
-    // 倒數不因校時增加。保留原起點及頁面單調計時。
+    // 每件從領取工作起算。
     function timely(task) {
       const now = Date.now();
-      if (!task.expired && fresh(task.startedAt, now) &&
-          performance.now() - task.openedAt < MAX_AGE) {
+      if (!task.expired && fresh(task.startedAt, now)) {
         task.lastCheck = Math.max(task.lastCheck,now);
         return true;
       }
@@ -1029,7 +1028,7 @@
       const heading=titles[0],docNo=headingNumber(heading);
       return docNo ? {heading,docNo,page:document.body} : null;
     }
-    const matches = (job, now) => !!now && job.page === now.page &&
+    const matches = (job, now) => !!now &&
       job.docNo === now.docNo;
     let job = null, writing = false, checkTimer, clock, probe, partial, removeFiles;
     let launch=null, ticket=null, touched=false, reviewCase=null, filesCase=null, notify;
@@ -1084,7 +1083,7 @@
       if (!task || job !== task) return false;
       const now=identity();
       // 速別窗和會辦窗都可能讓同案原函重畫。開窗後依本頁文號接續，不再重讀全文。
-      if(task.routeOpened && task.spent)return now?.page===task.page && now.docNo===task.docNo;
+      if(task.routeOpened && task.spent)return now?.docNo===task.docNo;
       if (!matches(task,now)) return false;
       // 同案的說明可能較晚才載入。保留已選擬辦，不用說明全文判斷換案。
       const letter = readSignLetter(true);
@@ -1096,41 +1095,10 @@
     // 原生成功視窗會暫時把 SPEED 原頁標成 aria-hidden。這份快照只可用於
     // 已點擊後的回報，絕不取代存檔、開流程、選人或正式傳送前的 current()。
     function outcomeCheck(task,text,approved) {
-      const {page,docNo}=task;
-      const only=(selector,node)=>document.querySelectorAll(selector).length===1 && document.querySelector(selector)===node;
-      return (id,phase)=>{
-        if(phase==='sent' || (phase==='confirm' && task.managerSign)){
-          // 送出後可能已換成另一個抬頭元件，以當前文號辨識同案。
-          return writing && active && job===task && id===docNo && speedPage() && document.body===page &&
-            headingNumber(document.querySelector('div.noselect.desktop-title'))===docNo;
-        }
-        const heading=document.querySelector('div.noselect.desktop-title');
-        const wrapper=heading?.closest('div.wrapper.l-a4');
-        const editor=document.querySelector('.ContentEditor');
-        const field=document.querySelector('#flow-opinion-input');
-        const unit=document.querySelector('#unit-opinion-input');
-        if(!wrapper || !field || !unit || !wrapper.contains(editor))return false;
-        if((!writing && phase!=='display') || !active || !speedPage() || isCtxInvalid(null) || !host.isConnected ||
-           job!==task || task.docNo!==id || id!==docNo || document.body!==page ||
-           !page.matches('body.editor-normal,body.editor-read-doc') || !timely(task) || !approved() ||
-           !wrapper.matches('div.wrapper.l-a4[aria-hidden=true]') || wrapper.closest('[hidden],[inert]') ||
-           !wrapper.contains(heading) || !wrapper.contains(editor) ||
-           !only('div.noselect.desktop-title',heading) || !only('.ContentEditor',editor) ||
-           headingNumber(heading)!==docNo ||
-           // 存檔先把原頁遮住，再插入浮窗。過渡時只等待，不當成已成功或允許送出。
-           (phase!=='transition' && ![...document.querySelectorAll('.k-overlay,.k-window,.k-dialog')].some(visible)) ||
-           [...document.querySelectorAll('input[type=password],dialog[open]')].some(el=>el.getClientRects().length && getComputedStyle(el).visibility==='visible'))
-          return false;
-        // 已完成的結果僅供面板顯示，原站關窗動畫重繪右欄時仍保留。
-        // 前面已確認文號、原函和頁面都沒換，不能用這個狀態授權新的操作。
-        if(phase==='display' && task.confirmedSent)return true;
-        if(phase==='confirm' && dispatch?.attempted(docNo))return true;
-        if(!page.matches('body.editor-normal:not(.editor-read-doc)') || !wrapper.contains(field) ||
-           !only('#flow-opinion-input',field) || !only('#unit-opinion-input',unit))return false;
-        const rendered=field.innerText ?? [...field.childNodes].map(n=>n.nodeName==='BR'?'\n':n.textContent).join('');
-        if(task.existing?.returned)return task.existing.matches(true);
-        return rendered.replace(/\r\n?/g,'\n').trim()===text;
-      };
+      const {docNo}=task;
+      // 回報與確認視窗可能遮住或重畫編輯區。以當前同案抬頭識別，不依賴原欄位。
+      return (id,phase)=>active && job===task && (writing || phase==='display') &&
+        id===docNo && speedPage() && headingNumber(document.querySelector('div.noselect.desktop-title'))===docNo;
     }
     function setDestinations(tpl) {
       const pairs = tpl?.coUnits ?? (tpl?.coUnit ? [{parent:tpl.coUnitParent,unit:tpl.coUnit}] : []);
@@ -1192,18 +1160,18 @@
       if (job?.filesOnly) return;
       const value = draft.value.trim();
       copy.disabled = !job || !value || writing;
-      const placeholder = /待填|請改姓名|請填寫|[｛{][^｝}\n]+[｝}]/.test(value);
+      const placeholder = /[｛{][^｝}\n]+[｝}]|[（(]待填[^）)]*[）)]|^\s*(?:待填|請改姓名|請填寫)[。！\s]*$/.test(value);
       const unavailable = !job || writing || job.spent || job.expired || job.existing?.returned===true;
       const replace = !unavailable && replacing(job,value);
       const blocked = unavailable || (!replace && !job.snapshot?.ok);
       const canSelect = !unavailable && (job.snapshot?.ok || (!job.review && !job.configChanged && opinion.existing(document)));
       fill.disabled = copy.disabled || blocked || placeholder;
-      const anchor = job?.saveButton;
+      const anchor = job && flow?.button(document,'存檔');
       const filled=job?.filled;
       const canContinue=filled && !writing && !job.spent && !job.expired && !job.configChanged &&
         !job.review && !placeholder && value===filled.text && filled.matches();
       save.textContent=filled&&!replace?'存檔已填意見':'填入並存檔';
-      save.disabled = (!canContinue && fill.disabled) || !anchor || anchor !== flow.button(document,'存檔');
+      save.disabled = (!canContinue && fill.disabled) || !anchor;
       for (const [i,b] of [...quick.children].entries()) {
         b.disabled = !canSelect;
         const original = b.dataset.original;
@@ -1266,7 +1234,7 @@
     }
     function readNow(link = null) {
       if (writing) return false;
-      const openedAt = performance.now(), startedAt = link?.startedAt ?? Date.now();
+      const startedAt = link?.startedAt ?? Date.now();
       if (isCtxInvalid(null)) {
         invalidate('擴充功能連線已失效。請保留原頁工作內容，再重新開啟公文。');
         return false;
@@ -1294,7 +1262,7 @@
       const due = link?.due || '請核對承辦清單';
       job = { ...now, portalJob:!!link?.portalJob, managerSign:!!link?.managerSign, editor: letter.editor, subject: letter.subject, body: letter.body,
         review:reviewCase?.docNo===now.docNo ? reviewCase.role : null,
-        filesOnly, startedAt, lastCheck: startedAt, openedAt, dirty: keep === true, snapshot, reason: snapshot?.message,
+        filesOnly, startedAt, lastCheck: startedAt, dirty: keep === true, snapshot, reason: snapshot?.message,
         subjectOnly:!!letter.subjectOnly, drafts:new Map(), destinations:new Map(),
         existing:filesOnly || snapshot.ok ? null : opinion.existing?.(document),
         saveButton:filesOnly ? null : flow.button(document,'存檔') };
@@ -1521,8 +1489,8 @@
     function closeReviewSoon(task,text){
       setTimeout(()=>{
         if(!task.confirmedSent || touched || edited || writing || launch ||
-           task.dirty || !timely(task) || job!==task || headingNumber(document.querySelector('div.noselect.desktop-title'))!==task.docNo || !host.isConnected ||
-           notify?.visible() || gmailPanel?.visible() || draft.value.trim()!==text)return;
+           task.dirty || job!==task || headingNumber(document.querySelector('div.noselect.desktop-title'))!==task.docNo ||
+           notify?.visible() || gmailPanel?.visible())return;
         if(opinion.cleanAfterReview?.(document,text))window.close();
       },900);
     }
@@ -1583,6 +1551,7 @@
           sameOutcome,
           phase:fromList && transmit ? code=>{task.listPhase=code;} : undefined,
           onRouteOpen:()=>{task.routeOpened=true;},
+          onWaiting:fromList && transmit && !trialOnly?e.onWaiting:undefined,
           onSent:transmit && !trialOnly ? ()=>{
             // 關閉原站提示後可能立即換頁，先送出計數，不等統計寫入。
             const kind=request.plan.action==='會辦'?'consult':request.plan.action==='會畢'?'finish':
@@ -1600,7 +1569,7 @@
             filled.text===value && filled.matches(true) : opinion.retained(document,task.snapshot,value),
           canSave: () => resume ? task.existing.matches() :
             (filled ? filled.matches() : opinion.retained(document,task.snapshot,text,true)) &&
-              task.saveButton === flow.button(document,'存檔'),
+              !!flow.button(document,'存檔'),
         };
         if (withSave && !trialOnly && !directDraft && !resume) io.save = () => {
           say('已核對填入內容，等待系統回報存檔結果…');
@@ -1696,27 +1665,21 @@
     // 不依視窗標題猜測，不關已開的同案、不清除編輯中的意見或未完成的郵件。
     function trackReadOnly(now,msg,kind,operation){
       temporary=null;
-      const letter=readSignLetter(true);
       const check=()=>!touched && !edited && !job && !writing && !launch && !notify?.visible() &&
-        matches(now,identity()) && fresh(msg.startedAt) && !document.querySelector('[aria-busy=true]') &&
-        ![...document.querySelectorAll('dialog[open],[role=alertdialog],[role=dialog],.k-overlay,.k-window,.k-loading-mask')].some(visible);
-      const same=()=>{
-        const current=readSignLetter(true);
-        return letter.ok && current.ok;
-      };
+        matches(now,identity());
       const saved=check() && opinion.existing(document);
       const clean=()=>{
-        if(now.page.matches('.editor-read-doc') && !document.querySelector('#flow-opinion-input[contenteditable=true]'))return true;
+        if(document.body.matches('.editor-read-doc') && !document.querySelector('#flow-opinion-input[contenteditable=true]'))return true;
         const unit=document.querySelector('#unit-opinion-input');
         if(unit && (unit.textContent.trim() || unit.querySelector(':not(br,div,p)')))return false;
         return saved ? saved.matches() :
           opinion.inspect(document).ok;
       };
-      const eligible=check() && !gmailPanel?.visible() && clean() && letter.ok;
+      const eligible=check() && !gmailPanel?.visible() && clean();
       return Promise.resolve(operation()).then(result=>{
         if(eligible && result?.ok && (kind==='gmail'?result.count>=2:
             ['saved','reused'].includes(result.history) && result.pdf && result.total===result.count && !result.outside && !result.missing)){
-          temporary={nonce:msg.nonce,docNo:now.docNo,kind,valid:()=>check() && same() && clean() &&
+          temporary={nonce:msg.nonce,docNo:now.docNo,kind,valid:()=>check() && clean() &&
             (kind==='gmail'?gmailPanel?.visible() && gmailPanel.completed?.():!gmailPanel?.visible())};
         }
         return result;
@@ -1758,14 +1721,14 @@
       }
       if(msg.type==='NTPC_NOTICE_COPY'){
         const pending=noticeCopy;
-        if(!pending || Object.keys(msg).length!==3 || pending.nonce!==msg.nonce ||
+        if(!pending || pending.nonce!==msg.nonce ||
            pending.targetId!==msg.targetId || !matches(pending.page,now))return denied;
         noticeCopy=null;
         return pending.save();
       }
       if(msg.type==='NTPC_NOTICE_FILES'){
         const proof=noticeSource;
-        if(!proof || Object.keys(msg).length!==(msg.copy===true?4:3) || proof.nonce!==msg.nonce || proof.targetId!==msg.targetId ||
+        if(!proof || proof.nonce!==msg.nonce || proof.targetId!==msg.targetId ||
             !matches(proof.page,now))return denied;
         noticeSource=null;
         const p=noticeProgress;
@@ -1774,31 +1737,28 @@
           p.clear.update('已讀取主旨和說明，正在取回附件。完成後會在原函上顯示公告視窗。');
         }
         const current=()=>{
-          if(!active || writing || launch || isCtxInvalid(null) || !fresh(proof.startedAt) ||
+          if(!active || writing || launch || isCtxInvalid(null) ||
               !matches(proof.page,identity()))return false;
           return true;
         };
         const offer=msg.copy===true?save=>{
           if(!current() || noticeSource)return;
           noticeCopy={page:now,nonce:msg.nonce,targetId:msg.targetId,save};
-          setTimeout(()=>{if(noticeCopy?.nonce===msg.nonce)noticeCopy=null;},
-            Math.max(0,proof.startedAt+MAX_AGE-Date.now()));
         }:null;
         return GW_NTPC_FILES.forNotice(document,now.docNo,proof.source.editor,current,offer,proof.startedAt).then(packet=>{
           if(p && packet?.ok)p.summary={...packet,files:packet.files.map(({name})=>({name}))};
           return packet;
         });
       }
-      if (msg.type === 'NTPC_IDENTIFY' && Object.keys(msg).length === 2) {
+      if (msg.type === 'NTPC_IDENTIFY') {
         const targetId = crypto.randomUUID();
         probe = { ...now, nonce: msg.nonce, targetId, checked: Date.now() };
         setTimeout(() => { if (probe?.targetId === targetId) probe = null; }, MAX_AGE);
         return { ok: true, docNo: now.docNo, targetId };
       }
       if (!['NTPC_SHOW','NTPC_SHOW_MAIL','NTPC_GMAIL_READY','NTPC_SHOW_GMAIL','NTPC_DECISION_TEXT','NTPC_NOTICE_TEXT','NTPC_EXPORT'].includes(msg.type) || !probe || msg.nonce !== probe.nonce || msg.targetId !== probe.targetId ||
-          Object.keys(msg).length !== (['NTPC_SHOW_GMAIL','NTPC_EXPORT'].includes(msg.type) && msg.decided===true?7:6) || !matches(probe, now) || now.docNo !== msg.docNo ||
-          !fresh(msg.startedAt) || !fresh(probe.checked) || typeof msg.due !== 'string' ||
-          !/^(?:待核對|\d{2,4}[/-]\d\d?[/-]\d\d?(?: \d\d:\d\d(?::\d\d)?)?)$/.test(msg.due)) return denied;
+          !matches(probe, now) || now.docNo !== msg.docNo || !fresh(msg.startedAt)) return denied;
+      msg={...msg,due:typeof msg.due==='string'?msg.due:'待核對'};
       if(msg.type==='NTPC_GMAIL_READY'){
         const ticket=probe;
         const valid=()=>active && !writing && !launch && !isCtxInvalid(null) &&
@@ -1852,17 +1812,14 @@
         if (!source.ok) return {ok:false,code:source.blocked?'restricted':source.subject?'partial':'unreadable'};
         if (!source.editor?.isConnected) return denied;
         const valid=()=>active && !writing && !launch && !probe && !isCtxInvalid(null) &&
-          fresh(msg.startedAt) && matches(now,identity());
+          matches(now,identity());
         stopNoticeProgress();
         const waiting=noticeProgress={nonce:msg.nonce,targetId:msg.targetId,clear:globalThis.GW_NOTICE.showProgress(shadow,'notice',true)};
-        setTimeout(()=>{if(waiting===noticeProgress && !waiting.card)stopNoticeProgress();},MAX_AGE);
         return GW_NTPC_FILES.readyForNotice(document,now.docNo,source,reader.readPublic,valid).then(letter=>{
           if(!valid())return denied;
           if(!letter)return {ok:false,code:'unstable'};
           noticeCopy=null;
           noticeSource={page:now,source:letter,nonce:msg.nonce,targetId:msg.targetId,startedAt:msg.startedAt};
-          setTimeout(()=>{if(noticeSource?.targetId===msg.targetId)noticeSource=null;},
-            Math.max(0,msg.startedAt+MAX_AGE-Date.now()));
           const issued=GW_NTPC_FILES.issueDate?.(letter.editor || source.editor);
           return {ok:true,subject:letter.subject,body:letter.body,...(issued?{issued}:{}),...(letter.warning?{warning:letter.warning}:{})};
         }).finally(()=>{
@@ -1901,7 +1858,7 @@
       return ['InArea','SubPreFlowArea','WaitAuditArea'].includes(data.role) && data.autoSend===formal &&
         (!formal || !!flow.reviewPlan(data.reviewAction,data.role,data.override)) &&
         (data.reviewAction==='會辦' ? approvedOverride(data) : !Object.hasOwn(data,'override')) &&
-        typeof data.text==='string' && !!data.text.trim() && !/待填|請改姓名|請填寫|[{}｛｝]/.test(data.text) &&
+        typeof data.text==='string' && !!data.text.trim() && !/[｛{][^｝}\n]+[｝}]|[（(]待填[^）)]*[）)]|^\s*(?:待填|請改姓名|請填寫)[。！\s]*$/.test(data.text) &&
         Object.keys(data).every(k=>['ok','docNo','nonce','startedAt','clickedAt','due','role','text','autoSend','reviewAction','newReviewWindow','override'].includes(k));
     }
     function approvedTemplate(data) {
@@ -1957,18 +1914,18 @@
       // 只容許未啟動簽辦前，同一原頁的短暫遮罩。遮住時不讀稿、不寫入、不開流程。
       const unchanged=()=>headingNumber(currentTitle())===previous.docNo;
       const masked=()=>data?.autoSend===true && !job && !edited && !touched && active && launch===probeToken &&
-        !writing && !isCtxInvalid(null) && speedPage() && host.isConnected && previous.page===document.body &&
+        !writing && !isCtxInvalid(null) && speedPage() && host.isConnected &&
         unchanged() && currentTitle()?.closest('div.wrapper.l-a4')?.getAttribute('aria-hidden')==='true' &&
         !document.querySelector('input[type=password],dialog[open],[role=alertdialog],.k-window[aria-modal=true]');
-      const receipt={masked,unchanged,onSent:async()=>{
-        if(!report || reported || data.trialOnly || data.autoSend!==true || !fresh(data.startedAt) || !runtime?.id)return;
+      const receipt={masked,unchanged,onWaiting:()=>runtime.sendMessage({type:'GWL_WAITING',nonce:probeToken,docNo:previous.docNo}),onSent:async()=>{
+        if(!report || reported || data.trialOnly || data.autoSend!==true || !runtime?.id)return;
         reported=true;
         await runtime.sendMessage({type:'GWL_RESULT',nonce:probeToken,docNo:previous.docNo,result:'sent'});
       }};
       try{await runClaim(data,previous,probeToken,idle,start,receipt);}
       catch(err){if(!receipt.task?.spent)receipt.stop='error';throw err;}
       finally{
-        if(report && !reported && fresh(data.startedAt) && runtime?.id){
+        if(report && !reported && runtime?.id){
           try{
             const result=data.openTool ? (receipt.opened?'opened':'stopped') :
               data.trialOnly===true ? (receipt.task?.listTested===true?'tested':'stopped') :
@@ -2001,10 +1958,10 @@
       let coverStart;
       const state=()=>{
         // 主管原函重畫時抬頭及本文可能一起換掉。只依目前的文號接續。
-        if(managerSign){
+        if(managerSign || !identity()){
           if(!idle())return 'interrupted';
           const current=identity();
-          if(!current)return 'covered';
+          if(!current){coverStart??=Date.now();return 'covered';}
           if(!matches(previous,current))return 'changed';
           return readSignLetter(true)?.ok?'':'covered';
         }
@@ -2024,9 +1981,7 @@
         launch=null;
         show(true);
         if (data.filesOnly!==true || data.ok!==true || data.nonce!==probeToken || data.docNo!==previous.docNo ||
-            !fresh(data.startedAt) || typeof data.due!=='string' ||
-            !/^(?:待核對|\d{2,4}([/-])\d\d?\1\d\d?(?: \d\d:\d\d(?::\d\d)?)?)$/.test(data.due) ||
-            Object.keys(data).length!==6) {
+            !fresh(data.startedAt)) {
           say('檔案工作已失效或文號不符，未要求匯出及下載。',true);
           return;
         }
@@ -2051,7 +2006,7 @@
         return;
       }
       // 只有簽辦、受會才等可編輯頁及承辦欄，並重查同案與時效。
-      const editable=()=>previous.page.matches('body.editor-normal:not(.editor-read-doc)') &&
+      const editable=()=>document.body.matches('body.editor-normal:not(.editor-read-doc)') &&
         document.querySelector('#flow-opinion-input');
       // SPEED 會先建空白意見框，稍後才顯示工具列、載入已存意見及其歷程。
       // 等到本次所需原生控制項可用才讀取快照，不重點範本、不延長送件時效。
@@ -2071,8 +2026,7 @@
           waitReason='找不到唯一可用的「'+data.reviewAction+'」按鈕';
           if(saved && !replaceReview)return true;
           if(!flow.button(document,data.reviewAction,data.reviewAction)){emptyAt=undefined;return false;}
-          emptyAt??=Date.now();
-          return Date.now()-emptyAt>=300;
+          return true;
         }
         const targets=data.override||data.template?.coUnits||[];
         receipt.stop='entry';
@@ -2193,7 +2147,7 @@
           !co.value && draft.value.trim()===data.text.trim() && !task.existing;
         if(data.autoSend && !approved())return;
         ticket=Object.freeze({job:task,autoSend:data.autoSend,
-          ...(data.autoSend?{reviewAction:data.reviewAction,override:data.override,newReviewWindow:data.newReviewWindow,approved,onSent:receipt.onSent}:{})});
+          ...(data.autoSend?{reviewAction:data.reviewAction,override:data.override,newReviewWindow:data.newReviewWindow,approved,onWaiting:receipt.onWaiting,onSent:receipt.onSent}:{})});
         await applyDraft(ticket,data.autoSend,data.autoSend);
         return;
       }
@@ -2212,7 +2166,7 @@
           say('無法核對已存擬辦或會辦對象，保留原稿，未送出。',true);
           return;
         }
-        ticket=Object.freeze({job:task,autoSend:true,approved,resumeOnly:true,trialOnly:data.trialOnly===true,newReviewWindow:data.newReviewWindow,onSent:receipt.onSent});
+        ticket=Object.freeze({job:task,autoSend:true,approved,resumeOnly:true,trialOnly:data.trialOnly===true,newReviewWindow:data.newReviewWindow,onWaiting:receipt.onWaiting,onSent:receipt.onSent});
         await applyDraft(ticket,true,true);
         return;
       }
@@ -2233,7 +2187,7 @@
         say('自動簽辦暫停。請檢查原函、待填資料、會辦對象及可用欄位。',true);
         return;
       }
-      ticket=Object.freeze({job:task,autoSend:data.autoSend,approved,newReviewWindow:data.newReviewWindow,onSent:receipt.onSent});
+      ticket=Object.freeze({job:task,autoSend:data.autoSend,approved,newReviewWindow:data.newReviewWindow,onWaiting:receipt.onWaiting,onSent:receipt.onSent});
       await applyDraft(ticket,data.autoSend,data.autoSend);
     }
     // 僅回報本頁既有的工作旗標，不讀取意見、憑證或公文內容。
@@ -2262,7 +2216,7 @@
         const t=temporary;
         if(!runtime.id || sender?.id!==runtime.id || sender.tab ||
            sender.url!=='chrome-extension://'+runtime.id+'/background.js' || !t ||
-           Object.keys(msg).length!==4 || t.docNo!==msg.docNo || t.nonce!==msg.nonce || t.kind!==msg.kind){
+           t.docNo!==msg.docNo || t.nonce!==msg.nonce || t.kind!==msg.kind){
           reply({ok:false});return false;
         }
         temporary=null;
@@ -2282,7 +2236,7 @@
         const recent=!reloaded || fresh(msg.reloadAt);
         const ok=recent && !!runtime.id && sender?.id===runtime.id && !sender.tab &&
           (!sender.url || sender.url==='chrome-extension://'+runtime.id+'/background.js') &&
-          uuid(msg.nonce) && Object.keys(msg).length===2+Number(!!reviewRole)+Number(reloaded||reuse) &&
+          uuid(msg.nonce) &&
           (reuse ? !!bound : !touched && !job && !notify?.visible() && !gmailPanel?.visible()) && !writing && !launch && active;
         reply({ok});
         if(ok) {
@@ -2310,10 +2264,10 @@
       checkTimer = null;
       if (!active) return;
       if (!host.isConnected && document.body && speedPage()) document.body.append(host);
-      if (partial && (!matches(partial, identity()) || reader.read(document).subject !== partial.subject)) {
+      if (partial && identity() && !matches(partial, identity())) {
         invalidate('案件或原函已變更，請重新核對。');
       }
-      if (!job || writing) return;
+      if (!job || writing || !identity()) return;
       // 同案郵件獨立進行，原函重畫不銷毀正在編寫的草稿。簽辦仍使用自己的工作識別。
       if(notify?.visible() && job.docNo===identity()?.docNo)return;
       if(job.spent && job.maskedStop?.())return;
@@ -2330,16 +2284,13 @@
         return;
       }
       const next = opinion.inspect(document);
-      if (job.snapshot?.ok && (!next.ok || next.field !== job.snapshot.field || next.unit !== job.snapshot.unit)) {
-        job.snapshot = null;
-        job.reason = next.message || '意見欄已變更，請重新讀取本案。';
+      if(next.ok && (!job.snapshot?.ok || next.field!==job.snapshot.field || next.unit!==job.snapshot.unit)){
+        job.snapshot=next;
+        job.reason='';
         updateDraft();
-      } else if (!job.snapshot?.ok && next.ok) {
-        // 先前隱藏的意見欄開啟時允許繼續同案。已經失效的核對不自動續期。
-        if (job.snapshot) {
-          job.snapshot = next;
-          job.reason = '';
-        } else job.reason = '請按「重讀本案」重新核對意見欄。';
+      }else if(!next.ok && job.snapshot?.ok){
+        job.snapshot=next;
+        job.reason=next.message;
         updateDraft();
       }
     }

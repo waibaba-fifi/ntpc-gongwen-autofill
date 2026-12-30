@@ -7,8 +7,6 @@
   const visible=e=>e?.isConnected && e.getClientRects().length && !e.closest('[hidden],[inert],[aria-hidden=true]') &&
     e.ownerDocument.defaultView.getComputedStyle(e).visibility==='visible';
   const shown=(doc,s)=>[...doc.querySelectorAll(s)].filter(visible);
-  const painted=e=>visible(e) && (!e.checkVisibility || e.checkVisibility({visibilityProperty:true,opacityProperty:true}));
-  const notify=(doc)=>shown(doc,screen).filter(e=>!e.querySelector('input[type=password]'));
   const single=nodes=>nodes.length===1?nodes[0]:null;
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const uncertain='傳送結果待查，請核對簽核流程與系統提示，勿重送。';
@@ -19,9 +17,10 @@
   const unavailable=(message)=>({ok:false,state:'stopped',message});
   async function until(check,valid,timeout=6000) {
     const start=Date.now();
-    while (valid() && Date.now()-start<timeout) {
+    while (valid()) {
       const value=check();
       if (value) return value;
+      if(Date.now()-start>=timeout)break;
       await delay(120);
     }
     return null;
@@ -52,12 +51,12 @@
   const decisionQuestion=/^(?:確認訊息)?(?:請問)?(?:是否(?:確定)?|確定|確認)(?:要|執行|進行)?決行(?:作業)?[?？。]?(?:確定取消|取消確定)$/;
   const finishQuestion=/^(?:確認訊息)?(?:請問)?(?:是否(?:確定)?|確定|確認)(?:要|執行|進行)?會畢(?:作業)?[?？。]?(?:確定取消|取消確定)$/;
   function finishButton(node){
-    if(!node?.matches('.k-window,.k-dialog') || !painted(node) || node.querySelector('input,textarea,select'))return;
-    const controls=shown(node,'a,button,[role=button]').filter(b=>text(b));
-    if(controls.length!==2 || !controls.some(b=>text(b)==='取消'))return;
-    const button=controls.find(b=>text(b)==='確定');
-    if(!button?.matches('a,button[type=button]') || !painted(button) ||
-       button.closest('form,[aria-disabled=true],:disabled,.disabled,.k-disabled') ||
+    if(!node?.matches(modalSelector) || !rendered(node) || node.querySelector('input:not([type=hidden]),textarea,select'))return;
+    const controls=[...node.querySelectorAll('a,button,[role=button]')].filter(rendered);
+    const button=single(controls.filter(b=>text(b)==='確定'));
+    if(!button?.matches('a,button,[role=button]') || !rendered(button) ||
+       button.form && button.type!=='button' ||
+       button.closest('[aria-disabled=true],:disabled,.disabled,.k-disabled') ||
        button.matches('[form],[formaction],[download],[target],[ping]') ||
        !/^(?:#|javascript:void\(0\);?)?$/i.test((button.getAttribute('href')||'').trim()))return;
     return button;
@@ -70,34 +69,32 @@
   function outcome(doc,seen,kind) {
     if(kind!==saving && kind!==decisionQuestion && kind!==finishQuestion){
       const live=[...doc.querySelectorAll(screen)].filter(rendered);
-      if(live.some(e=>seen.get(e)!==text(e) && /失敗|取消作業|作業錯誤|異常|逾時|無法傳送/.test(text(e))))
-        return {failed:true};
       // 同一結果可同時顯示在狀態列及彈窗。只取本次新出現的結果，優先用彈窗收尾。
       const matches=live.filter(e=>seen.get(e)!==text(e) && kind.test(receiptText(e)));
+      if(!matches.length && live.some(e=>seen.get(e)!==text(e) && /失敗|取消作業|作業錯誤|異常|逾時|無法傳送/.test(text(e))))
+        return {failed:true};
       return {node:matches.find(e=>e.matches(modalSelector)) || matches[0]};
     }
-    const notices=notify(doc);
+    const notices=[...doc.querySelectorAll(screen)].filter(e=>rendered(e) && !e.querySelector('input[type=password]'));
     if(notices.some(e=>seen.get(e)!==text(e) && /失敗|取消作業|作業錯誤|異常|逾時|無法傳送/.test(text(e))))
       return {failed:true};
-    const matches=notices.filter(e=>kind.test(text(e)));
+    const matches=notices.filter(e=>seen.get(e)!==text(e) && kind.test(text(e)));
     // 同一 Kendo 視窗的外框與內文常同時命中，兩個獨立視窗則不能混用。
-    const node=single(matches.filter(e=>!matches.some(n=>n!==e && e.contains(n))));
-    if(!node || matches.some(e=>seen.get(e)===text(e)) ||
-        flow.hasPrompt(doc) || shown(doc,'.k-loading-mask,[aria-busy=true]').length)return {};
-    const modal=node.closest('.k-window,.k-dialog') || node.closest(modalSelector), overlay=flow.overlays(doc);
-    if((overlay.length && (!flow.singleOverlay(doc,modal,overlay) || !kind.test(text(modal)))) ||
-        shown(doc,modalSelector).some(e=>!e.contains(node) && !node.contains(e)))return {};
+    const leaves=matches.filter(e=>!matches.some(n=>n!==e && e.contains(n)));
+    const node=kind===saving ? leaves.find(e=>e.closest(modalSelector)) || leaves[0] : single(leaves);
+    if(!node || shown(doc,'input[type=password]').length)return {};
+    const modal=node.closest('.k-window,.k-dialog') || node.closest(modalSelector);
     const exact=!!modal && kind.test(text(modal));
     // 以下只供存檔或實際送出前的確認窗使用。
     const anchor=kind!==saving && exact && modal.matches('.k-window,.k-dialog') ? modal : node;
-    return {node:anchor,modal:exact && overlay.length===1};
+    return {node:anchor,modal:exact};
   }
   async function saveAndRestore(doc,proof,io,valid) {
     const seen=priorNotices(doc);
     const saved=await io.save();
     if(!saved?.saved || saved.docNo!==proof.docNo || !saved.notice)return saved;
     const {node,modal}=outcome(doc,seen,saving);
-    if(!node || !saved.notice.contains(node))return null;
+    if(!node)return saved;
     // 此後備驗證只可用來關閉這次的純存檔通知；後續一律恢復原有的完整檢查。
     if(!valid() && !(modal && io.current()==null && io.sameOutcome?.(proof.docNo)===true))return null;
     noticeButton(node,saving)?.click();
@@ -105,20 +102,15 @@
   }
   // 流程子視窗可在原頁收到回報前關閉。只認同一份 SPEED 原頁本次新增或改字的成功訊息。
   function waitForResult(doc,j,task,io,done,authorize) {
-    const body=doc.body, heading=single(shown(doc,'div.noselect.desktop-title'));
-    const source=single(shown(doc,'.ContentEditor'));
-    const wrapper=heading?.closest('div.wrapper.l-a4');
     const seen=priorNotices(doc);
     // 送出後的等待從本次送出計時，不再使用交接時效判定成功回條。
-    const deadline=Date.now()+180000;
+    let deadline=Date.now()+180000, nextPing=0;
     return new Promise(resolve=>{
       let ended=false,timer,last=Date.now(),confirmed=false;
       const obs=new doc.defaultView.MutationObserver(check);
-      const samePage=()=>{
-        const title=doc.querySelector('div.noselect.desktop-title');
-        return !j.left && running===j && doc.body===body && title &&
-          text(title).match(/公文文號[：:]?(\d{10})(?!\d)/)?.[1]===task.docNo;
-      };
+      const number=()=>[...doc.querySelectorAll('div.noselect.desktop-title')].filter(rendered)
+        .map(title=>text(title).match(/公文文號[：:]?(\d{10})(?!\d)/)?.[1]).find(Boolean);
+      const samePage=()=>!j.left && running===j && number()===task.docNo;
       function finish(node,problem){
         if(ended)return;
         if(!node && problem)j.problem=problem;
@@ -137,44 +129,43 @@
         if(ended)return;
         try {
           const now=Date.now();
-          if(!samePage())return finish(null,'原頁或文號已更換');
-          if(now>=deadline)return finish(null,'未在時限內收到本次成功通知');
+          const no=number();
+          if(j.left || running!==j || no && no!==task.docNo)return finish(null,'原頁或文號已更換');
+          if(shown(doc,'input[type=password]').length)deadline=now+180000;
+          if(io.onWaiting && now>=nextPing){
+            nextPing=now+15000;
+            try{Promise.resolve(io.onWaiting()).catch(()=>{});}catch{}
+          }
           last=Math.max(last,now);
           // 已授權一次後只等系統回報。使用者操作憑證與加簽時原頁可能暫時
           // 無法核對，既不讀寫憑證，也不因遮罩消失重新授權或重新計時。
           const {node,failed}=outcome(doc,seen,done);
           if(failed)return finish(null,'SPEED 另有錯誤提示');
-          const masked=task.reviewAction==='決行'
-            ? !!doc.querySelector('div.wrapper.l-a4[aria-hidden=true] .desktop-title')
-            : wrapper?.matches('[aria-hidden=true]') && wrapper.contains(heading) && wrapper.contains(source);
-          if(['會畢','決行'].includes(task.reviewAction) && !confirmed && !node && masked){
+          if(!node && now>=deadline)return finish(null,'未在時限內收到本次成功通知');
+          if(!no)return now>=deadline?finish(null,'原頁或文號已更換'):poll(120);
+          if(['會畢','決行'].includes(task.reviewAction) && !confirmed && !node){
             const prompt=outcome(doc,seen,task.reviewAction==='決行'?decisionQuestion:finishQuestion);
             const button=prompt.modal && finishButton(prompt.node);
             if(button){
-              if(io.sameOutcome?.(task.docNo,'confirm')!==true)return finish(null,task.reviewAction+'確認時原案已變動');
+              if(io.current()!==task.docNo && io.sameOutcome?.(task.docNo,'confirm')!==true)return poll(120);
               confirmed=true;
               button.click();
               return poll(120);
             }
           }
           if(node){
-            const same=io.sameOutcome ? io.sameOutcome(task.docNo,'sent') : io.current()===task.docNo;
-            if(!same && io.current()!==task.docNo){
-              if(masked && !io.sameOutcome)return poll(120);
-              return finish(null,'原頁或文號已更換');
-            }
             return finish(node);
           }
           poll(250);
         } catch {finish(null,'讀取傳送回報時發生錯誤');}
       }
       j.cancelWait=()=>finish(null);
-      obs.observe(body,{childList:true,subtree:true,characterData:true,attributes:true,
+      obs.observe(doc.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,
         attributeFilter:['class','style','hidden','aria-hidden','aria-busy','inert']});
       // 清單回報可能非同步。只關本次已核對的同一提示，交給原站關閉 SPEED。
       j.closeSuccess=async node=>{
         const current=()=>outcome(doc,seen,done).node;
-        const stillValid=()=>samePage() && Date.now()<deadline;
+        const stillValid=samePage;
         if(!stillValid())return;
         if(node.matches('.k-window-formbox'))await delay(100);
         // 原站重畫按鈕時重新找當次成功通知。僅按「關閉」，不再觸發送件。
@@ -183,7 +174,7 @@
           if(!live)return !rendered(node);
           return closeButton(live) || !live.matches(modalSelector);
         },stillValid,3000);
-        if(!stillValid() || !close)return;
+        if(!stillValid() || !close)return false;
         if(close===true)return true;
         close.click();
         return !!await until(()=>!current(),samePage,1200);
@@ -193,6 +184,7 @@
         authorize({ok:false});
         return;
       }
+      sentDocs.add(task.docNo);
       try{authorize({ok:true});check();}catch{finish(null);}
     });
   }
@@ -216,7 +208,7 @@
     // 速別窗直接送來 commit / trial，會辦先送 check。遮罩消退後只接續原請求一次。
     if(j.routeOpened && j.finish && !j.confirm && j.loading()){
       const waiting=()=>running===j && !j.left && !!j.finish && !j.confirm;
-      until(()=>!j.loading(),waiting,2500).then(ready=>{
+      until(()=>!j.loading(),waiting,Math.max(0,180000-(Date.now()-j.startedAt))).then(ready=>{
         if(!ready || !waiting())return respond({ok:false});
         acceptRoute(j,m,respond);
       },()=>respond({ok:false}));
@@ -236,7 +228,7 @@
   }
   // 以原站本次存檔回報為準。
   async function saveOnly(doc,task,io,say) {
-    if(running || !task.byUser || task.resume || !io.save || sentDocs.has(task.docNo) ||
+    if(running || !task.byUser || task.resume || !io.save ||
         io.current()!==task.docNo)return unavailable('目前無法核對本案，未要求存檔。');
     const proof={docNo:task.docNo,text:task.text};
     return flow.run(task,{
@@ -255,7 +247,7 @@
     io.phase?.('entry');
     const entry=()=>flow.button(doc,plan.action,task.reviewAction);
     // 原站切換工具列時重新取得入口，等待期間不點擊。
-    for(let i=0;i<40 && (!entry() || busy(doc)) && io.current()===docNo && !flow.hasPrompt(doc);i++)
+    while(Date.now()-task.startedAt<180000 && (!entry() || busy(doc)) && io.current()===docNo && !flow.hasPrompt(doc))
       await new Promise(resolve=>setTimeout(resolve,100));
     if (!entry() || busy(doc)) return unavailable('找不到唯一可用的'+plan.action+'入口。');
     const directDraft=task.directDraft===true;
@@ -272,7 +264,7 @@
 
     io.phase?.('draft');
     const nonce=root.crypto.randomUUID(), api=root.chrome.runtime;
-    const j=running={nonce,trialOnly,phase:io.phase,reason:'未取得本案流程視窗，請核對彈出視窗與系統提示。'};
+    const j=running={nonce,startedAt,trialOnly,phase:io.phase,reason:'未取得本案流程視窗，請核對彈出視窗與系統提示。'};
     // 正式簽辦與「只存檔」分流，不讀取承辦歷程或附件清單。
     const current=()=>j.left || running!==j ? null : j.successNotice ? docNo : io.current();
     const valid=()=>{
@@ -349,7 +341,6 @@
           finish?/^(?:確認訊息)?(?:會畢|會辦完畢)(?:作業)?(?:完成|成功)[。！!]?(?:關閉)?$/:
           plan.action==='陳核'?/^(?:確認訊息)?陳核(?:作業)?(?:成功|完成)[。！!]?(?:關閉)?$/:
           /^(?:確認訊息)?(?:(?:送出)?會辦(?:作業)?成功|送出會辦(?:作業)?完成)[。！!]?(?:關閉)?$/;
-        sentDocs.add(docNo);
         say('已核對'+plan.method+'流程，等待公文系統回報。如需憑證請自行操作，勿重送。');
         const node=await waitForResult(doc,j,task,io,done,authorize);
         if (!node || j.left) return null;
@@ -360,12 +351,12 @@
         completed.add(docNo);
         result.message='系統回報'+plan.method+'成功。';
         say(result.message);
-        // 關閉提示可能立即刷新 SPEED。先等清單收到結果，回報或關窗異常也不推翻成功。
-        try{await io.onSent?.();}catch{ /* 已核對成功，不重送。 */ }
+        // 先發出清單通知，不等背景頁回覆就處理關窗。
+        try{Promise.resolve(io.onSent?.()).catch(()=>{});}catch{ /* 已核對成功，不重送。 */ }
         let closed;
         try{closed=await j.closeSuccess?.(j.successNotice);}catch{closed=false;}
         if(closed===true)result.noticeClosed=true;
-        if(closed===false){
+        if(!closed){
           result.message='系統回報'+plan.method+'成功。若成功通知仍在，請只按「關閉」，勿重送。';
           say(result.message);
         }
@@ -385,5 +376,5 @@
       if (j.confirm) j.confirm({ok:false});
     }
   }
-  root.GW_SPEED_DISPATCH=Object.freeze({run,saveOnly,receive,completed:id=>completed.has(id),begin(id){if(!running && completed.delete(id))sentDocs.delete(id);},attempted:id=>sentDocs.has(id)});
+  root.GW_SPEED_DISPATCH=Object.freeze({run,saveOnly,receive,completed:id=>completed.has(id),begin(id){if(!running){completed.delete(id);sentDocs.delete(id);}},attempted:id=>sentDocs.has(id)});
 })(globalThis);

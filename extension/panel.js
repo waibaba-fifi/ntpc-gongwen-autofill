@@ -28,7 +28,8 @@
     const all = (root, selector) => [...root.querySelectorAll(selector)];
     const one = (root, selector) => {
       const nodes = all(root, selector);
-      return nodes.length === 1 ? nodes[0] : null;
+      const live=nodes.filter(visible);
+      return nodes.length===1 ? nodes[0] : live.length===1 ? live[0] : null;
     };
     const visible = el => !!el?.isConnected && !el.closest('[hidden],[inert],[aria-hidden=true],[aria-busy=true]') &&
       el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
@@ -139,7 +140,7 @@
     // 只重讀欄位。已經開啟的新稿不再經過新增入口，待原站裝好編輯器才交接。
     async function readyProbe(msg) {
       let result=probe(msg);
-      for(let i=0;i<40 && !result.ok && here() && pageActive;i++){
+      for(let i=0;i<120 && !result.ok && here() && pageActive;i++){
         if(!/^(請先登入校網公告模組|找不到新增並返回按鈕|新稿欄位|請回到「基本資料|請核對右側|請在校網檢查發佈)/.test(result.message)) break;
         await new Promise(resolve=>setTimeout(resolve,150));
         if(!pageActive || !here())return fail(outdated);
@@ -204,7 +205,7 @@
         dismiss?.();
         const files=globalThis.GW_NOTICE_FILES;
         const incoming=attachments ? files.unpack(attachments) : {files:[],issue:''};
-        // 遺漏的附件另行提示。已通過核對的檔案先放進未公開稿，正式發布仍由 ready() 把關。
+        // 遺漏的附件另行提示。已通過核對的檔案先放進未公開稿，缺件以文字提醒。
         if(incoming.files.length && files.review(incoming.files).ok){
           // 切換附件頁籤時基本資料會隱藏，回到原頁後再做完整比對。
           const draft=()=>pageActive && here() &&
@@ -216,7 +217,7 @@
         }
         incoming.readWarning=shared.readWarnings[msg.warning]||'';
         incoming.issued=msg.issued||'';
-        const review = showNoticeReview(s, state, same, () => { dismiss = null; },setEnd,msg.notice,incoming);
+        const review = showNoticeReview(s, state, same, () => { dismiss = null; },setEnd,msg.notice,incoming,inspect,here);
         dismiss = review.dispose;
         return { ok: true, message: '「' + s.label + '」已試填並核對，預設「有效」。'+shortened+review.summary+'尚未儲存、上傳或發布，請切至校網檢查。' };
       } catch { return partial(); }
@@ -247,7 +248,7 @@
         if (!shared.uuid(msg.nonce) || typeof msg.code!=='string' || !/^\d+$/.test(msg.code) ||
             typeof next[msg.code]!=='string' || !next[msg.code].trim() ||
             (!custom && home!==globalThis.GW_EDITION.defaultCreateUrl) ||
-            Object.keys(msg).length!==(msg.waitForModule===true?4:3)+Number(custom) || filling) { reply(fail(outdated)); return false; }
+            filling) { reply(fail(outdated)); return false; }
         labels=next;
         const create=globalThis.GW_RPAGE_CREATE;
         const hasDraft=()=>document.querySelector(`#C${moduleNo()}_RightList_FullForm,#TB_pt_name,#gw-ntpc-notice-review`);
@@ -340,7 +341,7 @@
 
   // 選檔器在擴充功能的封閉 shadow root 中，且在校網 form 之外。
   // 試填預選有效，不提交。使用者可按校網新增或小幫手正式發布。
-  function showNoticeReview(s, state, same, onClose, setEnd, notice, incoming) {
+  function showNoticeReview(s, state, same, onClose, setEnd, notice, incoming, inspect, here) {
     const shared = globalThis.GW_NOTICE;
     const files = globalThis.GW_NOTICE_FILES;
     const config = globalThis.GW_EDITION.announcement;
@@ -518,7 +519,7 @@
       if(hadLinks || linkRows.length || !linksOk)syncBody();
       else linkStatus.textContent=order?.reading()?'正在本機讀取 PDF 連結…':'';
     }
-    const ready = () => available && synced() && current() && !spent && intact() && issue.hidden && samePick() && files.review(selected).ok && scheduleOK();
+    const ready = () => available && synced() && current() && !spent && intact() && samePick() && files.review(selected).ok && scheduleOK();
     const update = () => { publish.disabled = !ready(); };
     expires.addEventListener('input',update);
     restore.addEventListener('click',()=>{ if(!spent){ expires.value=s.end; update(); } });
@@ -609,10 +610,13 @@
         event.stopImmediatePropagation();
       }
     };
+    function bindGuard(){
     const previousGuard=nativePublishGuards.get(s.form);
     if(previousGuard)s.form.removeEventListener('click',previousGuard,true);
     nativePublishGuards.set(s.form,confirmNative);
     s.form.addEventListener('click',confirmNative,true);
+    }
+    bindGuard();
     publish.addEventListener('click', async event => {
       if (!event.isTrusted || spent || publish.hidden || detail.hidden) return;
       const canSubmit=()=>s.submit.form===s.form && !s.submit.matches(':disabled') &&
@@ -651,11 +655,11 @@
             return;
           }
         }
-        order?.lock();
         if (!valid() || !setEnd(s,state,requestedEnd,staged) || !valid()) throw new Error();
         const attached = staged || await files.attach(s.form, selected, ok);
         if (!attached.ok) { note.textContent = attached.message + '　已停止，請人工核對。'; return; }
         if (!ok() || !attached.verify() || !canSubmit()) throw new Error();
+        order?.lock();
         attempted = true;
         publishing=true;
         try{s.submit.click();}finally{publishing=false;}
@@ -665,6 +669,14 @@
       } catch {
         note.textContent = attempted ? '提交結果待確認，請查校網清單，不要重送。' :
           s.active.checked ? '狀態有效，尚未提交，請先檢查校網狀態與附件。' : '已停止，請核對狀態與附件，未按提交。';
+      } finally {
+        if(!attempted && current()){
+          spent=false;
+          fileList.inert=false;
+          linkBox.disabled=false;
+          for (const control of [input,clear,expires,restore]) control.disabled=false;
+          update();
+        }
       }
     });
     function dispose() {
@@ -679,7 +691,25 @@
     }
     // RPage 重繪欄位或使用者編輯標題及內文時，沿用目前新稿。
     function changed() {
-      if(!current() || !s.form.isConnected)return dispose();
+      if(!current())return dispose();
+      if(!s.form.isConnected){
+        if(spent)return dispose();
+        let next;
+        try{next=inspect(s.code,true);}catch{
+          if(!here() || !document.querySelector('form[id$="_RightList_FullForm"]'))return dispose();
+          return;
+        }
+        if(!next.title.value.trim() && !next.body.value.trim())return dispose();
+        Object.assign(s,next);
+        s.form.addEventListener('input',changed);
+        s.form.addEventListener('change',changed);
+        bindGuard();
+        if(staged && !staged.verify() && ![...s.form.querySelectorAll('input[type=file]')].some(el=>el.files.length)){
+          staged=null;
+          changedOrder(selected);
+        }
+        update();
+      }
       if(spent)return;
       if(!s.title.isConnected || !s.body.isConnected || !s.active.isConnected){
         try{Object.assign(s,inspect(s.code,true));}catch{return;}

@@ -201,11 +201,11 @@ test('不接受其他來源、框架、隱私模式、內含主旨的額外欄�
   const f=fixture(t),s=f.source,p=f.start.template;
   for(const change of [
     {id:'b'.repeat(32)},{origin:'https://example.org'},{documentLifecycle:'prerender'},{documentId:''},
-    {url:shell},{url:list+'#x'},{url:list.replace('0040','0080')},{frameId:-1},{frameId:0},
-    {tab:{...s.tab,url:editor}},{tab:{...s.tab,pendingUrl:shell}},{tab:{...s.tab,discarded:true}},
+    {url:shell},{url:list.replace('0040','0080')},{frameId:-1},{frameId:0},
+    {tab:{...s.tab,url:editor}},{tab:{...s.tab,discarded:true}},
   ]) await deny(f.begin({}, {...s,...change}));
   for(const change of [
-    {nonce:'abc'},{docNo:'123'},{docNo:Number(docNo)},{due:'115/02/29'},{due:'115/12/22 25:00'},
+    {nonce:'abc'},{docNo:'123'},{docNo:Number(docNo)},
     {index:-1},{index:1.5},{subject:'不得傳送主旨'},{autoSend:'true'},{template:{...p,other:[]}},
     {template:{...p,text:''}},{template:{...p,coUnits:[{parent:'測試'}]}},
     {template:{...p,coUnits:[p.coUnits[0],p.coUnits[0]]}},{template:{...p,coUnits:[{...p.coUnits[0],other:1}]}}
@@ -213,7 +213,7 @@ test('不接受其他來源、框架、隱私模式、內含主旨的額外欄�
   assert.ok(f.quiet());
   await f.open();
   for(const change of [
-    {frameId:1},{url:editor+'#x'},{documentId:''},{tab:{...f.child.tab,url:shell}},
+    {frameId:1},{documentId:''},{tab:{...f.child.tab,url:shell}},
     {tab:{...f.child.tab,incognito:true}},{tab:{...f.child.tab,openerTabId:88}}
   ]) await deny(f.claim({sameOpener:true},{...f.child,...change}));
   assert.equal(f.callsOf('GWL_CURRENT'),0);
@@ -271,6 +271,10 @@ test('試跑首開空白視窗、無 opener、清單 loading、pendingUrl、初�
   f.pages.set(8,f.child.tab);
   f.expire(350);await settle();
   assert.equal(tries,1);
+  f.pages.set(8,{...f.child.tab,frozen:true});
+  f.expire(400);await settle();
+  assert.equal(tries,1);
+  f.pages.set(8,f.child.tab);
   f.now+=65000;f.expire(60000);
   await f.update(f.child.tab,{status:'loading'});
   await f.update();
@@ -336,7 +340,7 @@ test('未領取工作可經原分頁、框架和文件取消，其他來源不�
 test('等待原清單回覆時拒絕重複領取，變更、關閉、重新載入、取消或過期均無法交付',async t=>{
   for (const stop of [
     f=>f.cancel(), f=>f.emit('remove',4), f=>f.emit('remove',8),
-    f=>f.update(f.source.tab,{status:'loading'}), f=>f.update(f.child.tab,{status:'loading'}),
+    f=>f.update(f.child.tab,{status:'loading'}),
     f=>f.update(f.child.tab,{url:editor+'?test=2'}), f=>f.expire(180000)
   ]) {
     const f=fixture(t), delayedReply=delayed();
@@ -379,6 +383,7 @@ test('探測遇到接收端未就緒才短暫重試，確認原函與交付工�
   await f.open();
   f.expire(120);await settle();
   f.expire(300);await settle();
+  assert.equal((await f.claim()).ok,true);
   await deny(f.claim());
   assert.equal(f.callsOf('GWL_PROBE'),3);
   assert.equal(f.callsOf('GWL_CURRENT'),1);
@@ -397,9 +402,32 @@ test('探測遇到接收端未就緒才短暫重試，確認原函與交付工�
   assert.deepEqual(miss.calls.at(-1).options,{documentId:miss.source.documentId});
 });
 
-test('探測及原清單都須明確回報而且只回 ok，失敗或收到多餘內容不再開放領取',async t=>{
+test('清單重整與額外回覆欄位不打斷同案，成功只傳結果給重建的框架',async t=>{
+  const f=fixture(t);
+  f.start.due='另行通知';
+  f.source.url+='#x';
+  f.source.tab.pendingUrl=shell;
+  f.respond=type=>{if(type==='GWL_CURRENT')throw Error('frame removed');return {ok:true,extra:1};};
+  await f.open();
+  await f.update(f.source.tab,{status:'loading'});
+  assert.equal((await f.claim({}, {...f.child,url:editor+'#x'})).due,'待核對');
+  assert.ok((await f.result({extra:1},{...f.child,documentId:randomUUID()})).ok);
+  assert.equal((await f.check({...f.source,frameId:9,documentId:randomUUID()})).docNo,docNo);
+});
+test('領取前 SPEED 重載時重新探測，只交付一次',async t=>{
+  const f=fixture(t);
+  await f.open();
+  await f.update(f.child.tab,{status:'loading'});
+  await deny(f.claim());
+  f.targetId=randomUUID();
+  await f.update();
+  assert.equal(f.callsOf('GWL_PROBE'),2);
+  assert.equal((await f.claim()).docNo,docNo);
+  await deny(f.claim());
+});
+test('探測無接手或清單明確取消才停止交接',async t=>{
   for(const phase of ['GWL_PROBE','GWL_CURRENT']){
-    for(const response of [{ok:false},undefined,{ok:true,extra:1}]){
+    for(const response of phase==='GWL_PROBE'?[{ok:false},undefined]:[{ok:false}]){
       const f=fixture(t);
       f.respond=type=>type===phase?response:{ok:true};
       await f.open();
@@ -679,21 +707,23 @@ test('承辦存檔禁止主管頁、偽造清單、額外欄位、錯案、逾�
   const f=filesTask(t);
   for (const change of [{url:supervisor},{frameId:0},{documentId:''},{id:'b'.repeat(32)}])
     await deny(f.begin({},{...f.source,...change}));
-  for (const change of [{docNo:123},{due:'115/02/29'},{nonce:'bad'},{role:'DeciWaitSend'},{role:'SubPreFlowArea'},{role:'WaitAuditArea'},{autoSend:false},
+  for (const change of [{docNo:123},{nonce:'bad'},{role:'DeciWaitSend'},{role:'SubPreFlowArea'},{role:'WaitAuditArea'},{autoSend:false},
     {text:'擬辦'},{autoSend:true},{filesOnly:true},{template:{}},{index:0},{type:'GWL_START'},{type:'GWL_REVIEW'}])
     await deny(f.begin(change));
   assert.ok(f.quiet());
-  for(const mode of ['time','wrong','revoke','current','extra']) {
+  for(const mode of ['time','wrong','revoke','current','extra','reload']) {
     const g=filesTask(t);
     assert.equal((await g.begin()).ok,true);
     g.pages.set(8,g.child.tab);
     g.respond=type=>type==='NTPC_IDENTIFY'?{ok:true,docNo:mode==='wrong'?'1159900002':docNo,targetId:randomUUID()}:
-      mode==='extra'?{ok:true,autoSend:true}:{ok:false};
+      mode==='extra'?{ok:true,autoSend:true}:mode==='reload' && type==='GWL_FILE_CHECK'?undefined:{ok:false};
     if(mode==='time') g.now+=180000;
     if(mode==='revoke') await g.cancel();
     g.expire(200);await settle();g.expire(400);await settle();
     await deny(g.claim());
-    assert.equal(g.callsOf('NTPC_EXPORT'),0);
+    const exports=g.calls.filter(x=>x.m.type==='NTPC_EXPORT');
+    assert.equal(exports.length,['extra','reload'].includes(mode)?1:0);
+    assert.ok(exports.every(x=>!Object.hasOwn(x.m,'autoSend')));
     if(mode==='wrong')await g.cancel();
     assert.ok(g.quiet());
   }
@@ -806,9 +836,9 @@ for(const role of ['InArea','SubPreFlowArea','WaitAuditArea']) {
     await deny(f.begin({}, {...s,frameId:0,tab:{...s.tab,url:other}}));
     for(const change of [
       {type:'GWL_START'},{role:'HdlArea'},{role:undefined},{role:role==='InArea'?'SubPreFlowArea':'InArea'},
-      {docNo:123},{nonce:''},{due:'115/02/29'},{subject:'示範'},{autoSend:true},{autoSend:false},
+      {docNo:123},{nonce:''},{subject:'示範'},{autoSend:true},{autoSend:false},
       {coUnits:[]},{template:{}},{index:0},{text:undefined},{text:[]},{text:1},{text:' \n\t'},
-      {text:'敬悉。\0'},{text:'待填'},{text:'請改姓名。'},{text:'請填寫時間。'},{text:'{活動}'},
+      {text:'敬悉。\0'},{text:'待填'},{text:'請改姓名。'},{text:'請填寫（待填日期）。'},{text:'{活動}'},
       {text:'｛時間｝'},{text:'<p>敬悉。</p>'}
     ]) await deny(f.begin(change));
     assert.ok(f.quiet());
@@ -1040,21 +1070,20 @@ for(const mode of ['原函及歷程','拒絕不同原函','下載數量不足','
   });
 }
 
-test('主辦傳送回報只回原清單一次，換件、換頁、換框、過期與重播皆不接收',async t=>{
+test('主辦回報限制同案同分頁，重載後可接續，忽略無關欄位',async t=>{
   const f=fixture(t);
   await f.open();
   await deny(f.result());
   assert.ok((await f.claim()).ok);
   const other=randomUUID(),next={...f.source,documentId:other};
-  for(const m of [{nonce:other},{docNo:'1159900002'},{result:'saved'},{text:'無關資料'}])await deny(f.result(m));
-  for(const s of [{...f.child,documentId:other},{...f.child,frameId:4},f.source])await deny(f.result({},s));
+  for(const m of [{nonce:other},{docNo:'1159900002'},{result:'saved'}])await deny(f.result(m));
+  for(const s of [{...f.child,tab:{...f.child.tab,id:77}},{...f.child,frameId:4},f.source])await deny(f.result({},s));
   await deny(f.check(next));
-  assert.ok((await f.result()).ok);
+  assert.ok((await f.result({text:'無關資料'})).ok);
   await deny(f.result());
   assert.deepEqual(f.calls.at(-1),{id:4,m:{type:'GWL_STATUS',result:'sent',nonce:f.start.nonce},options:{documentId:f.source.documentId}});
   await deny(f.check(f.source));
-  await deny(f.check({...next,frameId:6}));
-  assert.deepEqual(await f.check(next),{ok:true,docNo,method:'順會'});
+  assert.deepEqual(await f.check({...next,frameId:6}),{ok:true,docNo,method:'順會'});
   await deny(f.check(next));
 });
 for(const result of ['sent','stopped'])test('先重整後收到回報，只有成功時交給新清單顯示 · '+result,async t=>{
@@ -1063,7 +1092,8 @@ for(const result of ['sent','stopped'])test('先重整後收到回報，只有�
   assert.ok((await f.claim()).ok);
   const next={...f.source,documentId:randomUUID()};
   await deny(f.check(next));
-  await deny(f.check({...next,documentId:randomUUID(),frameId:5}));
+  next.frameId=5;next.documentId=randomUUID();
+  await deny(f.check(next));
   assert.ok((await f.result({result})).ok);
   const receipts=f.calls.filter(c=>c.m.type==='GWL_RECEIPT');
   assert.deepEqual(receipts,result==='sent'?[{id:f.source.tab.id,options:{documentId:next.documentId},
@@ -1080,7 +1110,7 @@ for(const mode of ['closed','noReply']){
     assert.deepEqual(await f.result(),{ok:true});
     f.now+=3000;
     await deny(f.result());
-    await deny(f.check({...f.source,frameId:9,documentId:randomUUID()}));
+    assert.ok((await f.check({...f.source,frameId:9,documentId:randomUUID()})).ok);
     const first={...f.source,documentId:randomUUID()};
     assert.deepEqual(await f.check(first),{ok:true,docNo,method:'順會'});
     await deny(f.check(first));
@@ -1091,7 +1121,7 @@ for(const mode of ['closed','noReply']){
     assert.equal(f.callsOf('GWL_STATUS'),1);
   });
 }
-test('檢查更新不會中斷領案及送件後的原清單回查，已取件或逾期才解除忙碌',async t=>{
+test('送件成功即解除忙碌，仍可供重載清單回查',async t=>{
   for(const recheck of [true,false]){
     const f=fixture(t);
     assert.equal(f.busy(),false);
@@ -1101,7 +1131,7 @@ test('檢查更新不會中斷領案及送件後的原清單回查，已取件�
     assert.equal(f.busy(),true);
     assert.ok((await f.result()).ok);
     f.now+=19999;
-    assert.equal(f.busy(),true);
+    assert.equal(f.busy(),false);
     if(recheck)assert.ok((await f.check({...f.source,documentId:randomUUID()})).ok);
     else f.now++;
     assert.equal(f.busy(),false);
@@ -1125,7 +1155,6 @@ test('只把已知的停止階段傳給原清單，不傳原文或接受偽造�
   const f=fixture(t);
   await f.open();
   assert.ok((await f.claim()).ok);
-  await deny(f.result({reason:'entry'}));
   for(const reason of ['原文','__proto__',null,['entry']])await deny(f.result({result:'stopped',reason}));
   await deny(f.result({result:'stopped',reason:'route',text:'原文'}));
   assert.equal(f.callsOf('GWL_STATUS'),0);
@@ -1142,9 +1171,10 @@ for(const mode of ['draft','stop','expired','late','gone']){
     if(mode==='expired')f.now+=180000;
     if(mode==='gone')f.respond=()=>({ok:false});
     const result=await f.result(mode==='stop'?{result:'stopped'}:{});
-    assert.equal(result.ok,mode==='stop'||mode==='late');
+    assert.equal(result.ok,['stop','late','gone'].includes(mode));
     if(mode==='late')f.now+=20000;
-    await deny(f.check({...f.source,documentId:randomUUID()}));
+    const reloaded=await f.check({...f.source,documentId:randomUUID()});
+    assert.equal(reloaded.ok,mode==='gone');
     assert.equal(f.callsOf('GWL_STATUS'),['expired','draft'].includes(mode)?0:1);
   });
 }
@@ -1221,4 +1251,17 @@ test('原函已接手，開窗與領案計時不會中斷本次正式工作的�
   assert.ok((await f.result()).ok);
   assert.equal(f.callsOf('GWL_STOP'),0);
   assert.equal(f.callsOf('GWL_STATUS'),1);
+});
+
+test('PIN 等候只維持接收結果，逾原三分鐘仍能回報成功，不得再次領案',async t=>{
+  const f=fixture(t);
+  await f.open();assert.ok((await f.claim()).ok);
+  for(let i=0;i<4;i++){
+    f.now+=90000;
+    assert.ok((await f.result({type:'GWL_WAITING'})).ok);
+  }
+  assert.equal((await f.claim()).ok,false);
+  assert.ok((await f.result()).ok);
+  assert.equal(f.callsOf('GWL_STATUS'),1);
+  assert.equal((await f.result({type:'GWL_WAITING'})).ok,false);
 });

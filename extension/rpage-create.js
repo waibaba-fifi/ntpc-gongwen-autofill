@@ -13,7 +13,7 @@
   const all = (parent,selector) => [...parent.querySelectorAll(selector)];
   function one(parent,selector) {
     const matches = all(parent,selector);
-    return matches.length===1 ? matches[0] : null;
+    return matches.length===1 ? matches[0] : matches.find(visible) || null;
   }
   const compact = s => (s || '').replace(/\s/g,'');
   const text = el => compact(el.innerText || el.textContent);
@@ -46,7 +46,7 @@
     const labels = all(right,headings).filter(el=>visible(el) && !el.closest(`form,#C${moduleNo()}_RightList_ListForm`))
       .map(text).filter(label=>Object.values(categories).some(s=>label===compact(s) || label===compact(s+s)));
     // 試作版記錄右側標題可能同時含圖示的重複文字。
-    return labels.length===1 && (labels[0]===name || labels[0]===name+name);
+    return labels.some(label=>label===name || label===name+name);
   }
   function addLink(right) {
     const list = one(right,`#C${moduleNo()}_RightList_ListDiv`);
@@ -61,7 +61,7 @@
   // 只核對新開表單、原分類及空白狀態。日期、身分和可填欄位仍由 panel.inspect 核驗。
   function blank(doc,form,code,name) {
     const titles = all(doc,headings).filter(el=>visible(el) && text(el)==='新增資訊');
-    if (!visible(form) || !form.matches('form') || titles.length!==1) return false;
+    if (!visible(form) || !form.matches('form') || !titles.length) return false;
     const q = sel => one(form,sel);
     const title = q('input#TB_pt_name');
     const body = q('textarea#pt_FCKeditor2_fckid_text[name=TB_pt_detail]');
@@ -71,7 +71,7 @@
         form.querySelector(`#C${moduleNo()}_RightList_sm_div_ptattach a[download]`) ||
         all(form,'input[type=text][name=TB_pt_mod_date],input[type=text]#TB_pt_part,input[type=text]#TB_pt_url')
           .some(el=>el.value)) return false;
-    const tag = q(`[id^="C${moduleNo()}_RightList_parlist_rcg_"]`);
+    const tag = q("#C"+moduleNo()+"_RightList_parlist_rcg_"+code);
     if (!q(`#C${moduleNo()}_RightList_scg_sm_rcg`) || !tag || tag.id!==`C${moduleNo()}_RightList_parlist_rcg_`+code ||
         !q(`#C${moduleNo()}_RightList_parlist_rcg`)?.contains(tag)) return false;
     return true;
@@ -82,7 +82,7 @@
   function homeEntry(doc){
     if(doc!==root.document || root!==root.top || root.location.origin+root.location.pathname!==home ||
        (root.location.hash && root.location.hash!==root.GW_EDITION.announcementHash) ||
-       doc.querySelector(existing+',#gw-ntpc-notice-review,textarea[name=TB_pt_detail],dialog[open],[role=dialog]') ||
+       doc.querySelector(existing+',#gw-ntpc-notice-review,textarea[name=TB_pt_detail],dialog[open]') ||
        all(doc,'#ckCode,#signin,input[type=password]').some(visible))return false;
     if(doc.querySelector(`#maintbul,#T0,#T${moduleNo()},#homePage_ListDiv`)){
       const bar=one(doc,'#maintbul'), homeTab=one(doc,'#T0'), area=one(doc,`#C${moduleNo()}`);
@@ -130,31 +130,28 @@
     const action=homeEntry(doc);
     if(action===null || (afterMenu && action?.kind==='menu'))return 'wait';
     if(!action || !await current(action.kind))return false;
-    const stillHere=()=>homeEntry(doc)?.node===action.node && !!root.chrome?.runtime?.id;
-    if(action.kind==='tab'){
-      if(!stillHere())return false;
-      openEntry(action.node);
+    const live=()=>root.chrome?.runtime?.id && homeEntry(doc);
+    const next=live();
+    if(!next || next.kind!==action.kind)return 'wait';
+    if(next.kind==='tab'){
+      openEntry(next.node);
       return 'tab';
     }
-    // 等背景核對或展開左欄期間也可能出現 公告頁籤，不重點左側。
-    const menu=action.node;
-    if(!stillHere())return 'menu';
-    const sub=menu.closest('#mainmenu_1_sub_mo');
-    if(sub){
-      const parent=one(doc,'#mainmenu_1_mo');
+    const menu=next.node;
+    if(menu.closest('#mainmenu_1_sub_mo') && !moduleLink(menu)){
       const toggle=one(doc,'#mainmenu_1_mo > a.drop.drop_mo');
-      if(!parent || sub!==one(doc,'#mainmenu_1_sub_mo') || !toggle || !usable(toggle) ||
-         toggle.closest('form') || !/^模組(?:管理)?$/.test(text(toggle).replace(/\s/g,'')))return false;
-      if(!moduleLink(menu) && !parent.classList.contains('active') && toggle.getAttribute('aria-expanded')!=='true'){
-        openEntry(toggle);
-      }
-      for(let i=0;i<60 && stillHere() && !moduleLink(menu);i++)
-        await new Promise(resolve=>setTimeout(resolve,75));
-      if(!stillHere())return 'menu';
-      if(!parent.isConnected)return false;
+      if(toggle && usable(toggle) && !toggle.closest('form') &&
+         toggle.getAttribute('aria-expanded')!=='true' && !toggle.closest('.active'))openEntry(toggle);
     }
-    const entry=moduleLink(menu);
-    if(!entry)return false;
+    let entry;
+    for(let i=0;i<60;i++){
+      const item=live();
+      if(item?.kind!=='menu')return 'wait';
+      entry=moduleLink(item.node);
+      if(entry)break;
+      await new Promise(resolve=>setTimeout(resolve,75));
+    }
+    if(!entry)return 'wait';
     if(entry.getAttribute('href')===root.GW_EDITION.announcementHash){
       if(entry.origin+entry.pathname!==home || entry.search!==root.location.search)return false;
       entry.click();
@@ -186,7 +183,7 @@
     function here() {
       return !signal.aborted && !!root.chrome?.runtime?.id && doc===root.document &&
         root.location.origin+root.location.pathname===home &&
-        !all(doc,'#ckCode,#signin,input[type=password],[role=dialog],dialog[open]').some(visible);
+        !all(doc,'#ckCode,#signin,input[type=password],dialog[open]').some(visible);
     }
     const permitted = async () => here() && await Promise.race([current(),cancelled])===true && here();
     const onList = () => here() && tabReady(doc) && !doc.querySelector(existing) && visible(one(doc,`#C${moduleNo()}_RightList`));
@@ -206,10 +203,6 @@
     try {
       for (const event of ['pagehide','beforeunload'])
         root.addEventListener(event,abort,{signal});
-      for(const event of ['hashchange','popstate'])
-        root.addEventListener(event,()=>{if(!here() || (root.location.hash && root.location.hash!==root.GW_EDITION.announcementHash))abort();},{signal});
-      for (const event of ['pointerdown','keydown','input','change','submit'])
-        doc.addEventListener(event,e=>{ if (e.isTrusted) abort(); },{capture:true,signal});
       // 只輪詢頁面，不重播分類、新增或送出。重新查找重繪後的同一入口。
       const draft=()=>one(doc,'#C'+moduleNo()+'_RightList_FullForm');
       const findCategory=()=>onList() ? categoryLink(doc,code,name) : null;
@@ -223,7 +216,7 @@
         if (!correct()) openEntry(category);
       }
       // 分類切換期間校網也可能已經打開空白新增表單。
-      const ready=()=>draft() || entry();
+      const ready=()=>draft() || (doc.querySelector(existing) ? false : entry());
       if (!await waitFor(ready)) return fail('找不到新增入口。'+manual);
       if (!draft()) {
         if (!await permitted()) return fail(stopped);

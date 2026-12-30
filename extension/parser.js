@@ -64,7 +64,7 @@
 
   // ---------- 2. 文字整理 ----------
   function cleanText(s) {
-    return String(s)
+    return String(s).replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/[\u2F00-\u2FD5]/g,c=>c.normalize('NFKC'))
       .replace(/ /g, ' ')
       .replace(/[ \t]{2,}/g, ' ')
       .trim();
@@ -1172,7 +1172,7 @@
     return '';
   }
   // ---------- 12. 純本機組裝 Google 日曆新增連結（免 API 權限、免登入） ----------
-  function parseCalDateTime(raw, baseRocYear) {
+  function parseCalDateTime(raw, baseRocYear, issued) {
     const s = String(raw || '').replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\s+/g, '');
     const dm = s.match(/(\d{2,4})年(\d{1,2})月(\d{1,2})日/) || s.match(/(\d{2,4})[/.](\d{1,2})[/.](\d{1,2})/);
     let y = 0, mo = 0, d = 0;
@@ -1187,6 +1187,7 @@
       y = baseRocYear ? (baseRocYear < 1911 ? baseRocYear + 1911 : baseRocYear) : new Date().getFullYear();
       mo = Number(m2[1]);
       d = Number(m2[2]);
+      y = resolveNoYearDate(y,mo,d,issued)?.getFullYear() ?? y;
     }
     if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
     const p2 = (n) => String(n).padStart(2, '0');
@@ -1228,7 +1229,8 @@
   }
   function buildCalendarUrl(g, meta = {}) {
     const obj = g || {};
-    const mDate = String(obj.date || meta.date || '').match(/(\d{2,4})年/);
+    const mDate = String(obj.date || meta.date || '').match(/(\d{2,4})年(?:(\d{1,2})月(\d{1,2})日)?/);
+    const issued=mDate?.[3]?rocToDate(...mDate.slice(1)):null;
     const baseRocYear = mDate ? Number(mDate[1]) : (new Date().getFullYear() - 1911);
     const allTexts = [];
     if (obj.paragraphs && obj.paragraphs['會議資訊']) {
@@ -1236,19 +1238,19 @@
     }
     const timeLine = allTexts.find((x) => /^(?:開會時間|時間|日期)[：:]/.test(x)) || '';
     const locLine = allTexts.find((x) => /^(?:開會地點|地點)[：:]/.test(x)) || '';
-    let dt = timeLine ? parseCalDateTime(timeLine, baseRocYear) : null;
+    let dt = timeLine ? parseCalDateTime(timeLine, baseRocYear, issued) : null;
     if (!dt && obj.paragraphs) {
       for (const k of Object.keys(obj.paragraphs)) {
         for (const p of obj.paragraphs[k] || []) {
           const txt = (p && p.text) || '';
           if (/依據|報名|截止|收件|繳交|發文/.test(txt) && !/開會|研習|說明會|舉辦|辦理|訂於/.test(txt)) continue;
-          const tryDt = parseCalDateTime(txt, baseRocYear);
+          const tryDt = parseCalDateTime(txt, baseRocYear, issued);
           if (tryDt) { dt = tryDt; break; }
         }
         if (dt) break;
       }
     }
-    if (!dt && (obj.subject || meta.subject)) dt = parseCalDateTime(obj.subject || meta.subject, baseRocYear);
+    if (!dt && (obj.subject || meta.subject)) dt = parseCalDateTime(obj.subject || meta.subject, baseRocYear, issued);
     if (!dt) return null;
     const text = (obj.subject ? buildTitle(obj) : '') || meta.subject || '公文行程';
     const location = locLine ? locLine.replace(/^(?:開會地點|地點)[：:]\s*/, '').trim().slice(0, 120) : '';

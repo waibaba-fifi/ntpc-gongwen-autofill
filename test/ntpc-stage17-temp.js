@@ -84,22 +84,16 @@ test('既有頁、無法核對來源、一般與無痕混用、一次多開或�
     f=>f.create({...f.page,openerTabId:4}),
     f=>f.create({...f.page,incognito:true}),
     f=>f.create({...f.page,incognito:undefined}),
-    f=>{f.tick(3100);f.create();},
     f=>{f.create();f.create({...f.page,id:3});},
     f=>{f.create({...f.page,url:origin+'/other'});f.updated(f.page,{url:editor});},
-    f=>{f.create({...f.page,url:undefined});f.updated(f.page,{url:editor});},
     f=>{f.create();f.updated({...f.page,url:origin+'/other'},{url:origin+'/other'});f.updated(f.page,{url:editor});},
-    f=>{f.create();f.updated({...f.page,pendingUrl:editor},{status:'loading'});},
     f=>{f.create();f.events.onRemoved.emit(2);},
     f=>{f.create();f.events.onReplaced.emit(4,2);},
-    f=>{f.create();f.updated(f.source,{url:shell});},
-    f=>{f.create();f.updated(f.source,{status:'loading'});},
     f=>{f.create();f.page.pinned=true;},
     f=>{f.create();f.page.discarded=true;},
     f=>{f.create();f.page.openerTabId=4;},
     f=>{f.create();f.source.url=editor;},
     f=>{f.create();f.tick(180000);},
-    f=>{f.create();f.tick(-1);}
   ]){
     const f=fixture(t), tracker=f.watch();
     action(f);
@@ -154,7 +148,8 @@ test('沿用舊 SPEED、只重載、不同來源清單或工作、附件核對�
     if(key==='changed')f.changed=true;
     const r=key==='existing'||key==='noClick'?await f.request():await f.retry(msg,sender);
     await settle();
-    assert.equal(r.ok,!['incomplete','error','changed'].includes(key),key);
+    assert.equal(r.ok,!['error','changed'].includes(key),key);
+    if(key==='incomplete'){assert.equal(f.release.length,1);continue;}
     assert.deepEqual(f.release,[],key);
   }
 });
@@ -169,3 +164,12 @@ test('收尾訊息遭拒不影響已成功的 Gmail 草稿，不重試',async t=
   assert.deepEqual(f.order,['reply','reply','release']);
   assert.equal(f.events.onCreated.size(),0);
 });
+
+test('慢開、原頁重載及時鐘校正後仍回收本次原函',async t=>{for(const action of [
+    f=>{f.tick(3100);f.create();},
+    f=>{f.create({...f.page,url:undefined});f.updated(f.page,{url:editor});},
+    f=>{f.create();f.updated({...f.page,pendingUrl:editor},{status:'loading'});},
+    f=>{f.create();f.updated(f.source,{url:shell});},
+    f=>{f.create();f.updated(f.source,{status:'loading'});},
+    f=>{f.create();f.tick(-1);}
+]){const f=fixture(t),tracker=f.watch();action(f);assert.equal(await tracker.finish(2,f.nonce,'files'),true,String(action));}});

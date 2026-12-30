@@ -268,7 +268,7 @@ test('檢查來源視窗、無痕模式、流程路徑和兩個文號網址，�
     const f=worker(t,n);
     await f.open();
     const child=f.child;
-    const bad=n ? [co, co+'?CNO_CODE='+other,co+'?CNO_CODE='+docNo+'&CNO_CODE='+docNo,
+    const bad=n ? [co, co+'?CNO_CODE='+other,co+'?CNO_CODE='+docNo+'&CNO_CODE='+other,
       co+'?CNO_CODE='+docNo+'0',review+'?ACT_DATA=@'+docNo+'@'] :
       [review,review+'?ACT_DATA='+docNo,review+'?ACT_DATA=x@'+other+'@y',review+'?ACT_DATA=x@'+docNo+'@'+other+'@y',
        review+'?ACT_DATA=x@'+docNo+'@y&ACT_DATA=@'+docNo+'@',co+'?CNO_CODE='+docNo];
@@ -313,7 +313,7 @@ test('順會切處室及右移重載只恢復現在的名單，原文件與第�
   assert.deepEqual(second.prior,[]);
   await denied(f.step('person',0,1,{},first));
   await ok(f.step('person',0,1));
-  await denied(f.claim({...f.child,documentId:randomUUID()}));
+  assert.equal((await f.reload()).sequence,2);
   await ok(f.step('move',0,2));
   await denied(f.claim(first));
   const last=await f.reload();

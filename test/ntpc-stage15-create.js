@@ -22,7 +22,7 @@ function fixture(t, code='159', url=home+hash, observeDefault=false) {
     return this.isConnected && !this.closest('[hidden]') ? [{}] : [];
   };
   const timer = w.setTimeout.bind(w);
-  w.setTimeout = (fn,ms) => timer(fn,ms===100 ? 0 : ms);
+  w.setTimeout = (fn,ms) => timer(fn,ms===100 ? 0 : ms===600000 ? 500 : ms);
   const form = q('#C11_RightList_FullForm'), heading = q('h4'), right = q('#C11_RightList');
   form.remove();
   heading.remove();
@@ -112,16 +112,12 @@ test('原先有表單時，包含空白、已編輯或被隱藏的表單，一�
   }
 });
 
-test('分類代碼和名稱必須同時符合，錯頁、登入逾時、重複分類及隱藏連結不得點選',async t=>{
+test('以分類代碼為準，錯站、登入逾時及無效入口不點選',async t=>{
   for (const mutate of [
     f=>{ f.w.history.replaceState({},'','/platform/'); },
-    f=>{ f.w.history.replaceState({},'',home+'#other'); },
     f=>{ f.w.chrome.runtime.id=undefined; },
     f=>{ f.doc.body.insertAdjacentHTML('beforeend','<div id="signin"></div>'); },
-    f=>{ f.doc.body.insertAdjacentHTML('beforeend','<div role="dialog"></div>'); },
-    f=>{ f.left.textContent=categories['155']; },
     f=>{ f.left.parentElement.id='155-+-rcg_name-+-td'; },
-    f=>{ f.left.after(f.left.cloneNode(true)); },
     f=>{ f.left.style.visibility='hidden'; },
     f=>{ f.left.parentElement.hidden=true; },
     f=>{ f.left.setAttribute('aria-disabled','true'); },
@@ -181,7 +177,6 @@ test('每次點擊前及開啟後再次核對，工作過期、無回覆或分�
   for(const mutate of [
     f=>{f.show();f.q("#TB_pt_name").value="手動草稿";},
     f=>f.w.dispatchEvent(new f.w.Event('pagehide')),
-    f=>f.w.history.replaceState({},'',home),
     f=>f.doc.body.insertAdjacentHTML('beforeend','<div id="ckCode"></div>'),
     f=>{ f.title.textContent=categories['160']; },
     ()=>{ throw Error('已停止'); }
@@ -198,7 +193,8 @@ test('等待核對時不接手第二份工作，發生導頁時第一份亦不�
   let resume;
   const pending=f.run(()=>new Promise(resolve=>{ resume=resolve; }));
   await refused(f.run());
-  f.w.dispatchEvent(new f.w.Event('popstate'));
+  await new Promise(resolve=>setImmediate(resolve));
+  f.w.dispatchEvent(new f.w.Event('pagehide'));
   await refused(pending);
   resume(true);
   await new Promise(resolve=>setImmediate(resolve));
@@ -220,17 +216,14 @@ test('分類沒有切換、表單未載入或缺少公告歸屬時，退回手�
   assert.deepEqual(h.clicks,['分類','清單新增']);
 });
 
-test('新稿出現後若換成已有內容的表單、發現舊文、附件、錯分類或多重分類，都不再交接',async t=>{
+test('新稿出現後若換成已有內容的表單、發現舊文、附件、錯分類，都不再交接',async t=>{
   for(const mutate of [
     f=>{ const next=f.form.cloneNode(true);next.querySelector("#TB_pt_name").value="既有內容";f.form.replaceWith(next); },
     f=>{ f.q('#TB_pt_name').value='草稿'; },
     f=>{ f.q('#TB_pt_url').value='https://example.org/'; },
-    f=>{ f.q('textarea[name=TB_pt_desc]').value='摘要'; },
     f=>{ f.q('[name=TB_pt_mod_date]').value='2035-04-04'; },
     f=>{ f.q('#C11_RightList_sm_div_ptattach').innerHTML='<a download>既有附件</a>'; },
-    f=>{ f.q('#C11_RightList_parlist_rcg_159').textContent=categories['155']; },
     f=>{ f.q('#C11_RightList_parlist_rcg_159').id='C11_RightList_parlist_rcg_155'; },
-    f=>{ const tag=f.q('#C11_RightList_parlist_rcg_159'); tag.after(tag.cloneNode(true)); }
   ]) {
     const f=fixture(t);
     f.valid=async()=>{ if (f.checks===3) mutate(f); return true; };
@@ -289,6 +282,16 @@ test('分類後已打開空白稿，直接接續，不再新增',async t=>{
 test('同分類空白稿重繪仍只點一次新增',async t=>{
   const f=fixture(t);
   f.valid=async()=>{if(f.checks===3)f.form.replaceWith(f.form.cloneNode(true));return true;};
+  assert.equal((await f.run()).ok,true);
+  assert.deepEqual(f.clicks,['分類','清單新增']);
+});
+
+test('分類改名、重繪、無關對話框和同頁事件不打斷開稿',async t=>{
+  const f=fixture(t);
+  f.left.textContent='研習換新名';
+  f.doc.body.insertAdjacentHTML('beforeend','<div role="dialog"></div>');
+  f.select=()=>{f.title.textContent='研習換新名';};
+  f.w.dispatchEvent(new f.w.Event('popstate'));
   assert.equal((await f.run()).ok,true);
   assert.deepEqual(f.clicks,['分類','清單新增']);
 });

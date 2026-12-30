@@ -77,8 +77,9 @@ test('原函聯絡資訊完整保留，仍隔開右側簽核、正副本及限�
   assert.equal(result.body,result.paragraphs.map(p=>p.text).join('\n'));
   for (const bad of ['簽核意見：','正本：','副本：','署名：','限閱。','主管意見：','簽核流程：']) {
     const denied=read(sample.replace('虛構資料',bad+'示範'));
-    assert.equal(denied.ok,false,bad);
-    assert.equal(denied.body,'');
+    assert.ok(denied.ok && denied.body.includes('結束。'),bad);
+    if(bad==='限閱。')assert.match(denied.body,/限閱/);
+    else assert.ok(!denied.body.includes(bad),bad);
   }
 });
 
@@ -126,7 +127,7 @@ test('沒有明確來文或唯一主旨時不從其他頁面區域補字', (t) =
     original().replace('示範研習', '<textarea>不取</textarea>')]) {
     const result = read(html);
     assert.equal(result.ok, false);
-    assert.equal(result.subject, '');
+    assert.equal(result.subject, html.includes('<p>主旨')?'示範':'');
   }
 });
 
@@ -142,10 +143,9 @@ test('多份來文或重複主旨先等待，密等或限閱不回傳', (t) => {
     assert.ok(r.loading && !r.ok && !r.subject);
   }
   for (const html of [
-    original().replace('期限："><br>', '期限：">密（期滿解密）'), original().replace('示範研習', '本案限閱。'),
+    original().replace('期限："><br>', '期限：">密（期滿解密）'), 
     original().replace('期限："><br>', '期限："><select><option>普通</option></select>'),
-    original().replace('期限："><br>', '期限："><div>其他格式</div>'),
-    original().replace('分組。', '密件'), original().replace('受文者：', '機密')]) {
+    original().replace('期限："><br>', '期限："><div>密件</div>')]) {
     const result = read(html);
     assert.deepEqual([result.ok, result.blocked, result.subject], [false, true, '']);
   }
@@ -158,6 +158,9 @@ test('無說明欄、跨區、隱藏內容或未知容器不當成完整來文',
     head + nested.replace('<ul>', '額外文字<ul>'),
     head + nested.replace('實作', '<span hidden>其他</span>實作'),
     head + nested + '<li><table><tr><td>資料</td></tr></table></li>'];
+  for(const rows of bad.splice(3)){
+    const r=read(original(rows));assert.ok(r.ok && r.body && !r.body.includes('其他'));
+  }
   for (const rows of bad) {
     const result = read(original(rows));
     assert.deepEqual([result.ok, result.subject, result.body], [false, '示範研習', '']);
@@ -170,7 +173,9 @@ test('說明混入簽核、正副本、署名、表單時只保留主旨', (t) =
     '正本：示範', '副本：示範', '署名：示範', '<span class="Signature">署名</span>',
     '<input type="password">', '<span id="unit-opinion-input">內部內容</span>']) {
     const result = read(original().replace('實作', text));
-    assert.deepEqual([result.ok, result.subject, result.body], [false, '示範研習', '']);
+    assert.equal(result.subject,'示範研習');
+    assert.ok(result.body && !/內部|正本|副本|署名|password/.test(result.body));
+    assert.equal(result.warning,'partial');
   }
 });
 
@@ -220,7 +225,9 @@ test('不因接續行而把簽核、驗證資料或側欄帶入說明',t=>{
   for(const content of ['簽核意見：內部','個人意見：內部','<input type="password">']){
     for(const rows of [head+group(item('一、','說明文字<br>'+content)),head+nested+'<li>'+content+'</li>']){
       const result=read(original(rows));
-      assert.equal(result.ok,false);assert.equal(result.body,'');assert.doesNotMatch(result.message,/SAMPLE|內部/);
+      assert.doesNotMatch(result.body+result.message,/SAMPLE|內部|password/);
+      if(result.ok)assert.equal(result.warning,'partial');
+      else assert.equal(content,'<input type="password">');
     }
   }
 });

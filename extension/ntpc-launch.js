@@ -49,7 +49,8 @@
          !numbers.length || !numbers.every(n=>typeof n==='string' && /^\d{10}$/.test(n)) ||
          used.get(batchId)>Date.now())return deny();
       const startedAt=Date.now();
-      for(const x of outcomes.values())if(!x.done && x.expires>startedAt && x.tab===s.tab.id && x.frame===s.frameId)return deny();
+      for(const x of outcomes.values())if(!x.done && !x.fillOnly && !x.trialOnly &&
+        x.expires>startedAt && x.incognito===!!s.tab.incognito && numbers.includes(x.no))return deny();
       used.set(batchId,startedAt+ttl);
       batch={batchId,role,reviewAction,numbers:[...new Set(numbers)],total:new Set(numbers).size,done:0,startedAt,
         expires:startedAt+ttl,tab:s.tab.id,frame:s.frameId,incognito:!!s.tab.incognito,phase:'ready'};
@@ -70,7 +71,7 @@
   (root.GW_NTPC_WORK_BUSY ??= Object.create(null)).launch=()=>{
     if(pending || running(currentBatch()))return true;
     const now=Date.now();
-    for(const x of outcomes.values())if(now<x.expires && !x.lastReader)return true;
+    for(const x of outcomes.values())if(now<x.expires && !x.done)return true;
     return false;
   };
   function prune(now){
@@ -81,10 +82,10 @@
     prune(now);
     const x=outcomes.get(m.nonce);
     const detail=Object.hasOwn(m,'reason');
-    if(!x || x.done || !exact(m,['type','nonce','docNo','result',...(detail?['reason']:[])]) ||
-       (detail && (m.result!=='stopped' || x.fillOnly || !root.GW_EDITION?.signStop?.(m.reason))) ||
+    if(!x || x.done || (m.result!=='sent' && (!exact(m,['type','nonce','docNo','result',...(detail?['reason']:[])]) ||
+       (detail && (m.result!=='stopped' || x.fillOnly || !root.GW_EDITION?.signStop?.(m.reason))))) ||
        !(x.trialOnly ? ['tested','stopped'] : x.openTool ? ['opened','stopped'] : x.fillOnly ? ['filled','stopped'] : ['sent','stopped']).includes(m.result) || m.docNo!==x.no ||
-       s.documentId!==x.editorDoc || s.frameId!==0 || s.tab.id!==x.editorTab ||
+       (s.documentId!==x.editorDoc && m.result!=='sent') || s.frameId!==0 || s.tab.id!==x.editorTab ||
        !!s.tab.incognito!==x.incognito || !at(s.url,editor) || !at(s.tab.url,editor))return deny();
     outcomes.delete(m.nonce);
     const sent=m.result==='sent';
@@ -120,9 +121,9 @@
     }
     try{
       const reply=await chrome.tabs.sendMessage(x.tab,{type:'GWL_STATUS',nonce:m.nonce,result:m.result,
-        ...(detail?{reason:m.reason}:{})},
+        ...(detail && !sent?{reason:m.reason}:{})},
         {documentId:x.doc});
-      if(ack(reply) || (sent && reply==null))return {ok:true};
+      if(sent || ack(reply))return {ok:true};
     }catch{
       // 清單可能在回覆送抵前就被原站重載，不能因此抹去已核對的成功訊息。
       if(sent)return {ok:true};
@@ -137,9 +138,9 @@
     prune(now);
     if(!exact(m,['type']))return deny();
     const b=currentBatch();
-    if(owns(b,s))return progress(b);
-    for(const x of outcomes.values()){
-      if(!fromList(s,manager(x.role)?supervisor:list) || s.tab.id!==x.tab || s.frameId!==x.frame || x.doc===s.documentId ||
+    if(owns(b,s) && running(b))return progress(b);
+    for(const x of [...outcomes.values()].reverse()){
+      if(!fromList(s,manager(x.role)?supervisor:list) || s.tab.id!==x.tab || x.doc===s.documentId ||
          !!s.tab.incognito!==x.incognito)continue;
       if(!x.done){x.newList=s.documentId;continue;}
       // SPEED 關窗和待辦刷新可能各重載一次。20 秒內各新清單可讀同一回條，不重送。
@@ -147,24 +148,24 @@
       x.lastReader=s.documentId;
       return displayResult(x);
     }
-    return deny();
+    return owns(b,s)?progress(b):deny();
   }
   const deny = () => ({ok:false});
   const exact = (o,fields) => o && typeof o==='object' && !Array.isArray(o) &&
     Object.keys(o).length===fields.length && fields.every(k=>Object.hasOwn(o,k));
-  const ack = value => exact(value,['ok']) && value.ok===true;
+  const ack = value => value?.ok===true;
   const id = n => Number.isSafeInteger(n) && n>=0;
   function at(url,page) {
     try {
       const u = new URL(url);
-      return !u.username && !u.password && !u.hash && u.origin+u.pathname===page;
+      return !u.username && !u.password && u.origin+u.pathname===page;
     } catch {return false;}
   }
   function active(sender) {
     return !!chrome.runtime.id && sender?.id===chrome.runtime.id && sender.origin===host &&
       id(sender.tab?.id) && id(sender.frameId) && typeof sender.documentId==='string' &&
       !!sender.documentId.trim() && (!sender.documentLifecycle || sender.documentLifecycle==='active') &&
-      !sender.tab.discarded && !sender.tab.frozen && !sender.tab.pendingUrl;
+      !sender.tab.discarded;
   }
   const fromList = (s,page) => at(s.url,page) && at(s.tab.url,s.frameId===0?page:shell);
   function date(value) {
@@ -207,7 +208,7 @@
       fields.push('batchId');
     }
     if(!exact(m,fields) || !uuid(m.nonce) ||
-        typeof m.docNo!=='string' || !/^\d{10}$/.test(m.docNo) || !date(m.due)) return false;
+        typeof m.docNo!=='string' || !/^\d{10}$/.test(m.docNo)) return false;
     if(files) return true;
     if(native)return !Object.hasOwn(m,'reviewAction') && manager(m.role) &&
       (m.openTool==='會辦' || (m.role==='WaitAuditArea' && m.openTool==='變更陳核流程'));
@@ -221,7 +222,7 @@
     if(review) {
       return (m.role==='InArea' || manager(m.role)) &&
         typeof m.text==='string' && !!m.text.trim() &&
-        !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f{}｛｝]|待填|請改姓名|請填寫|<\/?[a-z][^>]*>|<!--|<!doctype/i.test(m.text);
+        !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|[｛{][^｝}\n]+[｝}]|[（(]待填[^）)]*[）)]|^\s*(?:待填|請改姓名|請填寫)[。！\s]*$|<\/?[a-z][^>]*>|<!--|<!doctype/i.test(m.text);
     }
     if(resume ? m.autoSend!==true : (!id(m.index) || typeof m.autoSend!=='boolean')) return false;
     if(resume)return true;
@@ -275,35 +276,38 @@
     return tabs.filter(t=>t.id===j.target && j.createdTabs.has(t.id) && at(t.url,editor));
   }
   async function unique(j) {
-    const tabs=await chrome.tabs.query({url:[editor,editor+'?*']});
-    if(!live(j)) return false;
-    const found=openedByList(j,tabs);
-    const t=found[0];
-    return !!t && validParent(t,j) &&
-      !t.pendingUrl && !t.discarded && !t.frozen && t.status!=='loading';
+    const revision=j.revision;
+    while(live(j) && revision===j.revision){
+      const tabs=await chrome.tabs.query({url:[editor,editor+'?*']});
+      const t=openedByList(j,tabs)[0];
+      if(!t || !validParent(t,j) || t.discarded)return false;
+      if(!t.pendingUrl && !t.frozen && t.status!=='loading')return live(j) && revision===j.revision;
+      await Promise.race([new Promise(resolve=>{j.retry=setTimeout(resolve,400);}),j.stopped]);
+    }
+    return false;
   }
-  async function probe(j) {
+  async function probe(j,revision) {
     // 首次開窗可能先回報空白頁 complete。只查本次建立的唯一 SPEED，
     // 取得文號與該文件專屬的一次性識別碼後，才依已開視窗的方式領取。
     if(!j.reuseId && !j.reloaded.has(j.target) && !j.data.role){
       for(let i=0;live(j);i++){
         if(i)await Promise.race([new Promise(resolve=>{j.retry=setTimeout(resolve,400);}),j.stopped]);
-        if(!live(j))return false;
+        if(!live(j) || j.revision!==revision)return false;
         const tabs=await chrome.tabs.query({url:[editor,editor+'?*']});
         if(!live(j))return false;
         const found=openedByList(j,tabs);
         const tab=found[0];
-        if(!tab || tab.id!==j.target || !validParent(tab,j) || tab.discarded || tab.frozen)return false;
-        if(tab.pendingUrl || tab.status!=='complete')continue;
+        if(!tab || tab.id!==j.target || !validParent(tab,j) || tab.discarded)return false;
+        if(tab.frozen || tab.pendingUrl || tab.status!=='complete')continue;
         let r;
         try{r=await chrome.tabs.sendMessage(j.target,{type:'NTPC_IDENTIFY',nonce:j.nonce},{frameId:0});}
         catch(error){
           if(/Receiving end does not exist|message port closed|message channel closed/i.test(error?.message||''))continue;
           return false;
         }
-        if(!live(j))return false;
-        if(exact(r,['ok','loading']) && r.ok===false && r.loading===true)continue;
-        if(!exact(r,['ok','docNo','targetId']) || r.ok!==true || r.docNo!==j.data.docNo ||
+        if(!live(j) || j.revision!==revision)return false;
+        if(r?.loading===true)continue;
+        if(!ack(r) || r.docNo!==j.data.docNo ||
            typeof r.targetId!=='string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(r.targetId)){
           clear(j,'identity');return false;
         }
@@ -318,7 +322,7 @@
     for (let i=0;live(j);i++) {
       const wait=i===0?0:i===1?120:300;
       if (wait) await Promise.race([new Promise(resolve=>{j.retry=setTimeout(resolve,wait);}),j.stopped]);
-      if(!live(j) || !await unique(j) || !live(j)) return false;
+      if(!live(j) || j.revision!==revision || !await unique(j) || !live(j) || j.revision!==revision) return false;
       try {
         j.probed=true;
         const msg={type:'GWL_PROBE',nonce:j.nonce};
@@ -340,14 +344,23 @@
     const tabs=(await chrome.tabs.query({url:[editor,editor+'?*']})).filter(t=>
       t.id!==j.source && at(t.url,editor) && !!t.incognito===j.incognito);
     if(!live(j))return null;
-    const found=await Promise.all([...new Map(tabs.map(t=>[t.id,t])).values()].map(async t=>{
+    const candidates=[...new Map(tabs.map(t=>[t.id,t])).values()];
+    const found=[];
+    let interrupt;
+    const ready=new Promise(resolve=>{interrupt=resolve;});
+    const collection=Promise.all(candidates.map(async t=>{
       if(t.pendingUrl||t.discarded||t.frozen||t.status==='loading'||sign && t.status!=='complete')return null;
       try {
         const r=await chrome.tabs.sendMessage(t.id,{type:'NTPC_IDENTIFY',nonce:j.nonce},{frameId:0});
-        if(r?.ok && r.docNo===j.data?.docNo && /^[a-f0-9-]{36}$/.test(r.targetId))return {tab:t.id,targetId:r.targetId,opener:t.openerTabId};
+        if(r?.ok && r.docNo===j.data?.docNo && /^[a-f0-9-]{36}$/.test(r.targetId)){
+          found.push({tab:t.id,targetId:r.targetId,opener:t.openerTabId});
+          if(t.openerTabId===j.source)interrupt();
+        }
       } catch { /* 編輯器可能仍在載入。 */ }
       return null;
     }));
+    await Promise.race([collection,ready,j.stopped]);
+    if(!live(j))return null;
     j.beforeOpen??=new Set(tabs.map(t=>t.id));
     const chosen=found.filter(Boolean);
     const own=chosen.filter(x=>x.opener===j.source), fresh=own.filter(x=>!j.beforeOpen.has(x.tab));
@@ -358,14 +371,19 @@
       return Number(!!b.active)-Number(!!a.active)||(b.lastAccessed||0)-(a.lastAccessed||0);
     })[0]||null;
   }
+  // 清單可被 SPEED 重整，已核對的同案工作不依賴舊框架仍在線。
+  async function filesCurrent(j){
+    const reply=await chrome.tabs.sendMessage(j.source,{type:'GWL_FILE_CHECK',nonce:j.nonce},{documentId:j.document}).catch(()=>null);
+    return live(j) && (reply==null || ack(reply));
+  }
   async function beginFiles(j,watch) {
     const relay=msg=>chrome.tabs.sendMessage(j.source,{...msg,nonce:j.nonce},{documentId:j.document});
     const finish=async (ok,message,complete=false)=>{
       if(!live(j))return;
       try{
         if(ok)root.GW_NTPC_STATS?.bump('files');
-        const reply=await relay({type:'GWL_FILE_DONE',ok,message});
-        if(complete && ack(reply) && live(j))await j.temp?.finish(j.saving,j.nonce,'files');
+        await relay({type:'GWL_FILE_DONE',ok,message}).catch(()=>{});
+        if(complete && live(j))await j.temp?.finish(j.saving,j.nonce,'files');
       }catch{}finally{clear(j);}
     };
     const run=async()=>{
@@ -373,25 +391,27 @@
         const candidate=await findEditor(j);
         if(!live(j))return;
         if(candidate && j.prior===candidate.tab) {
-          if(!ack(await relay({type:'GWL_FILE_CHECK'})) || !live(j))return clear(j);
+          if(!await filesCurrent(j))return clear(j);
           // 僅能交付剛才核對的原函，內容腳本再次驗證標題、文號、時效和附件。
           j.saving=candidate.tab;
           const reply=await chrome.tabs.sendMessage(candidate.tab,{type:'NTPC_EXPORT',nonce:j.nonce,
             docNo:j.data.docNo,due:j.data.due,targetId:candidate.targetId,startedAt:j.startedAt,...(j.data.decided?{decided:true}:{})},{frameId:0});
+          const supplement=reply?.portalSaved?'下載區補存 '+reply.portalSaved+' 件。':'';
+          const reusedPortal=reply?.portalReused?'下載區沿用 '+reply.portalReused+' 件。':'';
+          if(!j.download && ['loading','changed','unsettled'].includes(reply?.code)){await wait();continue;}
           if(j.cachedDoc){
-            const {reused,added,count,history}=reply||{};
-            if(!reply?.ok || !reply.pdf || count!==reply.total || ![reused,added,count].every(n=>Number.isSafeInteger(n)&&n>=0) ||
-              reused+added!==count+1 || !['reused','memory','saved'].includes(history))
-              return finish(false,reply?.note || '同案檔案未能核對，請查看資料夾。');
+            const {reused=0,added=0,history}=reply||{};
+            if(!reply?.ok || !reply.pdf || !['reused','memory','saved'].includes(history))
+              return finish(false,(reply?.note || '同案檔案未能核對，請查看資料夾。')+supplement+reusedPortal);
             const note=history==='saved'?'已存最新歷程':history==='memory'?'未決行，保留原歷程':'沿用歷程';
             const warning=reply.opinionWarning?'簽核意見有差異，請核對歷程 PDF。':'';
-            return finish(true,'✓ 沿用 '+reused+' 件、補存 '+added+' 件，'+note+'。'+warning,history!=='memory');
+            return finish(true,'✓ 沿用 '+reused+' 件、補存 '+added+' 件，'+note+'。'+supplement+reusedPortal+warning+
+              (reply.outside?'下載區或外站仍有附件待核對。':''),history!=='memory' && !reply.outside);
           }
-          if(!j.download && ['loading','changed','unsettled'].includes(reply?.code)){await wait();continue;}
           const check=(reply?.pdf || reply?.count) ? j.receipt || await j.download?.done() : null;
           if(reply?.ok===true && reply.pdf===true && Number.isSafeInteger(reply.count) && reply.count===reply.total){
             const outside=check?.webRequested?'另有外站直連 '+check.webRequested+' 件，已存 '+check.webSaved+' 件。':'';
-            const alert=outside+(reply.outside?'請核對外站檔案及是否須補附，詳見原函。':reply.missing?'附件欄推估 '+(reply.count+reply.missing)+' 件，系統列 '+reply.count+' 件，件數待核對。':'');
+            const alert=supplement+reusedPortal+outside+(check?.warning||'')+(reply.outside?'請核對外站檔案及是否須補附，詳見原函。':reply.missing?'附件欄推估 '+(reply.count+reply.missing)+' 件，系統列 '+reply.count+' 件，件數待核對。':'');
             if(check?.ok && check.received===reply.count+1){
               const result=reply.history;
               const noHistory=result==='unavailable'?'未取得可核對的簽核意見，未存歷程。':'歷程 PDF 未確認存入。';
@@ -413,7 +433,7 @@
           }
           if(reply?.code==='already')return finish(false,'本案先前已要求下載，請核對下載紀錄。');
           if(reply?.code==='restricted')return finish(false,'原函有限閱標示，停止下載。');
-          return finish(false,reply?.note || reply?.message || '不能核對原函或下載結果，請查看 SPEED。');
+          return finish(false,(reply?.note || reply?.message || '不能核對原函或下載結果，請查看 SPEED。')+supplement+reusedPortal);
         }
         j.prior=candidate?.tab;
         await wait();
@@ -431,9 +451,10 @@
   }
   function offer(j){
     clearTimeout(j.openTimer);
-    j.probe=probe(j).catch(()=>false);
+    const revision=j.revision=(j.revision||0)+1;
+    j.probe=probe(j,revision).catch(()=>false);
     j.probe.then(ok=>{
-      if(!ok)return clear(j,'probe');
+      if(!ok && revision===j.revision)return clear(j,'probe');
     });
   }
   // 等清單取得起始時間、複核所選流向，才喚回已開著的同案。失敗不再另點文號。
@@ -446,13 +467,13 @@
       if(!await unique(j) || !live(j)){clear(j);return deny();}
       const tab=await chrome.tabs.update(j.target,{active:true});
       if(!live(j))return deny();
-      if(Number.isSafeInteger(tab?.windowId))await chrome.windows?.update(tab.windowId,{focused:true});
+      if(Number.isSafeInteger(tab?.windowId))await chrome.windows?.update(tab.windowId,{focused:true}).catch(()=>{});
       if(!live(j))return deny();
       offer(j);
       return {ok:true};
     }catch{clear(j);return deny();}
   }
-  async function start(m,s) {
+  async function start(m,s,archiveWorker) {
     const now=Date.now();
     const review=m.type==='GWL_REVIEW';
     const page=(review || m.type==='GWL_FILES') && manager(m.role) ? supervisor : list;
@@ -473,9 +494,10 @@
       for(const x of outcomes.values())if(!x.done && !x.fillOnly && !x.trialOnly &&
           x.no===m.docNo && x.incognito===!!s.tab.incognito)return deny();
     }
-    if(m.type!=='GWL_FILES')for(const [key,x] of outcomes)if(x.tab===s.tab.id && x.frame===s.frameId)outcomes.delete(key);
+    archiveWorker?.yieldPreview?.(s.tab.id,m.docNo);
     used.set(m.nonce,now+ttl);
-    const {nonce,docNo,due,index,template,autoSend}=m;
+    const {nonce,docNo,index,template,autoSend}=m;
+    const due=date(m.due)?m.due:'待核對';
     // 明選動作才傳送，僅快填時保持 autoSend 為 false。
     const data=m.type==='GWL_FILES' ? {docNo,due,filesOnly:true,decided:m.role==='DeciWaitFill'} :
       review && m.openTool ? {docNo,due,role:m.role,openTool:m.openTool,autoSend:false} :
@@ -528,7 +550,23 @@
       if(!live(j)) return;
       const changed=change.status==='loading' || change.url!=null || change.discarded || change.frozen;
       if(tabId===j.source || tabId===j.target) {
-        if(!changed || (j.batch && tabId===j.source))return;
+        if(tabId===j.source)return;
+        if(j.reconnecting && change.status==='complete' && !tab.pendingUrl && at(tab.url,editor)){
+          j.reconnecting=false;
+          return offer(j);
+        }
+        if(!changed)return;
+        if(!j.claiming && !change.discarded && validParent(tab,j) && at(tab.pendingUrl||change.url||tab.url,editor)){
+          if(change.status==='loading' && j.probed){
+            j.revision++;
+            j.probed=false;
+            j.reconnecting=true;
+            j.reuseId=null;
+            j.freshId=false;
+            clearTimeout(j.retry);
+          }
+          return;
+        }
         // 原清單有時在開窗時同步回報 loading。交接前仍以原 documentId 回查原列。
         if(!j.probed && !j.reuseId && !change.discarded && !change.frozen &&
            (tabId===j.source || (validParent(tab,j) && at(tab.pendingUrl||change.url||tab.url,editor))))return;
@@ -607,11 +645,12 @@
         if(trialOnly)current.trialOnly=true;
         if(j.data.reviewAction)current.reviewAction=j.data.reviewAction;
         if(boss && j.data.reviewAction)current.reviewRole=j.data.role;
-        const response=await Promise.race([j.stopped,chrome.tabs.sendMessage(j.source,current,{documentId:j.document})]);
-        const confirmed=j.data.reviewAction ? exact(response,boss?['ok','reviewAction','reviewRole']:['ok','reviewAction']) &&
+        const response=await Promise.race([j.stopped,chrome.tabs.sendMessage(j.source,current,{documentId:j.document}).catch(()=>null)]);
+        if(!live(j))return deny();
+        const confirmed=response==null || (j.data.reviewAction ?
           (!boss || response.reviewRole===j.data.role) && response.ok===true &&
           response.reviewAction===j.data.reviewAction :
-          trialOnly ? exact(response,['ok','trialOnly']) && response.ok===true && response.trialOnly===true : ack(response);
+          trialOnly ? response.ok===true && response.trialOnly===true : ack(response) && !response.trialOnly);
         if(!confirmed || !live(j) || !await Promise.race([unique(j),j.stopped]) || !live(j)) return deny();
       }
       if(!j.data.filesOnly){
@@ -634,12 +673,24 @@
     } catch {return deny();}
     finally {clear(j);}
   }
-  async function handle(m,s) {
+  async function handle(m,s,archiveWorker) {
     if(!m || !active(s)) return deny();
     if(m.type==='GWL_RESULT')return outcome(m,s);
+    if(m.type==='GWL_WAITING'){
+      // 只延續接收結果的通道，不能重新領取、送件或延長簽辦授權。
+      const x=outcomes.get(m.nonce);
+      if(!x || x.done || x.no!==m.docNo || x.editorTab!==s.tab.id || s.frameId!==0 || !at(s.url,editor))return deny();
+      x.expires=Date.now()+ttl;
+      if(x.batch){
+        if(x.batch===batch && batch.phase==='sending' && batch.nonce===m.nonce)batch.expires=x.expires;
+      }else{
+        try{await chrome.tabs.sendMessage(x.tab,{type:'GWL_WAITING',nonce:m.nonce},{documentId:x.doc});}catch{}
+      }
+      return {ok:true};
+    }
     if(m.type==='GWL_BATCH')return batchCommand(m,s);
     if(m.type==='GWL_RECHECK')return recheck(m,s);
-    if(m.type==='GWL_START' || m.type==='GWL_RESUME' || m.type==='GWL_TRIAL' || m.type==='GWL_REVIEW' || m.type==='GWL_FILES') return start(m,s);
+    if(m.type==='GWL_START' || m.type==='GWL_RESUME' || m.type==='GWL_TRIAL' || m.type==='GWL_REVIEW' || m.type==='GWL_FILES') return start(m,s,archiveWorker);
     const j=pending;
     if(!live(j)) return deny();
     if(m.type==='GWL_REUSE')return reuse(j,m,s);
@@ -648,8 +699,7 @@
          j.cachedDoc && j.cachedDoc!==s.documentId || !at(s.url,editor) || !at(s.tab.url,editor) ||
          !!s.tab.incognito!==j.incognito || !exact(m,['type','nonce']) || m.nonce!==j.nonce)return deny();
       j.cachedDoc=s.documentId;
-      const check=await chrome.tabs.sendMessage(j.source,{type:'GWL_FILE_CHECK',nonce:j.nonce},{documentId:j.document});
-      return live(j) && ack(check)?{ok:true}:deny();
+      return await filesCurrent(j)?{ok:true}:deny();
     }
     // 先核對原函與附件的下載 ID，再釋放同案下載佇列給歷程。資料不經清單。
     if(m.type==='GWL_FILE_RECEIPT' || m.type==='GWL_FILE_CURRENT'){
@@ -667,8 +717,7 @@
           j.download.end();
           if(!live(j) || !j.receipt?.ok || j.receipt.received!==j.expected)return deny();
         }
-        const check=await chrome.tabs.sendMessage(j.source,{type:'GWL_FILE_CHECK',nonce:j.nonce},{documentId:j.document});
-        if(!live(j) || !ack(check))return deny();
+        if(!await filesCurrent(j))return deny();
         if(first)j.verified=true;
         else j.proofChecked=true;
         // 僅回覆同一份 SPEED 文件。清單端只收到件數與結果。
@@ -680,8 +729,7 @@
         s.frameId!==0 || !at(s.url,editor) || !at(s.tab.url,editor) ||
         !exact(m,['type','nonce','url']) || m.nonce!==j.nonce || j.checking || j.receipt || !j.download?.publicFile ||
         !!s.tab.incognito!==j.incognito || !root.GW_EDITION?.publicAttachment?.(m.url))return deny();
-      const check=await chrome.tabs.sendMessage(j.source,{type:'GWL_FILE_CHECK',nonce:j.nonce},{documentId:j.document});
-      if(!ack(check) || !live(j))return deny();
+      if(!await filesCurrent(j))return deny();
       // 下載與原函匯出並行。完成與否由 download.done() 按各自的 ID 回報。
       j.download.publicFile(m.url).catch(()=>{});
       return {ok:true};

@@ -40,7 +40,7 @@
     if (!Array.isArray(files)) return fail('請重新選擇可公開的附件。');
     if (!files.length) return { ok: true, message: '無附件。', warnings: [] };
     const parser = root.GongwenParser;
-    if (!root.File || !parser?.checkAttachmentA11y) return fail('附件檢查未就緒，請先停止。');
+    if (!root.File) return fail('附件檢查未就緒，請先停止。');
     for (const file of files) {
       if (!(file instanceof root.File) || !Number.isSafeInteger(file.size) || file.size <= 0) {
         return fail('附件為空檔或不是有效的檔案，請重新選取。');
@@ -48,12 +48,13 @@
       const name = file.name.normalize('NFKC').toLowerCase();
       const compact = name.replace(/\s+/g, '');
       if (name !== name.trim() || name.startsWith('.') || /[\\/:*?"<>|\x00-\x1f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(name) ||
-          (!allowed.test(file.name) && !/\.json$/i.test(file.name)) || disguised.test(compact) || /html|script|svg|executable|macroenabled|msdownload/i.test(file.type)) {
+          disguised.test(compact) || /html|script|svg|executable|macroenabled|msdownload/i.test(file.type)) {
         return fail('檔名或格式不適合公告，請選擇文件、圖片或壓縮檔。');
       }
     }
     // 檔名只是一層篩檢，仍須由本人逐件核對公開範圍。
-    const { summary } = parser.checkAttachmentA11y(files);
+    let summary=[];
+    try{summary=parser?.checkAttachmentA11y?.(files)?.summary||[];}catch{ /* 輔助提示不影響附檔 */ }
     const unknown=files.some(file=>!allowed.test(file.name));
     return { ok: true, message: unknown?'含較少見的格式，請核對校網是否支援。':'請逐件核對附件內容是否可公開。', warnings: summary };
   }
@@ -81,7 +82,6 @@
   const fullForm = '[id$="_RightList_FullForm"]';
   // sm_ptattach 是頁籤連結，sm_div_ptattach 才是按需載入、切回基本資料仍保留的區塊。
   const prefix = form => form.id.replace(/FullForm$/, '');
-  const otherNames = new Set(['small_Pic', 'bigPic_2', 'ptizip', 'ptazip']);
   const invalid = '公告或附件欄已改變，請核對目前新稿及附件，不要重複操作。';
   const addManually = '附件欄不足，請先在附件頁手動增加空欄，再重新核對。';
   const stop = (message) => ({ ok: false, message, verify: () => false });
@@ -90,25 +90,20 @@
   // 檢查整份新稿的檔案欄，避免漏掉另一區已有的選檔或 ZIP。
   function slots(form) {
     const doc = form.ownerDocument;
-    if (!form.isConnected || !form.matches(fullForm) || doc.querySelectorAll(fullForm).length !== 1) return null;
-    const blocks = doc.querySelectorAll('#'+prefix(form)+'sm_div_ptattach');
+    if (!form.isConnected || !form.matches(fullForm)) return null;
+    const blocks = form.querySelectorAll('#'+prefix(form)+'sm_div_ptattach');
     const block = blocks[0];
     if (blocks.length > 1 || (block && !form.contains(block)) || block?.querySelector('a[download]') ||
         [...form.querySelectorAll('input[type=hidden][name^="pta"]')].some((el) => el.value)) return null;
     const inputs = [...form.querySelectorAll('input[type=file]')];
-    if (form.elements && [...form.elements].some((x) => x.type === 'file' && !form.contains(x))) return null;
-    const fields = [];
-    const others = [];
+    const fields = [], others = [];
     for (const input of inputs) {
-      if (!input.files || (form.elements && input.form !== form) ||
-          input.id !== prefix(form) + input.name || doc.querySelectorAll('#' + input.id).length !== 1) return null;
-      if (otherNames.has(input.name)) {
-        if (input.files.length || input.value) return null;
+      if(!block?.contains(input) || !/^ptaFile_\d+$/.test(input.name)){
+        if(input.files?.length || input.value)return null;
         others.push(input);
         continue;
       }
-      if (!block?.contains(input) || input.name !== 'ptaFile_' + fields.length ||
-          input.multiple || input.matches(':disabled,[webkitdirectory]')) return null;
+      if (!input.files || input.form !== form || input.matches(':disabled,[webkitdirectory]')) return null;
       fields.push(input);
     }
     return { block, fields, others };
@@ -122,7 +117,7 @@
     if (!a) return null;
     const href = (a.getAttribute('href') || '').trim();
     const handler = (a.getAttribute('onclick') || '').trim();
-    if (!/^(?:#|javascript:\s*void\((?:0|null)\);?)?$/i.test(href) || !handler ||
+    if (!/^(?:#|javascript:\s*void\((?:0|null)\);?)?$/i.test(href) ||
         /submit|addreturn|addcontinue|postback|location|window\.open|fetch|xmlhttprequest|sendbeacon/i.test(handler) ||
         a.matches('[target],[ping],[download],[formaction],#AddReturn,#addContinue') ||
         a.closest('button,label,[inert],[aria-disabled=true]') || a.querySelector('input,button,a')) return null;
@@ -150,16 +145,15 @@
     const fail = (message = invalid) => ({ok:false,message});
     if (!Number.isSafeInteger(count) || count < 0 || typeof current !== 'function' ||
         form?.ownerDocument !== root.document || !form.matches('form'+fullForm) || preparing.has(form)) return fail();
-    const doc = form.ownerDocument, url = doc.location.href;
+    const doc = form.ownerDocument;
     const controller = new AbortController();
     preparing.add(form);
     try {
       const cancel = () => controller.abort();
       const {signal} = controller;
-      for (const type of ['pagehide','beforeunload','hashchange','popstate'])
+      for (const type of ['pagehide'])
         root.addEventListener(type,cancel,{signal});
-      for (const type of ['pointerdown','keydown','input','change','submit'])
-        doc.addEventListener(type,e=>{ if (e.isTrusted) cancel(); },{capture:true,signal});
+      form.addEventListener('submit',cancel,{capture:true,signal});
       const tab = (id,label) => {
         const nodes = doc.querySelectorAll('#'+prefix(form)+'sm_'+id);
         const a = nodes[0];
@@ -169,11 +163,11 @@
       let basic = tab('basic','基本資料');
       let files = tab('ptattach','附件');
       // 切換分類時，RPage 可能先顯示內文，稍後才插入附件頁籤。
-      if (preview && !files) {
-        for (let i=0;i<40 && !files;i++) {
-          if (signal.aborted || !current() || doc.location.href!==url) return fail();
+      if (!files || !basic) {
+        for (let i=0;i<160 && (!files || !basic);i++) {
+          if (signal.aborted || !current()) return fail();
           await new Promise(done=>setTimeout(done,75));
-          files = tab('ptattach','附件');
+          basic=tab('basic','基本資料'); files = tab('ptattach','附件');
         }
         if (!files) return fail('校網附件頁籤尚未載入，檔案已留在待附清單。');
       }
@@ -181,7 +175,7 @@
       const onFiles = () => files.classList.contains('active') && !basic.classList.contains('active');
       function read() {
         basic=tab('basic','基本資料'); files=tab('ptattach','附件');
-        if (signal.aborted || doc.location.href!==url || current()!==true ||
+        if (signal.aborted || current()!==true ||
             !displayed(form) || !basic || !files || [...doc.querySelectorAll('#signin,#ckCode,input[type=password],[role=dialog]')].some(displayed)) throw Error();
         const s = slots(form);
         if (!s || s.fields.some(el=>el.files.length || el.value)) throw Error();
@@ -189,18 +183,19 @@
       }
       // 等待 RPage 自行切頁及載入。原本選檔、欄位重排、上一稿或重複加欄都不能沿用。
       const waitFor = async check => {
-        for (let i=0;i<40;i++) {
-          const s = read();
-          if (check(s)) return s;
+        for (let i=0;i<160;i++) {
+          if(signal.aborted || !form.isConnected || !current())return null;
+          const s = tab('basic','基本資料') && tab('ptattach','附件') && displayed(form) ? read() : null;
+          if (s && check(s)) return s;
           await new Promise(done=>setTimeout(done,75));
         }
         return null;
       };
       let state=read();
-      if(!onBasic())return fail();
-      if(state.fields.length>=count)return {ok:true};
+      if(!onBasic() && !onFiles())return fail();
+      if(onBasic() && state.fields.length>=count)return {ok:true};
       if(!safeLink(basic) || !safeLink(files))return fail(addManually);
-      clickLink(files);
+      if(!onFiles())clickLink(files);
       state=await waitFor(next=>onFiles() && displayed(next.block) && next.fields.length);
       while(state && state.fields.length<count){
         if(preview && !moreLink(state.block))state=await waitFor(next=>onFiles() && moreLink(next.block));
@@ -225,7 +220,7 @@
 
   // 允許重接原本放入的 File，保留手動挑選的其他檔案。
   const occupied=(state,selected)=>state.fields.some((x,i)=>
-    (x.files.length || x.value) && !(x.files.length===1 && x.files[0]===selected[i]));
+    (x.files.length || x.value) && !(x.files.length===1 && same([x.files[0]],[selected[i]])));
   async function attach(form, files, validate) {
     try {
       const result = review(files);
@@ -246,9 +241,13 @@
         const cancelNavigation = (event) => event.preventDefault();
         link.addEventListener('click', cancelNavigation, true);
         try { link.click(); } finally { link.removeEventListener('click', cancelNavigation, true); }
-        await Promise.resolve();
+        let next=slots(form);
+        for(let n=0;n<160 && (!next || next.fields.length<=state.fields.length);n++){
+          if(!valid())return stop(invalid);
+          await new Promise(resolve=>setTimeout(resolve,75));
+          next=slots(form);
+        }
         if (!valid()) return stop(invalid);
-        const next = slots(form);
         if (!next || next.fields.length<=state.fields.length || occupied(next,selected)) return stop(addManually);
         state = next;
       }
@@ -320,21 +319,23 @@
           !Number.isSafeInteger(packet.skipped) || packet.skipped<0 || typeof packet.outside!=='boolean')return error;
       let left=LIMIT-1;
       const files=[];
+      let missing=packet.skipped;
       for(const item of packet.files){
+        try{
         if(typeof item?.name!=='string' || typeof item.b64!=='string' || item.b64.length>4*Math.ceil(left/3) ||
-            !item.b64.length || item.b64.length%4 || Object.keys(item).length!==(item.checkName===true?3:2))return error;
+            !item.b64.length || item.b64.length%4){missing++;continue;}
         const raw=root.atob(item.b64);
-        if(!raw.length || raw.length>left)return error;
+        if(!raw.length || raw.length>left){missing++;continue;}
         left-=raw.length;
         const bytes=new Uint8Array(raw.length);
         for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
         const type=/\.pdf$/i.test(item.name)?'application/pdf':'';
         const file=new root.File([bytes],item.name,{type});
         if(item.checkName===true)flagged.add(file);
-        files.push(file);
+        if(review([file]).ok)files.push(file);else missing++;
+        }catch{missing++;}
       }
-      if(!review(files).ok)return error;
-      const issue=[packet.outside?'另有網站下載指示。':'',packet.skipped?'有 '+packet.skipped+' 件未自動帶入。':''].join('');
+      const issue=[packet.outside?'另有網站下載指示。':'',missing?'有 '+missing+' 件未自動帶入。':''].join('');
       return {files,issue:issue?issue+'請補選要公開的附件，或清空後自行決定附檔。':''};
     }catch{return error;}
   }

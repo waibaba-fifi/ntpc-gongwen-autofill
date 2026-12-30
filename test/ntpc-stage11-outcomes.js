@@ -69,12 +69,14 @@ test('清單早於成功通知重載，遲到的結果只能顯示、不重整�
   assert.match(f.bar(),/系統回報陳核成功/);
   assert.equal(f.reloads,0);
 });
-test('清單只顯示核可的停止階段，任意字串及帶原因的成功回報均被拒絕',async t=>{
+test('清單只顯示核可的停止階段，成功忽略附帶原因',async t=>{
   const f=await fixture(t);
   f.begin();
-  assert.equal(f.send('sent',{reason:'history'}),undefined);
-  for(const reason of ['原文','__proto__',null,['entry']])assert.equal(f.send('stopped',{reason}),undefined);
-  for(const reason of ['files','history','returnDates','returnOwner'])assert.equal(f.send('stopped',{reason}),undefined);
+  const g=await fixture(t);g.begin();
+  assert.equal(g.send('sent',{reason:'history'}),true);
+  const h=await fixture(t);h.begin();
+  assert.equal(h.send('stopped',{reason:'原文'}),true);
+  assert.doesNotMatch(h.bar(),/原文/);
   assert.equal(f.send('stopped',{reason:'route'}),true);
   assert.match(f.bar(),/流程.*本次未按送出/);
   assert.equal(f.reloads,0);

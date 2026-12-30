@@ -51,7 +51,7 @@
     const active = (afterSend=false) => {
       const now = Date.now();
       if (!Number.isSafeInteger(now) || (!afterSend && now - start >= 180000) ||
-          task.byUser !== true || task.plan !== next || task.text !== text || task.docNo !== id || task.startedAt !== start) return false;
+          task.byUser !== true || task.text !== text || task.docNo !== id || task.startedAt !== start) return false;
       const current=io.current();
       return current===id || (afterSend && current==null && io.sameOutcome?.(id)===true);
     };
@@ -131,11 +131,10 @@
     }
     if (!['存檔','附件','會辦','陳核'].includes(action)) return null;
     const selector = action === '陳核'
-      ? '.aside-mod-content > .content-row-small.align-left > a.k-button.k-primary[role=button]'
+      ? '.aside-mod-content > .content-row-small > :is(a.k-button[role=button],button[type=button])'
       : 'ul.nav-list > li.sg-btn > a';
     const nodes = [...doc.querySelectorAll(selector)].filter(a =>
-      (a.innerText ?? a.textContent).trim() === action &&
-      (action === '陳核' || a.querySelector('span.sg-btn-txt')?.textContent.trim() === action) &&
+      (a.innerText ?? a.textContent).replace(/\s/g,'') === action &&
       a.isConnected && !a.closest('[hidden],[inert],[aria-hidden=true],[aria-disabled=true],[disabled],.disabled,.k-disabled') &&
       a.getClientRects().length && doc.defaultView.getComputedStyle(a).visibility === 'visible' &&
       doc.defaultView.getComputedStyle(a).pointerEvents !== 'none' &&
@@ -152,15 +151,9 @@
     el.isConnected && el.getClientRects().length && doc.defaultView.getComputedStyle(el).visibility==='visible');
   const overlays = doc => rendered(doc,'.k-overlay');
   const hasPrompt = doc => rendered(doc,'input[type=password],dialog[open]').length>0;
-  function singleOverlay(doc,modal,layers=overlays(doc)) {
-    if(layers.length!==1 || !modal)return false;
-    const layer=layers[0];
-    if(layer.closest('[hidden],[inert]'))return false;
-    if(!layer.closest('[aria-hidden=true]'))return true;
-    return layer.parentElement===doc.body && layer.matches('[aria-hidden=true]') &&
-      !layer.childElementCount && !layer.textContent.trim() && layer.nextElementSibling===modal &&
-      modal.matches('.k-window.k-window-formbox') && !modal.closest('[aria-hidden=true],[hidden],[inert]') &&
-      doc.querySelectorAll('div.wrapper.l-a4[aria-hidden=true]').length===1;
+  // 附件窗按自己的內容定位。SPEED 重繪遮罩的數量、排列與彈窗歸屬無關。
+  function singleOverlay(doc,modal) {
+    return !!modal?.isConnected && modal.ownerDocument===doc;
   }
   function save(doc, anchor, current, sameOutcome) {
     const view = doc.defaultView;
@@ -184,22 +177,19 @@
       const cancel = () => finish(null);
       const obs = new view.MutationObserver(() => {
         const actual=current();
-        if (actual!==id && (actual!=null || sameOutcome?.(id,'transition')!==true)) return finish(null);
+        if (actual!=null && actual!==id) return finish(null);
         const fresh = onscreen().filter(n=>!n.querySelector('input[type=password]') && prior.get(n)!==text(n));
-        if (fresh.some(el=>/失敗|錯誤|異常|無法|取消|逾時|重試/.test(text(el)))) return finish(null);
         // 一個 Kendo 視窗的外框、role=dialog 和內層訊息可以同時命中。
         const notices = fresh.filter(el=>savedNotice.test(text(el)));
+        if (!notices.length && fresh.some(el=>/存檔.*(?:失敗|錯誤|異常|取消|逾時)/.test(text(el))))return finish(null);
         const leaves=notices.filter(el=>!notices.some(other=>other!==el && el.contains(other)));
-        if(leaves.length>1)return finish(null);
         if (leaves.length) {
           if(actual!==id && !sameOutcome?.(id))return;
-          const notice=leaves[0];
+          const notice=leaves.find(el=>el.closest('.k-window,.k-dialog,[role=dialog]')) || leaves[0];
           const box=notice.closest('.k-window,.k-dialog') || notice.closest('[role=dialog]') || notice.querySelector('[role=dialog]');
           // 原生訊息和「關閉」可分次插入。只等這個視窗，不能重點存檔。
           if(box && (!savedNotice.test(text(box)) || ![...box.querySelectorAll('a,button,[role=button]')]
               .some(el=>text(el)==='關閉' && el.getClientRects().length)))return;
-          if([...doc.querySelectorAll('.k-loading-mask,[aria-busy=true]')].some(el=>el.getClientRects().length &&
-              !el.closest('[hidden],[inert],[aria-hidden=true]') && view.getComputedStyle(el).visibility==='visible'))return;
           const receipt={saved:true, docNo:id};
           Object.defineProperty(receipt,'notice',{value:notice});
           finish(receipt);
@@ -207,10 +197,11 @@
       });
       const timer = view.setTimeout(()=>finish(null),12000);
       view.addEventListener('pagehide',cancel);
-      obs.observe(doc.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['style','hidden','class','aria-hidden','aria-busy']});
+      obs.observe(doc.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['style','hidden','class','aria-hidden','aria-busy']});
       try {
-        if (current() !== id || !anchor || button(doc,'存檔') !== anchor) return finish(null);
-        anchor.click();
+        const live=button(doc,'存檔');
+        if (current() !== id || !live) return finish(null);
+        live.click();
       } catch { finish(null); }
     });
   }

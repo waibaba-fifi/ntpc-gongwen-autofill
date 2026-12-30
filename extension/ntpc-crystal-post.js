@@ -7,29 +7,22 @@
     const form=document.querySelector('form#Form1');
     const btn=event.target;
     if(!form || !btn?.matches?.('a.wizbutton[id$="_dialog_submitBtn"]') ||
-       btn.textContent.trim()!=='匯出' || form.method!=='post' || Object.hasOwn(form,'submit'))return;
+       btn.textContent.replace(/\s/g,'')!=='匯出' || form.method!=='post' || Object.hasOwn(form,'submit'))return;
     const url=new URL(form.action,location.href);
     if(url.origin!==location.origin || url.pathname!==location.pathname || url.username || url.password)return;
     // 實站將匯出視窗移到 body，但仍以報表的 Form1 回傳 Crystal 的匯出事件。
     const scope=form.contains(btn)?form:btn.closest('table.dialogzone');
     if(!scope || [form,scope].some(n=>n.querySelector('input[type=password],input[type=file],[name*="pin" i]')))return;
     const only=sel=>{
-      const list=scope.querySelectorAll(sel);
+      const list=[...scope.querySelectorAll(sel)].filter(e=>e.getClientRects().length && getComputedStyle(e).visibility!=='hidden');
       return list.length===1?list[0]:null;
     };
     const all=only('input[type=radio][id$="_dialog_allRadio"]');
     const range=only('input[type=radio][id$="_dialog_rangeRadio"]');
     const combo=only('div.icontext[id$="_dialog_combo"]');
-    if(!all?.checked || range?.checked || combo?.textContent.trim()!=='PDF' ||
+    if(!all?.checked || range?.checked || combo?.textContent.replace(/\s/g,'')!=='PDF' ||
        only('a.wizbutton[id$="_dialog_submitBtn"]')!==btn)return;
-    if(scope!==form){
-      const outer=scope.closest('table[id$="_dialog"]'),key=outer?.id;
-      if(!outer || outer.parentElement!==document.body || !/^bobjid_\d+_dialog$/.test(key) ||
-          scope.closest('div')?.id!=='div_dialog_'+key || btn.id!=='theBttn'+key+'_submitBtn' ||
-          all.id!=='check_'+key+'_allRadio' || range?.id!=='check_'+key+'_rangeRadio' ||
-          combo.id!=='IconImg_Txt_iconMenu_icon_'+key+'_combo' ||
-          !form.querySelector('#crvPHBM_toptoolbar_export') || !form.querySelector('.crystalstyle'))return;
-    }
+    if(scope!==form && (btn.closest('form') || !form.querySelector('#crvPHBM_toptoolbar_export') || !form.querySelector('.crystalstyle')))return;
     let handled=false,timer,inside=true,closed=false;
     const inputs=['pointerdown','keydown','click'];
     const stop=()=>{
@@ -48,8 +41,8 @@
       e?.preventDefault();
       if(handled)return;
       if(!form.isConnected || document.querySelector('form#Form1')!==form ||
-         form.action!==url.href || form.method!=='post' || !all.checked || range?.checked ||
-         combo.textContent.trim()!=='PDF' || form.querySelector('input[type=password],input[type=file],[name*="pin" i]')){
+         form.action.split(/[?#]/)[0]!==url.origin+url.pathname || form.method!=='post' || !all.checked || range?.checked ||
+         combo.textContent.replace(/\s/g,'')!=='PDF' || form.querySelector('input[type=password],input[type=file],[name*="pin" i]')){
         stop();
         return;
       }

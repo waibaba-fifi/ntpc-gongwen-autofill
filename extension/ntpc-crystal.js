@@ -7,18 +7,19 @@
   const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility!=='hidden';
   const one=(sel,text)=>{const found=[...document.querySelectorAll(sel)].filter(e=>visible(e)&&(!text||norm(e.textContent)===text));return found.length===1?found[0]:null;};
   const pause=()=>new Promise(r=>setTimeout(r,80));
-  function same(no){
+  function number(){
     const sheet=one('.crystalstyle');
-    if(!sheet || !norm(sheet.innerText||sheet.textContent).includes('簽辦歷程表'))return false;
+    if(!sheet || !norm(sheet.innerText||sheet.textContent).includes('簽辦歷程表'))return;
     const cells=[...sheet.children].filter(visible);
     const key=cells.find(e=>/^公文文號:?$/.test(norm(e.textContent)));
-    if(!key)return false;
-    const value=cells.filter(e=>Math.abs(parseFloat(e.style.top)-parseFloat(key.style.top))<4 &&
-      parseFloat(e.style.left)>parseFloat(key.style.left) && /^\d{10}$/.test(norm(e.textContent)))
-      .sort((a,b)=>parseFloat(a.style.left)-parseFloat(b.style.left));
-    return !!value.length && norm(value[0].textContent)===no;
+    if(!key)return;
+    const value=cells.filter(e=>/^\d{10}$/.test(norm(e.textContent)));
+    const sameRow=value.filter(e=>Math.abs(parseFloat(e.style.top)-parseFloat(key.style.top))<4 &&
+      parseFloat(e.style.left)>parseFloat(key.style.left)).sort((a,b)=>parseFloat(a.style.left)-parseFloat(b.style.left));
+    return norm((sameRow[0] || (value.length===1 && value[0]))?.textContent);
   }
-  let used=false, exported=null, interrupted=false;
+  const same=no=>number()===no;
+  let used=false, working=false, exported=null, interrupted=false;
   const keep=()=>{interrupted=true;exported=null;};
   window.addEventListener('pagehide',keep);
   for(const type of ['pointerdown','keydown'])window.addEventListener(type,e=>{if(e.isTrusted)keep();},true);
@@ -26,13 +27,12 @@
   async function exportAll(m){
     const live=()=>same(m.docNo);
     const wait=async find=>{
-      for(let i=0;i<40 && live();i++){const e=find();if(e)return e;await pause();}
+      for(let i=0;i<150;i++){const no=number();if(no && no!==m.docNo)break;const e=live() && find();if(e)return e;await pause();}
       throw Error('control');
     };
     const combo=()=>one('div.icontext[id$="_dialog_combo"]');
     const all=()=>one('input[type=radio][id$="_dialog_allRadio"]');
-    const menu=one('#crvPHBM_toptoolbar_export[title="匯出這份報表"]');
-    if(!live() || !menu)return fail('報表未就緒。','menu');
+    const menu=await wait(()=>one('#crvPHBM_toptoolbar_export'));
     if(!combo())menu.click();
     const select=await wait(combo);
     if(norm(select.textContent)!=='PDF'){
@@ -47,9 +47,9 @@
     const scope=form?.contains(btn)?form:btn.closest('table.dialogzone');
     const picked=all(),range=one('input[type=radio][id$="_dialog_rangeRadio"]'),format=combo();
     const selected=()=>picked?.checked && !range?.checked && norm(format?.textContent)==='PDF';
-    if(!form || !form.contains(menu) || !scope || !live() || !selected() ||
+    if(!form || !scope || !live() || !selected() ||
        !scope.contains(picked) || !scope.contains(format) || (range && !scope.contains(range)) ||
-       (scope!==form && (!range || !scope.closest('body > table[id$="_dialog"]') || btn.closest('form'))))
+       (scope!==form && btn.closest('form')))
       return fail('無法確認 PDF 所有頁面。','settings');
     const controller=new AbortController();
     let response;
@@ -71,6 +71,7 @@
     form.addEventListener('gw-crystal-post',onPost,{once:true});
     try{
       deadline=setTimeout(ready,2000);
+      used=true;
       btn.dispatchEvent(new Event('gw-crystal-export',{bubbles:true}));
       await received;
     }finally{
@@ -80,20 +81,20 @@
     if(!response)return fail('Crystal 未交付標準匯出表單，請先查下載紀錄，未重試。','post');
     try{
       const r=await response;
-      if(!r.ok||r.redirected||!live())throw Error('response');
+      if(!r.ok||r.redirected)throw Error('response');
       const reader=r.body.getReader(),parts=[];
       let total=0;
       for(;;){
         const {value,done}=await reader.read();
         if(done)break;
         total+=value.length;
-        if(!live()){await reader.cancel();throw Error('size');}
+        if(number() && !live()){await reader.cancel();throw Error('changed');}
         parts.push(value);
       }
       const bytes=new Uint8Array(total);
       let offset=0;
       for(const part of parts){bytes.set(part,offset);offset+=part.length;}
-      if(!live()||String.fromCharCode(...bytes.slice(0,5))!=='%PDF-'||
+      if((number() && !live())||!String.fromCharCode(...bytes.slice(0,1024)).includes('%PDF-')||
         !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024))))throw Error('PDF');
       const chunks=[];
       for(let i=0;i<bytes.length;i+=24576)chunks.push(btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));
@@ -106,14 +107,15 @@
     if(m.type==='NTPC_CRYSTAL_RELEASE'){
       // 原站匯出後會重繪報表。只處理本次新開且未被接手的同案視窗。
       const ok=!!exported && !interrupted && exported.time===m.time && exported.docNo===m.docNo && same(m.docNo);
-      exported=null;
+      if(ok)exported=null;
       reply({ok});return false;
     }
     if(m.type!=='NTPC_CRYSTAL_EXPORT'||!/^\d{10}$/.test(m.docNo))return;
-    if(used){reply(fail('本報表已開始過匯出，請核對本案資料夾。'));return false;}
+    if(used || working){reply(fail('本報表已開始過匯出，請核對本案資料夾。'));return false;}
     if(!same(m.docNo)){reply({waiting:true,reason:'number'});return false;}
-    used=true;
-    exportAll(m).then(result=>{
+    if(!one("#crvPHBM_toptoolbar_export")){reply({waiting:true,reason:"toolbar"});return false;}
+    working=true;
+    exportAll(m).finally(()=>{working=false;}).then(result=>{
       if(result.ok && !interrupted){
         exported={time:m.time,docNo:m.docNo};
       }

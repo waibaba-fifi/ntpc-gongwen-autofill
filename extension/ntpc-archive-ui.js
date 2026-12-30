@@ -214,25 +214,24 @@
         // 主管只用清單已辨識的欄位做唯讀預覽，不建立待歸列。
         if(supervisor){
           if(!consult || dead || !bar.isConnected)return [];
-          const tab=one(doc,'#tblHead input.glossyButtonHover');
           return getEntries().filter(e=>['WaitAuditArea','SubPreFlowArea'].includes(e.role) &&
-            tab?.id==='ctl00_MainPlace_bbtnHead'+e.role && e.wrap.isConnected && e.link.isConnected &&
+            doc.querySelector('#tblHead input.glossyButtonHover#ctl00_MainPlace_bbtnHead'+e.role) && e.wrap.isConnected && e.link.isConnected &&
             read(e.link)===e.docNo)
-            .map(entry=>({entry,item:{docNo:entry.docNo,subject:entry.subject,role:entry.role}}));
+            .map(entry=>({entry,link:entry.link,item:{docNo:entry.docNo,subject:entry.subject,role:entry.role}}));
         }
         if (dead || !bar.isConnected || (!consult && root.GW_UI_BUTTONS?.archive === false) ||
             (root.chrome?.runtime && !root.chrome.runtime.id) ||
             doc.location.origin !== 'https://doc2-4.ntpc.gov.tw' ||
             doc.location.pathname !== '/NTPC_SOD20/OD40/OD4000040_2.ASPX') return [];
-        const tab = one(doc,'#tblHead input.glossyButtonHover');
         const scope=consult?'HdlArea':role;
-        if (!visible(tab) || tab.id !== 'ctl00_MainPlace_bbtnHead'+scope ||
-            tab.value.replace(/\s+/g,'').replace(/[(（【\[]\d+件?[)）】\]]$/,'')!==(consult?'承辦':'已決待歸')) return [];
+        const tab = doc.querySelector('#tblHead input.glossyButtonHover#ctl00_MainPlace_bbtnHead'+scope);
+        if (!visible(tab))return [];
         const entries = getEntries();
         if (!Array.isArray(entries) || !entries.length) return [];
         const table = one(doc,'table#G_ctl00xMainPlacexugPARAMETER');
-        const columns = visible(table) && indices(table);
-        if (!columns) return [];
+        if(!visible(table))return [];
+        const columns = indices(table) || (native && !consult ? {} : null);
+        if(!columns)return [];
         let stateIndex;
         if(consult){
           const heads=[...one(table,':scope > thead > tr').cells].filter(c=>visible(c) && read(c).replace(/\s+/g,'')==='狀態');
@@ -247,20 +246,21 @@
         const busy = ['running','paused'].includes(adapter?.state?.().status);
         const result = [], seen = new Set();
         for (const entry of entries) {
-          const {tr,link,wrap,numberCell,subjectCell,docNo,subject} = entry;
+          const {tr,wrap,numberCell,subjectCell,docNo,subject} = entry;
           if(onlyNo && docNo!==onlyNo)continue;
+          const link=native && numberCell?one(numberCell,':scope > div[id$="_CNO_CODE"] > a'):entry.link;
           if(consult && (!visible(tr?.cells[stateIndex]) || read(tr.cells[stateIndex])!=='會畢'))continue;
           if (entry.role !== scope || tr?.parentNode?.parentNode !== table || tr.parentNode.tagName !== 'TBODY' ||
-              !visible(tr) || tr.cells.length !== columns.width || tr.querySelector('table,[colspan]:not([colspan="1"]),[rowspan]:not([rowspan="1"])') ||
+              !visible(tr) || (!native && (tr.cells.length !== columns.width || tr.querySelector('table,[colspan]:not([colspan="1"]),[rowspan]:not([rowspan="1"])'))) ||
               numberCell?.parentNode !== tr || subjectCell?.parentNode !== tr || !visible(subjectCell) ||
               !visible(link) || link !== one(numberCell,':scope > div[id$="_CNO_CODE"] > a') ||
               link.closest('[aria-disabled=true],[disabled],.disabled,.k-disabled') ||
               wrap?.parentNode !== numberCell || !/^\d{10}$/.test(docNo) || read(link) !== docNo ||
-              !subject || (!native && read(subjectCell) !== subject)) continue;
+              (!native && (!subject || read(subjectCell) !== subject))) continue;
           if(seen.has(docNo))continue;
           seen.add(docNo);
           if(consult){
-            result.push({entry,item:{docNo,subject,role:scope}});
+            result.push({entry,link,item:{docNo,subject,role:scope}});
             continue;
           }
           const {method,agency,date,...file} = fields(tr,columns);
@@ -307,7 +307,7 @@
         const shadow=host.attachShadow({mode:'closed'});
         const tag=add(shadow,'span');
         tag.style.cssText='display:inline-block;border-radius:5px;padding:2px 7px;font:600 14px/1.5 "Microsoft JhengHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere';
-        const n={entry,host,list:item.note,done:!!item.note};
+        const n={entry,host,list:item.note,done:!!item.note && !adapter?.preview};
         const extra=add(shadow,'div');
         extra.style.cssText='font:14px/1.5 "Microsoft JhengHei",sans-serif;white-space:pre-wrap;color:#173a48';
         n.paint=(note,info,decision=n.decision,details=n.details)=>{
@@ -350,7 +350,7 @@
         };
         notes.set(entry,n);
         const saved=savedView(entry);
-        if(!item.note && freshNote(saved.expires) && saved.note){
+        if(freshNote(saved.expires) && saved.note){
           n.paint(saved.note,'',saved.decision,saved.details);
         }else n.paint(item.note,'等候讀取');
         if(!n.done)pending.push(n);
@@ -386,7 +386,6 @@
           if(n!==notes.get(entry) || !n.host.isConnected || n.done || reading===n)continue;
           const r=restored.rows.find(v=>v.docNo===entry.docNo);
           if(r?.reopen && !session)reopen=r.reopen;
-          if(restored.hasForm)continue; // 接續須重新核對現有表單的文件識別碼。
           if(r && freshNote(r.expires) && (!r.ok || typeof r.note==='string' && r.note.trim()))
             applyNote(n,r);
           else if(n.note && freshNote(savedView(entry).expires))n.done=true;
@@ -427,7 +426,7 @@
       if(consult && root.GW_NTPC_UPDATE_BUSY?.()){scheduleScan();return;}
       const valid=()=>!dead && !session?.started && n===notes.get(entry) && n.host.isConnected &&
         !entry.filesAbort && (!consult || !root.GW_NTPC_UPDATE_BUSY?.()) && collect(consult).some(r=>r.entry===entry);
-      if(!valid())return;
+      if(!valid()){scheduleScan();return;}
       reading=n;
       n.paint(n.note,'讀取中…');
       try{
@@ -444,12 +443,12 @@
         scheduleScan();
       }
     }
-    function close() {
+    function close({detachOnly = false} = {}) {
       const s = session;
       if (!s) return;
       session = null;
       s.dispose?.();
-      if (s.running && !dead) {
+      if (s.running && !dead && !detachOnly) {
         try { adapter.cancel(); } catch { /* 已關閉，不自動續送 */ }
       }
       s.dialog.close?.();
@@ -486,7 +485,7 @@
           s.busy = false;
           s.resume.disabled = false;
         });
-      } catch { stop(); }
+      } catch { s.busy=false;s.resume.disabled=false;stop(); }
     }
     function open(opener,single) {
       if (session) return;
@@ -605,6 +604,7 @@
           chooseDefault(category,record);
           category.addEventListener('change',()=>{
             if(session!==s || s.started || s.stale || category.disabled || !category.isConnected)return;
+            category.dataset.edited='1';
             saveView(record.entry,{cls:category.value,profile:profileKey,suggested:record.suggested,classUntil:Date.now()+180000});
           });
           category.disabled=!!reason;
@@ -685,10 +685,10 @@
       async function readDecision(view,mode,token){
         const {record,row,tag,reasonText,original}=view;
         if(record.item.note || !api?.id || !api.onMessage || !shared || !record.entry.date)return;
-        const started=Date.now(),{docNo,subject}=record.item;
+        const {docNo}=record.item;
         let nonce, opened=mode==='opened';
         const current=()=>token===generation && session===s && !s.started && !s.stale && dialog.open &&
-          (mode==='batch' || !row.hidden) && row.isConnected && !record.entry.filesAbort && shared.fresh(started) && verify();
+          row.isConnected && !record.entry.filesAbort && verify();
         if(!current())return;
         const check=(msg,sender,reply)=>{
           if(msg?.type!=='NTPC_SOURCE_CURRENT' || msg.nonce!==nonce || !shared.background(sender))return false;
@@ -706,22 +706,17 @@
             if(result?.ok){
               if(typeof result.note!=='string' || !result.note.trim())return;
               const note=result.note.trim();
-              const version=++view.revision;
+              ++view.revision;
               tag.textContent=note;
               tag.className='gw-note-pill '+(good(note)?'good':'warn');
               tag.title='本案 SPEED 核判意見';
               if(reasonText)reasonText.textContent=record.reason.replace('待核對批示、','待核對').replace('待核對批示。','');
               view.hay=view.base+' '+note.toLowerCase();
               update();
-              schedule(()=>{
-                if(session!==s || view.revision!==version || s.started)return;
-                clearDecision(view,'批示已逾時');
-                update();
-              },Math.max(0,started+180000-Date.now()));
               return;
             }
             if(mode==='batch'){
-              if(result?.loading && i<5){
+              if(result?.loading){
                 await new Promise(resolve=>win.setTimeout(resolve,350));
                 continue;
               }
@@ -747,8 +742,7 @@
           for(const view of rows){
             if(token!==generation || s.stale || s.started || session!==s)break;
             // 關鍵字可能就是尚未讀回的批示。篩選只影響顯示與勾選，不阻擋已開原函的比對。
-            if(!view.record.item.note &&
-                await readDecision(view,!native && single && allowOpen?'single':'batch',token)==='empty')break;
+            if(!view.record.item.note)await readDecision(view,!native && single && allowOpen?'single':'batch',token);
           }
         },150);
       }
@@ -789,7 +783,7 @@
       if(native && !memoryReady)s.memoryLoaded=()=>{
         if(session!==s || s.started || s.stale)return;
         showMenu();
-        for(const v of rows)chooseDefault(v.category,v.record);
+        for(const v of rows)if(!v.category.dataset.edited && v.code.hidden)chooseDefault(v.category,v.record);
         s.memoryLoaded=null;
         update();
       };
@@ -806,7 +800,6 @@
         if (session !== s || s.stale || s.started) return false;
         if(native){
           // 原站會重排或重建資料列。只以已選文號找回目前的列，不把新列自動加入選案。
-          let available=true;
           for(const view of rows){
             const {record,box}=view;
             const matches=fresh.filter(r=>r.item.docNo===record.item.docNo);
@@ -814,9 +807,9 @@
               Object.assign(record,matches[0]);
               if(single)s.single=record.entry;
             } // 清單暫時空白時保留原選擇，開案時再依文號取得目前列。
-            if((single || box.checked) && record.reason)available=false;
+            if(record.reason)box.checked=false;
           }
-          if(available)return true;
+          return true;
         }
         const now = single ? fresh.filter(r=>r.entry === single) : fresh;
         if (!native && records.length === now.length && records.every((r,i)=>same(r,now[i]))) return true;
@@ -840,13 +833,12 @@
       }
       function update() {
         if (s.started || s.stale || s !== session) return [];
-        const waiting=native && !!adapter?.preview && !memoryReady;
         const q = search.value.trim().toLowerCase(), selected = [];
         let seen = 0, eligible = 0, yes = 0;
         for (const {record,row,box,hay,tag,code,category} of rows) {
           const resumeDoc=notes.get(record.entry)?.resumeDoc;
           if(native && adapter?.preview){
-            const disabled=waiting || !!record.reason || !!resumeDoc && !single;
+            const disabled=!!record.reason || !!resumeDoc && !single;
             category.disabled=code.disabled=code.parentNode.querySelector('.archive-change').disabled=disabled;
             box.disabled=disabled;
             if(single)box.checked=!record.reason;
@@ -854,8 +846,8 @@
           }
           row.hidden = !hay.includes(q);
           if (!row.hidden) seen++;
-          if(waiting)continue;
-          if (row.hidden || record.reason || box.disabled) { box.checked = false; continue; }
+          if (record.reason || box.disabled) { box.checked = false; continue; }
+          if(row.hidden)continue;
           eligible++;
           if (good(notes.get(record.entry)?.note || tag.textContent)) yes++;
           if (box.checked) {
@@ -867,10 +859,10 @@
         all.disabled = !eligible;
         only.disabled = !yes;
         none.disabled = !selected.length;
-        go.disabled = !selected.length || waiting;
+        go.disabled = !selected.length;
         count.textContent = '已選 '+selected.length+' / '+records.length+' 件'+(seen<records.length ? '（篩選顯示 '+seen+' 件）' : '');
-        s.live.textContent = waiting?'正在載入分類設定。':single?'':selected.map(item=>item.docNo).join('、');
-        if(native && single && !waiting && selected[0]?.resumeDoc){
+        s.live.textContent = single?'':selected.map(item=>item.docNo).join('、');
+        if(native && single && selected[0]?.resumeDoc){
           go.textContent='確認接續歸檔';
           s.live.textContent='已核對本案開啟中的歸檔註記。按下後僅接續該表單，不重按核判存查。';
         }
@@ -925,7 +917,8 @@
       }
     }
     function pagehide(event) {
-      if (event.persisted) close();
+      // 原站完成後可能暫存清單。只卸下舊對話框，批次由背景接續。
+      if (event.persisted) close({detachOnly:true});
       else destroy();
     }
     function destroy() {

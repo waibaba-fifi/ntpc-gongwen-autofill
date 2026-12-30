@@ -1,7 +1,7 @@
 // 更新前僅檢查本擴充功能的頁面。跨版本只暫存文件識別碼，絕不存放網址、表單或案件內容。
 (function(root){
   'use strict';
-  const key='ntpcReconnectPagesV1', ttl=180000;
+  const key='ntpcReconnectPagesV1';
   let prepared;
   const doc='https://doc2-4.ntpc.gov.tw';
   const paths={
@@ -17,7 +17,7 @@
   }
   const supported=kind=>['clerk','manager','school'].includes(kind);
   const valid=p=>Number.isSafeInteger(p?.tabId) && p.tabId>=0 && supported(p.kind) &&
-    typeof p.documentId==='string' && /^(?:[a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(p.documentId);
+    typeof p.documentId==='string' && !!p.documentId.trim();
   // 手動更新只取工作狀態，不收集網址、表單值、檔名或信件內容。
   async function inspect(paths,action,expected,manual){
     const path=location.origin+location.pathname;
@@ -32,6 +32,7 @@
       const flow=path.match(/\/ODCM(PRESETFLOW|SETDECISPEED|SETFILLDATA_1)\.aspx$/i);
       if(flow){
         const label={PRESETFLOW:'會辦設定',SETDECISPEED:'陳核速別',SETFILLDATA_1:'歸檔註記'}[flow[1].toUpperCase()];
+        if(manual)return 'other';
         return stop('公務雲的「'+label+'」視窗仍開啟，請先完成或取消該流程。');
       }
     }
@@ -56,9 +57,9 @@
       if(document.getElementById('gw-ntpc-notice-review'))
         return stop('校網有公告試填稿，請先保留內容並結束試填。');
       // 只檢查公告欄是否有內容，不讀取登入表單。不因版型預建空欄位而暫緩。
-      if([...document.querySelectorAll('input[type=file]')].some(el=>el.files?.length))
+      if([...document.querySelectorAll('[id$="_RightList_FullForm"] input[type=file],input[type=file][name^="ptaFile_"]')].some(el=>el.files?.length))
         return stop('校網公告已選擇附件，請先完成這份稿件。');
-      if([...document.querySelectorAll('input#TB_pt_name:not([type=password]),textarea[name=TB_pt_detail],textarea#TB_pt_detail')].some(el=>el.value.length) ||
+      if([...document.querySelectorAll('input#TB_pt_name:not([type=password]),textarea[name=TB_pt_detail],textarea#TB_pt_detail')].some(el=>el.value.trim().length) ||
         [...document.querySelectorAll('[id$="_RightList_FullForm"] [contenteditable=true]')].some(el=>el.textContent.trim() || el.querySelector('img,video')))
         return stop('校網公告已有標題或內文，請先保留這份稿件。');
     }
@@ -66,8 +67,9 @@
       globalThis.GW_NTPC_UPDATE_BUSY===undefined && globalThis.GW_NTPC_UPDATE_CLEANUP===undefined;
     if(idleHome && document.querySelector('input[type=password]'))return 'other';
     if(action==='restore' || action==='cleared' || idleHome){
+      if(!manual && !school && [...document.querySelectorAll('textarea,[contenteditable=true]')].some(n=>(n.value||n.textContent||'').trim()))return 'busy';
       if(mounted())return action==='restore' && wired()?'present':'busy';
-      if(!manual && !school && document.querySelector('input[type=checkbox]:checked,textarea,[contenteditable=true],dialog[open],'+
+      if(!manual && !school && document.querySelector('input[type=checkbox]:checked,dialog[open],'+
           '[role=dialog]:not([hidden],[aria-hidden=true]),[aria-busy=true],#gw-ntpc-dialog,.gw-ntpc-archive-dialog,'+
           '#gw-ntpc-notice-review,[id$="_RightList_FullForm"],#TB_pt_name,[name=TB_pt_detail]'+
           (school?',input[type=file],input[type=password],[contenteditable=""],[contenteditable=plaintext-only]':'')))return 'busy';
@@ -172,12 +174,11 @@
       // 更新中斷時仍有同一個背景程序，儲存區暫時不可用也要嘗試復原。
       let removed=true;
       try{await chrome.storage.local.remove(key);}catch{removed=false;}
-      const age=Date.now()-saved.at;
-      if(!Number.isSafeInteger(saved.at) || age>=ttl || !Array.isArray(saved.pages) ||
-         !saved.pages.every(valid) || new Set(saved.pages.map(p=>p.tabId)).size!==saved.pages.length)return false;
-      if(saved.pages.some(p=>p.kind==='school'))await schoolPath();
-      const results=await Promise.allSettled(saved.pages.map(p=>restore(p,!!pending,saved.manual===true)));
-      return removed && results.every(r=>r.status==='fulfilled' && r.value===true);
+      if(!Array.isArray(saved.pages))return false;
+      const pages=[...new Map(saved.pages.filter(valid).map(p=>[p.tabId+'|'+p.documentId,p])).values()];
+      if(pages.some(p=>p.kind==='school'))await schoolPath().catch(()=>{paths.school='';});
+      const results=await Promise.allSettled(pages.map(p=>restore(p,!!pending,saved.manual===true)));
+      return removed && (pages.length>0 || !saved.pages.length) && results.every(r=>r.status==='fulfilled' && r.value===true);
     }catch{return false;}
   }
   async function busy(prepare=false,requester){
@@ -201,7 +202,7 @@
           throw new Error();
         }
       }
-      if(JSON.stringify(await scan('cleared',requester))!==JSON.stringify(pages))throw new Error();
+      if(!await scan('cleared',requester))throw new Error();
       return false;
     }catch{
       reason ||= '工作頁在更新前已切換，請等頁面穩定再試。';

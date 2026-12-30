@@ -206,18 +206,20 @@
         const list = getEntries(), ids = new Set(), items = [];
         if (!Array.isArray(list)) return [];
         for (const entry of list) {
-          const {tr,link,numberCell,wrap,docNo,subjectCell,dueCell} = entry;
+          const {tr,numberCell,wrap,docNo,subjectCell,dueCell} = entry;
+          const link=entry.link?.isConnected?entry.link:[...(numberCell?.querySelectorAll('a')||[])].find(el=>read(el)===docNo);
           const subject = subjectCell ? read(subjectCell) : clean(entry.subject);
           let date=clean(entry.date);
           if (tr?.ownerDocument !== doc || !tr.isConnected || tr.closest('[hidden],[aria-hidden=true],[inert],[aria-busy=true]') ||
-              !tr.contains(numberCell) || wrap.parentNode!==numberCell || !numberCell.contains(link) ||
+              !tr.contains(numberCell) || wrap?.parentNode!==numberCell || !numberCell.contains(link) ||
               typeof docNo!=='string' || !/^\d{10}$/.test(docNo) || read(link)!==docNo || ids.has(docNo) ||
-              !subject || (subjectCell && !tr.contains(subjectCell))) return [];
+              !subject || (subjectCell && !tr.contains(subjectCell))) continue;
           if (dueCell && date && date !== '待核對') {
-            if (!tr.contains(dueCell)) return [];
+            if (!tr.contains(dueCell))date='待核對';
+            else {
             const present = [...dueCell.childNodes].filter(n=>!n.classList?.contains('gw-due-pill'))
               .map(n=>n.nodeName==='BR' ? ' ' : n.innerText ?? n.textContent).join('');
-            date=clean(present);
+            date=clean(present);}
           }
           ids.add(docNo);
           items.push({tr,link,wrap,docNo,subject,date,entry});

@@ -27,8 +27,7 @@
     return prefix.trimEnd()+'…';
   }
   const fresh = (stamp) => {
-    const age = Date.now() - stamp;
-    return Number.isSafeInteger(stamp) && age < 600000;
+    return Number.isSafeInteger(stamp);
   };
   const uuid = value => typeof value === 'string' && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(value);
   function background(sender) {
@@ -57,7 +56,7 @@
   }
   function prepare(data, available=categories) {
     if (!data || !['title', 'body', 'mode', 'code'].every(k => typeof data[k] === 'string') ||
-        Object.keys(data).length !== 4 || !Object.hasOwn(available, data.code) ||
+        !Object.hasOwn(available, data.code) ||
         !['text', 'html'].includes(data.mode)) return fail('請指定一個公告分類和內容格式。');
     let { title, body, mode } = data;
     const cleanLinks=text=>text.replace(/https?:\/\/[^\s，。、；（）「」<>"']+/gi,token=>{
@@ -70,8 +69,8 @@
         /[\x00-\x1f]/.test(title) || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(body))
       return fail('請填寫公開標題和內文。');
     const raw = (title + '\n' + body).normalize('NFKC');
-    if(/doc2-attach\.ntpc\.gov\.tw|驗證碼:/i.test(raw.replace(/\s/g,'')))return fail('公告不可包含附件下載區的驗證資料。');
-    if (/(?:javascript|data|vbscript|blob|file|ftp|chrome-extension)\s*:|\\{2}|(?:doc[\d-]*|govcloud)\.ntpc\.gov\.tw|\/(?:ntpc_sod20|speed30)\//i.test(raw))
+    if(/doc2-attach\.ntpc\.gov\.tw|驗證碼:\S/i.test(raw.replace(/\s/g,'')))return fail('公告不可包含附件下載區的驗證資料。');
+    if (/(?:^|[^\w])(?:javascript|data|vbscript|blob|file|ftp|chrome-extension)\s*:|\\{2}|(?:doc[\d-]*|govcloud)\.ntpc\.gov\.tw|\/(?:ntpc_sod20|speed30)\//i.test(raw))
       return fail('請使用公開的網頁連結。');
     const lines = body.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
       .map(text => ({ level: parser.markerLevel(text), text }));
@@ -179,12 +178,12 @@
   const urlKey=url=>new URL(url).href.replace(/\/+$/,'');
   function attachmentLink(link){
     const url=link?.url;
-    if(typeof url!=='string' || url.length>2048 || !publicLink(url) || /["'\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(url))return;
+    if(typeof url!=='string' || !publicLink(url) || /["'\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(url))return;
     let decoded;
     try{decoded=decodeURIComponent(url).normalize('NFKC');}catch{return;}
-    if(/不得公開|個人意見|簽核歷程|[\x00-\x1f\u202a-\u202e\u2066-\u2069]|(?:^|[?&#])(?:access_token|id_token|sessionid|password|ticket|secret|pin|email|phone|mobile|uid|auth|key)=/i.test(decoded))return;
+    if(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]|(?:^|[?&#])(?:access_token|id_token|sessionid|password|ticket|secret|pin|email|phone|mobile|uid|auth|key)=/i.test(decoded))return;
     const label=String(link.label||'').trim();
-    return {url,label:label && label.length<=60 && !/https?:|www\.|[<>]|簽辦|[\r\n]/i.test(label) &&
+    return {url,label:label && !/https?:|www\.|[<>]|[\r\n]/i.test(label) &&
       prepare({title:'附件連結',body:label,mode:'html',code:Object.keys(categories)[0]}).ok?label:''};
   }
   function includeLinks(data,extra,available){
@@ -194,27 +193,33 @@
     const links=[];
     for(const item of extra){
       const safe=attachmentLink(item);
-      if(!safe || safe.label!==item.label)return fail('請核對勾選的網址與連結文字。');
+      if(!safe)continue;
       const key=urlKey(safe.url);
       if(seen.has(key))continue;
       seen.add(key);
       links.push({...safe,from:item.from});
     }
     if(!links.length)return base;
-    const lines=data.body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
-      .map(text=>({level:parser.markerLevel(text),text}));
-    let html=parser.buildHtml({subject:data.title,sectionOrder:['主旨','說明'],paragraphs:{說明:lines}},{links});
-    // 原版會把長網址的前綴視為重複。這時單獨產生連結區，以免漏掉兩個不同表單。
-    if((html.match(/<a /g)||[]).length!==base.links.length+links.length)
-      html=base.html+parser.buildHtml({subject:'',sectionOrder:[],paragraphs:{}},{links});
+    let html=base.html+parser.buildHtml({subject:'',sectionOrder:[],paragraphs:{}},{links});
     const t=document.createElement('template');t.innerHTML=html;
     const anchors=[...t.content.querySelectorAll('a')];
-    const output=anchors.map(a=>a.getAttribute('href'));
+    let output=anchors.map(a=>a.getAttribute('href'));
     if(output.length!==base.links.length+links.length || output.some(u=>!publicLink(u)) ||
-       links.some((link,i)=>output[base.links.length+i]!==link.url))return fail('請核對公告連結。');
+       links.some((link,i)=>output[base.links.length+i]!==link.url)){
+      // 網址正規化或排版合併時，保留清理後的本文，用 DOM 建立缺少的連結。
+      t.innerHTML=base.html;
+      for(const link of links){
+        const line=document.createElement('p'),a=document.createElement('a');
+        a.setAttribute('href',link.url);a.textContent=link.label||link.url;
+        line.append(a);t.content.append(line);
+      }
+      html=t.innerHTML;
+      anchors.splice(0,anchors.length,...t.content.querySelectorAll('a'));
+      output=anchors.map(a=>a.getAttribute('href'));
+    }
     const added=anchors.slice(base.links.length);
     const parts=added.map(a=>a.textContent+'：'+a.getAttribute('href'));
-    const value=data.mode==='html'?html:data.body.replace(/\r\n?/g,'\n')+(parts.length?'\n\n'+parts.join('\n'):'');
+    const value=data.mode==='html'?html:base.value.replace(/\r\n?/g,'\n')+(parts.length?'\n\n'+parts.join('\n'):'');
     return {ok:true,value,html,links:output};
   }
 

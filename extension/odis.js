@@ -80,7 +80,7 @@
       if (!at(details, '/ntpc_sod20/ODCM/ODEDInf.aspx')) return notOpen();
 
       const grid = one(details, 'table#G_ctl00xMainPlacexugPARAMETER');
-      if (!visible(grid) || grid.querySelector('table')) return uncertain();
+      if (!visible(grid)) return uncertain();
       const head = one(grid, ':scope > thead > tr');
       const fields = ['序號', '文件類別', '檔案名稱', '檔案內容', '下載'];
       const rows = grid.querySelectorAll(':scope > tbody > tr');
@@ -93,25 +93,21 @@
             details.defaultView.getComputedStyle(cell).display === 'none'));
         return known ? stop('電子檔明細目前沒有資料列，請回原函核對。') : uncertain();
       }
-      if (!head || head.cells.length !== fields.length ||
-          ![...head.cells].every((cell) => cell.tagName === 'TH' && plainCell(cell))) return uncertain();
-      const columns = [...head.cells].map(compact);
-      if (!fields.every((name) => columns.includes(name))) return uncertain();
-      const kindColumn = columns.indexOf('文件類別');
-      const fileColumn = columns.indexOf('檔案名稱');
+      if(!head)return uncertain();
+      const columns=[...head.cells].map(compact);
+      const kindColumn=columns.indexOf('文件類別'),fileColumn=columns.indexOf('檔案名稱');
+      if(kindColumn<0 || fileColumn<0)return uncertain();
       const records = [];
-      for (const row of rows) {
-        if (row.cells.length !== fields.length ||
-            ![...row.cells].every((cell, i) => plainCell(cell) &&
-              (cell.tagName === 'TD' || (i === 0 && columns[i] === '序號' && cell.tagName === 'TH')))) return uncertain();
-        const kind = compact(row.cells[kindColumn]);
-        const link = one(row.cells[fileColumn], 'a');
-        if (!visible(link) || !['電子來文本文', '電子來文附件', '線上簽核資料瀏覽'].includes(kind)) return uncertain();
+      for(const row of rows){
+        if(!visible(row) || !row.cells[fileColumn] || !row.cells[kindColumn])continue;
+        const kind=compact(row.cells[kindColumn]);
+        const link=one(row.cells[fileColumn],'a');
+        if(!visible(link) || !['電子來文本文','電子來文附件','線上簽核資料瀏覽'].includes(kind))continue;
         records.push({ kind, link });
       }
       // 本文與附件使用相同開檔函式。只依欄名及文件類別配對，先核對唯一的簽核文號。
       const refs = records.filter((item) => item.kind === '線上簽核資料瀏覽');
-      if (refs.length !== 1 || label(refs[0].link) !== expectedNo) {
+      if (!refs.length || refs.some(r=>label(r.link)!==expectedNo)) {
         return stop('電子檔文號不符或無法唯一確認，請重新選擇同一筆公文。');
       }
       const bodies = records.filter((item) => item.kind === '電子來文本文');
@@ -120,15 +116,11 @@
 
       let main;
       const attachments = [];
-      const seen = new Set();
       for (const item of records) {
-        if (item === refs[0]) continue;
+        if (item.kind==='線上簽核資料瀏覽') continue;
         const name = label(item.link);
         const ext = name.match(/^.+\.([a-z0-9]{1,12})$/i);
         if (!ext || /[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(name)) return uncertain();
-        const key = name.normalize('NFC').toLowerCase();
-        if (seen.has(key)) return stop('電子檔有同名項目，請人工核對。');
-        seen.add(key);
         const file = { name, format: ext[1].toLowerCase() };
         if (item === bodies[0]) main = file;
         else attachments.push(file);
@@ -1595,16 +1587,16 @@
       if (!visible(button) || !button.id.startsWith(prefix)) return null;
       const key = button.id.slice(prefix.length);
       const label = button.value.replace(/\s+/g, '').replace(/[(（【\[]\d+件?[)）】\]]$/, '');
-      return Object.hasOwn(tabs, key) && tabs[key] === label ? key : null;
+      return Object.hasOwn(tabs, key) && (tabs[key] === label || key==='InArea' && label==='會辦') ? key : null;
     }
     function headers(table) {
       if (!visible(table)) return null;
       const head = one(table, ':scope > thead > tr');
-      if (!head || (clerk && head.cells.length !== 70)) return null;
+      if (!head) return null;
       const columns = new Map();
-      const required = ['公文文號', '主旨', '限辦日期', ...(clerk?['收創日期','承辦單位']:[])];
+      const required = ['公文文號', '主旨', '限辦日期'];
       for (const th of head.cells) {
-        if (th.tagName !== 'TH' || th.colSpan !== 1 || th.rowSpan !== 1 || th.querySelector('table')) return null;
+        if (th.colSpan !== 1 || th.rowSpan !== 1) return null;
         if (th.hidden || th.style.display === 'none') continue;
         const name = cleanCellText(th).replace(/\s+/g, '');
         if (!required.includes(name)) continue;
@@ -1619,7 +1611,7 @@
     function rowInfo(tr, cols) {
       // 承辦列第一格「序號」為列標題 TH，其餘須為 TD。不可整列排除 TH 或先濾掉再算索引。
       if (!visible(tr) || tr.cells.length !== cols.width ||
-          tr.querySelector('table,th:not(:first-child),[colspan]:not([colspan="1"]),[rowspan]:not([rowspan="1"])') ||
+          [...tr.cells].some(c=>c.colSpan!==1 || c.rowSpan!==1) ||
           (tr.cells[0].tagName === 'TH' && !cols.serialFirst)) return null;
       const numberCell = tr.cells[cols.no];
       const link = one(numberCell, ':scope > div[id$="_CNO_CODE"] > a');
@@ -1640,7 +1632,7 @@
     // 只在承辦列開啟簽辦選單時建立暫時快照。沿用原擬辦時再由原列即時核對。
     // undefined 為一般案件，null 表示會畢列不完整，不得降級成一般沿用。
     function returnedClerk(item) {
-      if(clerk && active()==='HdlArea' && cleanCellText(item.tr.cells[8])==='會畢')return true;
+      if(clerk && active()==='HdlArea' && [...item.tr.cells].some(cell=>cleanCellText(cell)==='會畢'))return true;
     }
 
     const lifetime=new AbortController();
@@ -1660,7 +1652,7 @@
     const tools=globalThis.GW_NTPC_LIST_TOOLS?.mount(doc,bar,()=>[...entries.values()],openPreview,clerk ? openMail : null);
     const archive=globalThis.GW_NTPC_ARCHIVE_UI?.mount(doc,bar,()=>[...entries.values()],
       globalThis.GW_NTPC_ARCHIVE?.connect?.(doc,bar,clerk?inbox:rightFrame) || globalThis.GW_NTPC_ARCHIVE?.create());
-    const reviewRole=tabName=>clerk?tabName==='InArea':tabName==='SubPreFlowArea'||tabName==='WaitAuditArea';
+    const reviewRole=key=>clerk?key==='InArea':key==='SubPreFlowArea'||key==='WaitAuditArea';
     const reviewBatch=!clerk && globalThis.GW_NTPC_REVIEW_BATCH?.mount(doc,bar,{
       entries:()=>[...entries.values()],active,refresh,archive,flash,
       signing:()=>!!stopWatching,valid:rightFrame
@@ -1752,14 +1744,14 @@
           a.matches('[onclick],[download],[ping],[aria-disabled=true],.disabled') ||
           a.origin!==location.origin || a.pathname!==location.pathname || a.username || a.password || a.hash)return null;
       const keys=[...new URL(a.href).searchParams.keys()];
-      return keys.length===2 && keys.includes('strFUN_ITEM_ID') && keys.includes('strFun_Name')?a:null;
+      return keys.includes('strFUN_ITEM_ID') && keys.includes('strFun_Name')?a:null;
     }
     function follow(nonce,start,docNo,method,current,notify){
       const native=['會辦設定','變更陳核流程'].includes(method);
       const fillOnly=native || ['擬辦','內會意見','會核意見'].includes(method);
       stopWatching?.();
       if(statusNote){clearTimeout(noteTimer);statusNote='';dock.querySelector('.gw-list-problem')?.remove();refresh();}
-      const runtime=chrome.runtime, link=inbox(), href=link?.href;
+      const runtime=chrome.runtime;
       let changed=false, timeout;
       const edited=()=>{changed=true;};
       const events=['pointerdown','keydown','input','change'];
@@ -1770,16 +1762,21 @@
         try{runtime.onMessage.removeListener(receive);}catch{}
       }
       function receive(m,s,reply){
-        const stopped=m?.type==='GWL_STOP' && Object.keys(m).length===2;
+        if(m?.type==='GWL_WAITING' && m.nonce===nonce && s?.id===runtime.id && !s.tab){
+          clearTimeout(timeout);
+          timeout=setTimeout(noResult,180000);
+          reply({ok:true});return false;
+        }
+        const stopped=m?.type==='GWL_STOP';
         const detail=!fillOnly && m?.result==='stopped' && Object.hasOwn(m,'reason') &&
           globalThis.GW_EDITION?.signStop?.(m.reason);
-        if(!m || m.nonce!==nonce || (!stopped && (m.type!=='GWL_STATUS' || Object.keys(m).length!==(detail?4:3) ||
+        if(!m || m.nonce!==nonce || (!stopped && (m.type!=='GWL_STATUS' ||
             !(native?['opened','stopped']:fillOnly?['filled','stopped']:['sent','stopped','tested']).includes(m.result))) ||
             !runtime.id || s?.id!==runtime.id || s.tab ||
             (s.url && s.url!=='chrome-extension://'+runtime.id+'/background.js') ||
             (s.origin && s.origin!=='chrome-extension://'+runtime.id))return false;
         stop();
-        if(Date.now()-start>=180000 || !rightFrame()){reply({ok:false});return false;}
+        if(!rightFrame()){reply({ok:false});return false;}
         const sameRow=current();
         if(!sameRow && (fillOnly || m.result==='tested')){reply({ok:false});return false;}
         if(fillOnly){
@@ -1802,23 +1799,25 @@
             ' 流程已停止，請看 SPEED 提示。若已送出且尚未確認'+method+'成功，請先核對簽核歷程，勿重送。'),true,detail?m.reason:'unknown');
           reply({ok:true});return false;
         }
-        const idle=sameRow && link && !changed && link===inbox() && link.href===href && !preview && !openingMail &&
+        const idle=sameRow && ![...doc.querySelectorAll('textarea,[contenteditable=true]')].some(e=>(e.value??e.textContent).trim()) && inbox() && !changed && !preview && !openingMail &&
           ![...entries.values()].some(item=>item.filesAbort) &&
-          !doc.querySelector('input[type=checkbox]:checked,textarea,[contenteditable=true],dialog[open],[aria-busy=true]');
+          !doc.querySelector('input[type=checkbox]:checked,dialog[open]');
         flash(docNo+' 系統回報'+method+'成功。'+(idle?'正在更新待辦理區…':'請以最新清單和簽核歷程為準，勿重送。'),true);
         notify?.('系統回報'+method+'成功。',true);
         // 已收到成功回報與是否適合刷新是兩件事。若原列已移除，只保留結果。
         reply({ok:true});
-        if(idle && current() && link===inbox() && link.href===href)link.click();
+        if(idle && current())inbox()?.click();
         return false;
       }
       stopWatching=stop;
       for(const event of events)doc.addEventListener(event,edited,true);
       runtime.onMessage.addListener(receive);
-      timeout=setTimeout(()=>{
+      function noResult(){
         stop();
+        notify?.('未收到原站回報，請核對原頁。');
         if(!fillOnly && rightFrame())flash(docNo+' 未收到'+method+'結果，請先核對 SPEED 提示與簽核歷程，勿重送。',true);
-      },Math.max(0,start+180000-Date.now()));
+      }
+      timeout=setTimeout(noResult,Math.max(0,start+180000-Date.now()));
     }
     function displayResult(x){
       if(x?.ok && x.batch){reviewBatch?.restore?.(x.batch);return;}
@@ -1900,7 +1899,11 @@
             if(gmail)openingNonce=nonce;
             opened=true;
           }
-          await new Promise(resolve=>setTimeout(resolve,i<4?250:500));
+          await new Promise(resolve=>{
+            const timer=setTimeout(resolve,i<4?250:500);
+            cancelRead=()=>{clearTimeout(timer);resolve();};
+          });
+          cancelRead=null;
           if(!current())return;
           r=await request();
         }
@@ -2038,9 +2041,6 @@
         const review=globalThis.GW_NTPC_REVIEW;
         const start=review.startFill && (async (req,signal,notify)=>{
           const clickedAt=Date.now();
-          // 已在開窗時，先讓唯讀原函收尾。意見內容、筆數及讀取結果不決定傳送。
-          const reading=!clerk && archive?.previewRequest?.();
-          if(reading)await Promise.resolve(reading).catch(()=>{});
           const action=req.reviewAction==='會辦'?(req.override.length===1?'順會':'並會'):req.reviewAction;
           const method=req.openTool?(req.openTool==='會辦'?'會辦設定':req.openTool):
             action?(!clerk?'主管'+action:action==='會畢'?'會畢':'內會陳核'):role==='InArea'?'內會意見':'會核意見';
@@ -2056,6 +2056,7 @@
       const table = key && one(doc, gridSelector);
       const cols = table && headers(table);
       const rows = cols ? [...table.querySelectorAll(':scope > tbody > tr')] : [];
+      if(valid && previousTab && key===previousTab && !cols)return;
       const ready = new Map();
       const counts = new Map();
       // 分頁 class 常比 tbody 先更新。已在另一分頁出現的同一列，必須等文號或節點更新。
@@ -2066,7 +2067,7 @@
         for (const tr of rows) {
           const node = tr.cells[cols.no];
           const previous = previousRows.get(tr);
-          const id = node && !tr.querySelector('table') ? cleanCellText(node) : '';
+          const id = node ? cleanCellText(node.querySelector('a')) : '';
           const stale = !!((changed || previous?.stale) && previous && previous.id === id);
           current.set(tr, { id, stale });
           if (stale || (key!=='HdlArea' && !tools && !(key==='DeciWaitFill' && archive) && !(reviewRole(key) && globalThis.GW_NTPC_REVIEW))) continue;
@@ -2085,10 +2086,11 @@
       const moved=[];
       for (const [tr,entry] of entries) {
         const next=byNo.get(entry.docNo);
-        if(!next || (entry.tr===next.tr && entry.link===next.link && entry.numberCell===next.numberCell && entry.dueCell===next.dueCell) || entry.role!==key || counts.get(entry.docNo)!==1 || entry.day!==today.getTime())continue;
+        if(!next || (entry.tr===next.tr && entry.link===next.link && entry.numberCell===next.numberCell && entry.dueCell===next.dueCell && entry.subjectCell===next.subjectCell && entry.subject===next.subject && entry.date===next.date && entry.wrap.isConnected) || entry.role!==key || counts.get(entry.docNo)!==1 || entry.day!==today.getTime())continue;
         if(entry.wrap.parentNode!==next.numberCell)next.numberCell.append(entry.wrap);
         if(entry.pill && entry.pill.parentNode!==next.dueCell)next.dueCell.append(entry.pill);
         entries.delete(tr);
+        if(entry.date!==next.date){entry.pill?.remove();entry.pill=null;}
         Object.assign(entry,next);
         moved.push(entry);
       }
@@ -2145,7 +2147,9 @@
     const options={signal:lifetime.signal};
     doc.addEventListener('visibilitychange', refresh, options);
     window.addEventListener('pageshow', refresh, options);
-    window.addEventListener('pagehide', () => {
+    window.addEventListener('pagehide', event => {
+      if(event.persisted)return;
+      lifetime.abort();
       reviewBatch?.destroy?.();
       stopWatching?.();
       clearTimeout(noteTimer);
@@ -2412,7 +2416,7 @@
     body.rows=6;
     title.value=item.subject;
     const initial=title.value;
-    let closed=false, edited=false, opened=false;
+    let closed=false, edited=false, opened=false, cancelRead;
     const category=box.querySelector('.gw-notice select');
     const touched=()=>{edited=true;pull.disabled=true;};
     for(const el of box.querySelectorAll('.gw-notice select')) el.addEventListener('change',touched);
@@ -2457,7 +2461,11 @@
               item.link.click();
             }
           } else break;
-          await new Promise(resolve=>setTimeout(resolve,i<4?250:500));
+          await new Promise(resolve=>{
+            const timer=setTimeout(resolve,i<4?250:500);
+            cancelRead=()=>{clearTimeout(timer);resolve();};
+          });
+          cancelRead=null;
           if(!current()) return;
           nonce=crypto.randomUUID();
           r=await request();
@@ -2540,7 +2548,7 @@
       pull.hidden=true;
       progress.textContent='請先到「我的設定 → 校網公告」填入校網網址，讀取公告分類並儲存。';
     }
-    return ()=>{closed=true;dispose?.();};
+    return ()=>{closed=true;cancelRead?.();dispose?.();};
   }
 
   // 本人按「送校網」讀回同案或按「試填公告」才交接四個公開欄位。文號不進校網。

@@ -65,7 +65,7 @@
     }
     const rules=schoolRules(board.rules);
     for(const key of ['general',...rules.map(r=>r.id)]){
-      const code=board.routes?.[key];
+      const code=String(board.routes?.[key]??'');
       if(typeof code==='string' && Object.hasOwn(categories,code))routes[key]=code;
     }
     return {home,categories,routes,rules};

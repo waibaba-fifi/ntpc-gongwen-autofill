@@ -132,7 +132,7 @@ test('所有步驟都須是同案、同一開啟來源、清楚未受阻擋的�
       const result=await f.run();
       assert.equal(result.status,'paused',phase);
       assert.equal(f.calls.at(-1).phase,phase);
-      assert.equal(result.unknown.length,sequence.indexOf(phase)>=2?1:0);
+      assert.equal(result.unknown.length,sequence.indexOf(phase)>=sequence.indexOf('confirm')?1:0);
       assert.deepEqual(result.done,[]);
     }
   }
@@ -184,7 +184,7 @@ test('意見只供顯示，無批示、多筆或批示變動均可判存，同�
     assert.equal(f.calls.at(-1).phase,'result');
   }
 });
-test('各階段校時仍完成，滿三分鐘停止，超時當下不重試，已啟動的原生動作列待查',async()=>{
+test('各階段校時仍完成，滿三分鐘停止，超時當下不重試，僅進入確認的動作列待查',async()=>{
   for (const phase of sequence) {
     for (const diff of [-1,180000]) {
       const f=setup();
@@ -194,7 +194,7 @@ test('各階段校時仍完成，滿三分鐘停止，超時當下不重試，�
       assert.equal(result.status,'paused');
       assert.match(result.message,/三分鐘/);
       assert.equal(f.calls.at(-1).phase,phase);
-      assert.equal(result.unknown.length,sequence.indexOf(phase)>=2?1:0);
+      assert.equal(result.unknown.length,sequence.indexOf(phase)>=sequence.indexOf('confirm')?1:0);
       assert.equal(f.timers.size,0);
     }
   }
@@ -215,7 +215,7 @@ test('每件獨立時效，逐案串行，不重複啟動或覆寫顯示進度',
   assert.deepEqual(f.actions,[...acts,...acts,...acts]);
   assert.equal(f.timers.size,0);
 });
-test('異常或未回覆的動作絕不重按，跨執行個體也不重試結果待查案件',async()=>{
+test('異常或未回覆不自動重按，結束後經本人重新選案可再辦',async()=>{
   for (const phase of acts) {
     for (const mode of ['fail','throw','hang']) {
       const f=setup();
@@ -230,17 +230,18 @@ test('異常或未回覆的動作絕不重按，跨執行個體也不重試結�
       };
       const result=await f.run();
       assert.doesNotMatch(result.message,/不可顯示/);
-      assert.deepEqual(result.unknown,[row().docNo]);
+      assert.deepEqual(result.unknown,phase==="prepare"?[]:[row().docNo]);
       assert.equal(f.actions.filter(a=>a===phase).length,1);
-      await f.resume();
+      await f.adapter.cancel();
+      f.hook=()=>{};
       const other=f.api.create(f.io);
-      await other.start([row()],click());
-      assert.equal(f.actions.filter(a=>a===phase).length,1);
+      assert.equal((await other.start([row()],click())).status,"done");
+      assert.equal(f.actions.filter(a=>a===phase).length,2);
       assert.equal(f.timers.size,0);
     }
   }
 });
-test('暫停在核判前可續辦，舊案保留原始起算時間；非本人續辦或逾時不會執行',async()=>{
+test('核判前暫停，只有本人按繼續才為未執行案件重新計時',async()=>{
   const f=setup();
   f.hook=e=>{if(e.phase==='editor')f.adapter.pause();};
   const before=await f.run();
@@ -251,10 +252,9 @@ test('暫停在核判前可續辦，舊案保留原始起算時間；非本人�
   assert.deepEqual(f.actions,[]);
   f.time+=180000;
   const after=await f.resume();
-  assert.equal(after.status,'paused');
-  assert.deepEqual(f.actions,[]);
-  assert.equal(f.adapter.cancel().status,'cancelled');
-  assert.equal(f.adapter.check(row()).ok,true);
+  assert.equal(after.status,'done');
+  assert.deepEqual(f.actions,acts);
+  assert.deepEqual(after.done,[row().docNo]);
 });
 test('已按確定時暫停只完成本案核對，續辦從下一案開始，重複續辦也不重送',async()=>{
   const f=setup(), jobs=rows();
@@ -292,7 +292,7 @@ test('取消等待中的工作立即失效，不再按下一步，已啟動但�
     const result=await f.run(jobs);
     assert.equal(result.status,'cancelled');
     assert.deepEqual(f.actions,phase==='editor'?[]:['prepare']);
-    assert.equal(f.adapter.check(jobs[0]).ok,phase==='editor');
+    assert.equal(f.adapter.check(jobs[0]).ok,true);
     assert.equal(f.adapter.check(jobs[1]).ok,true);
     assert.equal(f.timers.size,0);
   }
@@ -318,4 +318,27 @@ test('同案不能被不同控制器重複領取，來源失效、項目更改�
     f.io.verifiedScreen=true;
     assert.ok(f.api.create(f.io).check(jobs[1]).ok);
   }
+});
+
+for(const phase of ['prepare','form','confirm','result'])test('原站介面中斷後不自動重送，重新選案不受舊文號鎖定 · '+phase,async()=>{
+  const f=setup(),item={...row(),method:'存查'};
+  Object.assign(f.io,{liveForm:true,consume:e=>e.isTrusted});
+  const engine=f.api.create(f.io);
+  f.hook=e=>{
+    if(e.phase===phase)throw Error('模擬頁面重整');
+  };
+  const stopped=await engine.start([item],click());
+  assert.equal(stopped.status,'stopped');
+  const clicked=['confirm','result'].includes(phase);
+  assert.deepEqual([...stopped.unknown],clicked?[item.docNo]:[]);
+  if(!clicked)assert.match(stopped.message,/尚未按歸檔/);
+  const count=()=>f.actions.filter(x=>x==='confirm').length;
+  await engine.resume(click());
+  assert.equal(count(),Number(clicked));
+  f.hook=()=>{};
+  assert.equal(engine.check(item).ok,true);
+  const retried=await engine.start([item],click());
+  assert.deepEqual([...retried.done],[item.docNo]);
+  assert.equal(count(),Number(clicked)+1);
+  assert.ok(engine.check(item).ok);
 });

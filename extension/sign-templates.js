@@ -62,14 +62,13 @@
     if (explicit.length) name = unique(explicit.map(m => clean(m[1])));
     else if (quotes.length) {
       name = unique(quotes.map(m => clean(m[1])));
-      if (!EVENT.test(name + subject) && !/辦理|舉辦|召開|參加|報名/.test(subject)) return '';
     } else {
       const s = subject.replace(/^(?:主旨[：:]|轉知|檢送|函轉|檢附|有關|關於|惠請|敬請|請|為)+/, '');
       const tail = s.match(/(?:辦理|舉辦|召開|主辦)(?:之|的)?(.+)/)?.[1] || s;
       name = clean(tail.split(/一案|乙案|事宜|，|,|。/)[0]);
       if (!EVENT.test(name) || DEADLINE.test(name) || /[「」『』]|訂於|將於|名單|名冊/.test(name)) return '';
     }
-    return name.length >= 2 && name.length <= 80 && !PRIVATE.test(name) &&
+    return name.length && !/[{}｛｝@＠]|https?:|遮蔽|聯絡資訊略/.test(name) &&
       !/^(?:待定|未定|待確認|另行通知|詳見附件|如附件)$/.test(name) ? name : '';
   }
 
@@ -230,8 +229,7 @@
         name: String((g && g.name) || '').trim().slice(0, 30),
         to: normalizeEmailList((g && g.to) || '').slice(0, 500),
       }))
-      .filter((g) => g.name && g.to)
-      .slice(0, 10);
+      .filter((g) => g.name && g.to);
   }
   root.GW_DEFAULT_UI_BUTTONS = DEFAULT_UI_BUTTONS;
   root.GW_UI_BUTTONS = normUiButtons(D.uiButtons);
@@ -309,14 +307,14 @@
   function apply(cfg) {
     if (localDrafts) {
       root.GW_SCHOOL=E.schoolConfig(cfg);
-      if (!cfg) { contacts.length = 0; root.GW_REVIEW_TEMPLATES=undefined; return; }
+      if (!cfg) { contacts.length = 0; root.GW_REVIEW_TEMPLATES=undefined;cfg=D; }
       const safe = E.sanitizeConfig(cfg);
       root.GW_REVIEW_TEMPLATES=safe.reviewTemplates || E.reviewTemplates?.(null,safe);
       contacts.splice(0, contacts.length, ...mergeContacts(safe.contacts, safe.templates));
       root.GW_UI_BUTTONS = normUiButtons(safe.uiButtons);
       if (Array.isArray(cfg.emailGroups)) root.GW_EMAIL_GROUPS = normEmailGroups(safe.emailGroups);
       const drafts = safe.templates.map(normTemplate).filter((t) => t.label && t.text.trim());
-      if (!drafts.length) return;
+      if (!drafts.length) drafts.push(...(D.templates || E.suggested || []).map(normTemplate));
       root.GW_PROFILE = { office: safe.office || D.office, title: safe.title || D.title, classRules:safe.classRules, baseRules:safe.baseRules };
       templates.splice(0, templates.length, ...drafts);
       classes.splice(0, classes.length, ...safe.classes);

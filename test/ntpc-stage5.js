@@ -100,7 +100,7 @@ async function fixture(t, { role = clerk, tab = 'HdlArea', rows = row(), frame =
   };
   w.HTMLElement.prototype.scrollIntoView = () => {};
   w.chrome = {
-    runtime: { id: 'offline', sendMessage: block('background') },
+    runtime: { id: 'offline', sendMessage: m=>m.type==='GWL_RECHECK'?Promise.resolve({ok:false}):block('background')() },
     storage: {
       local: { get: async (_, cb) => { if (cb) cb({}); return {}; }, set: block('storage'), remove: block('remove') },
       onChanged: { addListener() {} },
@@ -154,7 +154,7 @@ test('真實結構的 FUNC 子框架中只有最內層承辦列能預覽，日�
   assert.equal($('.gw-ntpc-case').value,example);
   assert.equal($('.gw-ntpc-clerk').closest('tr').cells[0].tagName, 'TH');
   assert.equal($('.gw-ntpc-clerk').closest('tr').cells[4].querySelector('a').textContent, example);
-  assert.equal(all('.gw-due-pill').length, 1);
+  assert.equal(all('.gw-due-pill').length, 2);
   assert.equal($('.gw-due-pill').closest('td').cellIndex, 6);
   assert.match($('.gw-due-pill').textContent, /明天|明日/);
   $(preview).click();
@@ -321,7 +321,7 @@ test('限辦日期無效或超過三日均不因其他日期誤標到期', async
   assert.equal($('.gw-due-pill'), null);
 });
 
-test('只容許序號是列標題，錯欄、合併欄與無效日期都不能誤判', async (t) => {
+test('依實際欄位辨認列標題，錯欄、合併欄與無效日期都不能誤判', async (t) => {
   const { $ } = await fixture(t, { rows: row({ due: '115/02/30' }) });
   assert.equal($('.gw-due-pill'), null);
   $(preview).click();
@@ -333,7 +333,7 @@ test('只容許序號是列標題，錯欄、合併欄與無效日期都不能�
   assert.equal($(dialog), null);
   body.innerHTML = row().replace('<td>' + subject + '</td>', '<th>' + subject + '</th>');
   await settle();
-  assert.equal($(preview), null);
+  assert.ok($(preview));
   body.innerHTML = row().replace('<th>1</th>', '<td>1</td>');
   await settle();
   assert.ok($(preview));

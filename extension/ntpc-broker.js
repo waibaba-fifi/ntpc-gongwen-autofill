@@ -29,9 +29,9 @@
       if (u.pathname === editor) return {path:editor};
       if (u.pathname !== co && u.pathname !== review) return null;
       const fields = u.searchParams.getAll(u.pathname === co ? 'CNO_CODE' : 'ACT_DATA');
-      if (fields.length !== 1 || u.searchParams.has(u.pathname===co?'ACT_DATA':'CNO_CODE')) return null;
+      if (new Set(fields).size !== 1 || u.searchParams.has(u.pathname===co?'ACT_DATA':'CNO_CODE')) return null;
       const nums = u.pathname === co ? fields : fields[0].split('@').slice(1,-1).filter(v=>/^\d{10}$/.test(v));
-      if (nums.length !== 1 || !/^\d{10}$/.test(nums[0])) return null;
+      if (new Set(nums).size !== 1 || !/^\d{10}$/.test(nums[0])) return null;
       return {path:u.pathname,docNo:nums[0]};
     } catch { return null; }
   }
@@ -63,6 +63,9 @@
   }
   async function begin(m,s) {
     const now = Date.now();
+    if(Array.isArray(m.plan?.targets))m={...m,plan:{...m.plan,targets:m.plan.targets.map(t=>({
+      ...t,unit:typeof t?.unit==='string'?t.unit.trim():t?.unit,parent:typeof t?.parent==='string'?t.parent.trim():t?.parent
+    }))}};
     for (const [key,expiry] of usedNonces) if (now>=expiry) usedNonces.delete(key);
     if (live(pending) || usedNonces.has(m.nonce) || !token(m.nonce) || parse(s.url)?.path !== editor || parse(s.tab.url)?.path !== editor ||
         !Number.isSafeInteger(m.startedAt) || now-m.startedAt >= ttl ||
@@ -102,7 +105,11 @@
   }
   async function handle(m,s) {
     if (!s?.tab || s.id !== chrome.runtime.id || s.frameId !== 0 || s.origin !== host || !s.documentId ||
-        s.tab.discarded || s.tab.pendingUrl || (s.documentLifecycle && s.documentLifecycle !== 'active')) return deny();
+        s.tab.discarded) return deny();
+    if(s.tab.pendingUrl || (s.documentLifecycle && s.documentLifecycle!=='active')){
+      if(m.type==='GWS_CLAIM' && live(pending) && parse(s.url)?.docNo===pending.docNo)return {ok:false,retryClaim:true};
+      return deny();
+    }
     // 新視窗有時先送出 CLAIM，Chrome 才補上 onCreated 或分頁網址。只允許重新查詢，不授權任何操作。
     if (m.type==='GWS_CLAIM' && live(pending) && pending.phase==='opening' && !pending.busy) {
       const j=pending, url=parse(s.url);
@@ -129,7 +136,7 @@
         (j.old ||= new Set()).add(s.documentId);
         j.child=s.documentId;
         j.phase='working';
-        j.reloadable=false;
+        j.reloadable=true;
         return {ok:true, docNo:j.docNo, plan:j.plan, prior:[...j.prior], nonce:j.nonce,
           startedAt:j.startedAt, sequence:j.sequence, ...mode(j)};
       } catch { return stop(j,'changed'); }
@@ -174,7 +181,7 @@
         return stop(j,'changed');
       if (choices.length) j.prior.push(...choices);
       if (final) j.phase='spent';
-      else j.reloadable=['department','move','mode'].includes(m.phase);
+      else j.reloadable=true;
       if(final && j.trialOnly)clear(j);
       return {ok:true, sequence:++j.sequence, ...mode(j)};
     } catch { return stop(j,'changed'); }

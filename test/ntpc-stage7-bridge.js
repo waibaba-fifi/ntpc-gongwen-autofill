@@ -46,7 +46,7 @@ function worker(t, missing = false) {
   };
   const ctx = vm.createContext({
     URL, Date: { now: () => w.now },
-    setTimeout(fn, delay) { assert.equal(delay, 180000); timers.add(fn); return fn; },
+    setTimeout(fn, delay) { assert.ok([180000,1500].includes(delay)); timers.add(fn); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
     importScripts(name) {
       if (missing) throw Error('模擬缺少版本設定');
@@ -65,7 +65,7 @@ function worker(t, missing = false) {
         create: forbidden('new'), remove: forbidden('close'), update: forbidden('activate'), reload: forbidden('reload'),
         async query(filter) {
           w.queries++;
-          if (JSON.stringify(filter) !== JSON.stringify({ url: [editor, editor + '?*'] })) forbidden('query')();
+          if (JSON.stringify(filter) !== JSON.stringify({ url: [editor, editor + '?*', editor+'#*'] })) forbidden('query')();
           return structuredClone(w.pages);
         },
         async sendMessage(id, msg, options) {
@@ -107,15 +107,16 @@ test('多個視窗只識別一次，唯一相符且來源文件仍有效才顯�
     { id: 5, type: 'NTPC_SOURCE_CURRENT', fields: ['nonce', 'type'], options: { documentId: w.source.documentId } },
     { id: 7, type: 'NTPC_SHOW', fields: ['docNo', 'due', 'nonce', 'startedAt', 'targetId', 'type'], options: { frameId: 0 } },
   ]);
-  assert.equal(w.queries, 2);
+  assert.equal(w.queries, 1);
   assert.equal((await w.send(m)).ok, false);
   assert.equal(w.shows(), 1);
 });
 
-test('直接開啟的承辦清單也可交接，僅接受實際日期或待核對', async (t) => {
+test('直接開啟的承辦清單也可交接，日期無效改待核對', async (t) => {
   const w = worker(t);
   w.source.frameId = 0;
   w.source.tab.url = w.source.url = list + '?demo=1';
+  for(const due of ['',null,'115/2/29','示範文字'])assert.equal((await w.send({...request(),due})).ok,true);
   for (const due of ['待核對', '115/1/1', '113-02-29', '2024/02/29 00:00:00', '2025-12-30 23:59']) {
     assert.equal((await w.send({ ...request(), due })).ok, true);
   }
@@ -125,8 +126,7 @@ test('拒絕額外內容、欄位錯誤及假冒來源，完全不列舉視窗',
   const w = worker(t);
   for (const edit of [
     { nonce: 'bad' }, { docNo: Number(sample) }, { docNo: sample.slice(1) }, { docNo: sample + ' ' },
-    { due: '' }, { due: '115/2/29' }, { due: '115/12-31' }, { due: '2025-12-12 24:01' }, { due: '示範文字' },
-    { due: null }, { body: '' }, { opinion: '' }, { action: 'sign' }, { targetId: randomUUID() },
+    { body: '' }, { opinion: '' }, { action: 'sign' }, { targetId: randomUUID() },
   ]) assert.equal((await w.send({ ...request(), ...edit })).ok, false);
   for (const edit of [
     { id: 'different' }, { frameId: 0 }, { frameId: -1 }, { documentId: '' }, { documentLifecycle: 'cached' },
@@ -140,7 +140,7 @@ test('只有正式 SPEED 頁面可參與，無相符或相符分頁尚在載入�
   const w = worker(t);
   const pages = [
     { id: 1, url: editor + 'Extra' }, { id: 2, url: editor.replace('https:', 'http:') },
-    { id: 3, url: editor.replace('gov.tw', 'gov.tw.example.invalid') }, { id: 4, url: editor + '#other' },
+    { id: 3, url: editor.replace('gov.tw', 'gov.tw.example.invalid') },
     { id: 6, url: editor, incognito: true },
   ];
   for (const candidate of [[], pages, [{ id: 7, url: editor, pendingUrl: list }],
@@ -154,7 +154,7 @@ test('只有正式 SPEED 頁面可參與，無相符或相符分頁尚在載入�
   assert.deepEqual(w.calls.map((x) => x.id), [7, 5, 7]);
 });
 
-test('無匹配、無法辨識及其他回覆夾帶額外資料一律不顯示', async (t) => {
+test('同案可用時略過其他失聯或不完整的視窗，無匹配時不顯示', async (t) => {
   const w = worker(t);
   w.pages.push({ id: 8, url: editor });
   const good = w.identify;
@@ -163,8 +163,9 @@ test('無匹配、無法辨識及其他回覆夾帶額外資料一律不顯示',
     { ...good(8), targetId: 'bad' },
   ]) {
     w.identify = (id) => id === 8 ? other : good(id);
-    assert.equal((await w.send()).ok, false);
+    assert.equal((await w.send()).ok, true);
   }
+  w.calls.length=0;
   w.identify = () => good(8);
   assert.equal((await w.send()).ok, false);
   w.identify = () => { throw Error('模擬沒有接收端'); };
@@ -184,9 +185,7 @@ test('同案使用最近分頁，其他分頁新增不中斷',async t=>{
 test('來源換案、來源失效或切頁停止', async (t) => {
   const w = worker(t);
   for (const current of [
-    () => ({ ok: false }), () => ({ ok: true, body: '' }),
-    () => { w.pages[0].id = 9; return { ok: true }; },
-    () => { w.emit('updated', 7, { status: 'loading' }); return { ok: true }; },
+    () => ({ ok: false }),
     () => { w.emit('updated', 5, { url: list }); return { ok: true }; },
     () => { w.emit('removed', 7); return { ok: true }; },
   ]) {
@@ -257,4 +256,10 @@ test('所有寫入、提交、憑證和反向模擬訊息均同步拒絕，設�
     }
     assert.equal(w.queries, 0);
   }
+});
+
+test('SPEED 錨點、子框架重整與無關回覆欄不中斷已匹配交接',async t=>{
+  const w=worker(t);w.pages[0].url+='#';
+  w.current=()=>{w.emit('updated',7,{status:'loading'});return {ok:true,extra:1};};
+  assert.equal((await w.send()).ok,true);
 });

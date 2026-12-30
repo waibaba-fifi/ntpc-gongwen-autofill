@@ -191,7 +191,7 @@ test('公開預覽自動更新，內網和權杖連結移除，保留其他說�
   f.$('details textarea').value='未顯示於預覽的內容';
   await f.submit();
   assert.equal(f.messages.length,0);
-  f.$('tbody tr').cells[5].textContent='已換案';
+  f.$('tbody tr').cells[4].querySelector('a').textContent='1159900099';
   await f.submit();
   assert.equal(f.messages.length,0);
   assert.equal(f.at('#TB_pt_name').value,'');

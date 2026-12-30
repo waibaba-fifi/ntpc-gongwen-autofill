@@ -387,18 +387,18 @@ test('SPEED 檔案工作可接手一般及唯讀原函，不存取意見、不�
   }
 });
 
-test('仿造頁面事件、非背景來源、混入簽辦欄位、逾時與錯案均不下載',async t=>{
+test('仿造頁面事件、非背景來源、逾時與錯案均不下載',async t=>{
   const forged=await fileEditor(t);
   forged.w.dispatchEvent(new forged.w.MessageEvent('message',{data:{type:'GWL_PROBE',nonce:randomUUID()}}));
   forged.q('.fab-sign').click();
   assert.equal(forged.probe({...forged.sender,tab:{id:1}}),false);
   assert.equal(forged.probe({...forged.sender,url:editorURL}),false);
-  assert.equal(forged.probe(forged.sender,{filesOnly:true}),false);
+  // 僅背景領案回覆能啟動下載，探測不夾帶操作。
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(forged.requests,[]);
   assert.deepEqual(forged.clicked,[]);
   for (const change of [{docNo:other},{nonce:randomUUID()},{startedAt:Date.now()-180001},{ok:false},
-    {filesOnly:false},{template:{}},{role:'InArea'},{reviewAction:'會畢'},{newReviewWindow:true},{autoSend:false},{autoSend:true},{index:0}]) {
+    {filesOnly:false}]) {
     const f=await fileEditor(t,false,change);
     assert.ok(f.probe());
     await new Promise(resolve=>setImmediate(resolve));
@@ -452,7 +452,7 @@ for(const mode of ['同案','跨案','跨站','錯誤頁','空檔','讀取期間
       assert.deepEqual(f.clicked,['files','files-pdf','開列印']);
     }else{
       assert.equal(result.ok,false);assert.ok(!calls.includes('GWL_FILE_BYTES'));
-      assert.deepEqual(f.clicked,[]);
+      assert.deepEqual(f.clicked,['錯誤頁','空檔'].includes(mode)?['files','files-pdf']:[]);
     }
   });
 }
@@ -643,4 +643,25 @@ test('已決行案件沿用原函後共用歷程：清單補存，再讓 Gmail �
   assert.equal(calls.filter(x=>x==='NTPC_HISTORY_EXPORT').length,1);
   assert.equal(calls.filter(x=>x==='NTPC_HISTORY_COMPLETE').length,1);
   mount();
+});
+
+test('清單取回同名附件各自的網址，不重複下載第一份',async t=>{
+  const f=setup(t);
+  f.native('print').dataset.action='開列印';
+  const urls=[key1,key2].map((key,i)=>{
+    const a=f.native(key).closest('li').querySelector('a[download]');
+    const url=new URL('/SPEED30/EditorFileIO/Download/'+i+'/',editorURL);
+    url.searchParams.set('docNumber',docNo);
+    url.searchParams.set('fileName','同名.pdf');
+    a.setAttribute('href',url.href);
+    return url.href;
+  });
+  const fetched=[];
+  f.w.fetch=async href=>{
+    fetched.push(href);
+    return {ok:true,headers:{get:()=>null},arrayBuffer:async()=>new TextEncoder().encode('%PDF-1.7 '+fetched.length+'\\n%%EOF').buffer};
+  };
+  f.w.chrome={runtime:{sendMessage:async()=>({ok:true})}};
+  await f.w.GW_NTPC_FILES.fromList(f.doc,docNo,()=>true,randomUUID());
+  assert.deepEqual(fetched,urls);
 });

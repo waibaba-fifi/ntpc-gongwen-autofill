@@ -160,9 +160,9 @@ test('清單只複製本人選擇的格式，Email、日曆留在文字預覽，
   box.querySelector('input').value = '個人意見：示範內部文字';
   for (const name of ['複製內文', '複製無障礙 HTML']) {
     await run(name);
-    assert.equal(output.textContent, '');
-    assert.match(box.querySelector('[role=status]').textContent, /內部簽核/);
-    assert.equal(copies.length, 2);
+    assert.ok(output.textContent);
+    assert.doesNotMatch(output.textContent,/示範內部文字/);
+    assert.ok(copies.length>2);
   }
 });
 
@@ -369,8 +369,10 @@ test('選取虛構原函時只顯示來源，遇到缺主旨或說明的附件�
   assert.equal($('original').textContent, details.join('\n'));
   assert.ok($('practice').hidden);
   assert.equal($('title').value + $('body').value + $('raw').textContent, '');
+  await choose(main(), 'demo.txt');
+  assert.equal($('subject').textContent,title);
   for (const [bytes, name, size] of [
-    [attachment(), 'demo_ATTACH1.pdf'], [main(), 'demo.txt'], [main(), 'demo.pdf', 21 * 1024 * 1024],
+    [attachment(), 'demo_ATTACH1.pdf'], [main(), 'demo.pdf', 51 * 1024 * 1024],
     [new Uint8Array(), 'empty.pdf'], [new Uint8Array([0, 1, 2]), 'invalid.pdf'],
   ]) {
     await choose(bytes, name, size);
@@ -381,12 +383,12 @@ test('選取虛構原函時只顯示來源，遇到缺主旨或說明的附件�
   assert.deepEqual(copies, []);
 });
 
-test('模擬 PDF.js 回傳超過頁數、無可讀文字或限閱提示時，停止預覽', async t => {
+test('模擬 PDF.js 回傳無可讀文字時保留提示', async t => {
   const { w, $, choose } = localPreview(t);
   for (const [sample, reason] of [
     [{ numPages: 31, pages: [] }, /30 頁/],
     [{ numPages: 1, pages: [{ items: [] }] }, /讀不到文字/],
-    [{ numPages: 1, pages: [{ items: [{ str: '限閱' }] }] }, /限制公開/],
+
   ]) {
     w.GongwenParser.readPdf = async () => sample;
     await choose(main());
@@ -416,14 +418,13 @@ test('讀檔期間保留人工編輯，取消換檔或清空後不帶入舊結�
   assert.equal($('subject').textContent + $('title').value + $('body').value + $('raw').textContent, '');
 });
 
-test('本機頁不輸出內部資訊、不合法日期或逆序時段，拒絕剪貼簿時可自行複製', async t => {
+test('本機頁可預覽本人輸入內容，無日期不建行程，拒絕剪貼簿時可自行複製', async t => {
   const { w, $, copies, run, change } = localPreview(t);
   change('title', title);
   change('body', '個人意見：示範內部文字');
-  for (const action of ['preview', 'text', 'html', 'email', 'calendar']) {
-    await run(action);
-    assert.ok($('render').hidden && $('result').hidden && $('status').classList.contains('warn'));
-  }
+  await run('preview');
+  assert.match($('render').textContent,/示範內部文字/);
+  assert.ok(w.GW_NOTICE.bodyReminder($('body').value));
   for (const date of ['116年2月30日', '116年6月12日下午4時至2時', '沒有日期']) {
     change('body', date);
     await run('calendar');

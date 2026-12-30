@@ -282,18 +282,22 @@ for (const field of ['pageBusy', 'finalBusy', 'busy', 'noPages', 'failStorage'])
     assert.equal(w.log.reloads, 1);
   });
 }
-test('stage marker changed during hashing', async () => {
+test('marker whitespace is not a package change', async () => {
   const w = await worker({onRead(file, disk) {if (file === 'edition.js') disk[READY] += ' ';}});
   await w.tick();
-  assert.equal(w.log.reloads, 0);
+  assert.equal(w.log.reloads, 1);
 });
-test('a new message between final cleanup and reload reconnects the old list', async () => {
+test('completed messages do not defer reload', async () => {
   const options = {finalize() {options.sequence = 2;}};
   const w = await worker(options);
   await w.tick();
-  assert.equal(w.log.reloads, 0);
-  assert.equal(w.log.reconnected, 1);
-  assert.equal(w.local[STATE].status, 'waiting');
+  assert.equal(w.log.reloads, 1);
+  assert.equal(w.local[STATE].status, 'reloading');
+});
+test('a different marker version during hashing stops reload',async()=>{
+ const w=await worker({onRead(file,disk){if(file==='edition.js') disk[READY]=JSON.stringify({...JSON.parse(disk[READY]),version:'1.9.63.999'});}});
+ await w.tick();
+ assert.equal(w.log.reloads,0);
 });
 test('mismatched version after reload suppresses repeats but accepts a newer package', async () => {
   const local = {[STATE]: {status: 'reloading', version: NEW}};

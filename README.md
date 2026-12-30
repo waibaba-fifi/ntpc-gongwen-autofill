@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.153　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.160　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -26,7 +26,7 @@
 1. **先儲存。** 完成手上的簽辦、下載或公告編輯，儲存設定。需要備份可到「我的設定 → 備份與分享」匯出。
 2. **[下載更新包（僅 extension）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/raw/refs/heads/main/downloads/ntpc-extension.zip)**，解壓縮到另一個位置。打開後會看到一個 `extension` 資料夾。
 3. **覆蓋原資料夾。** 打開新版 `extension`，全選裡面的檔案和子資料夾，複製到原本安裝的 `extension`，選擇取代同名檔案。請保留原路徑，不必移除小幫手，也不要多放一層 `extension`。
-4. **重新載入。** 到「我的設定 → 檢查更新 → 立即更新」。若舊版沒有這個按鈕，在 Chrome 網址列輸入 `chrome://extensions`，找到新北版小幫手，按「重新載入」⟳。
+4. **重新載入。** 覆蓋完成後，在 Chrome 網址列輸入 `chrome://extensions`，找到新北版小幫手，按「重新載入」⟳。
 5. **確認版本。** 「我的設定」顯示的版本與本頁上方相同就完成了。再重新進入公務雲「待辦理區」。
 
 ## 安裝與設定
@@ -252,7 +252,7 @@
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .152 升級至 1.9.63.153，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .159 升級至 1.9.63.160，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

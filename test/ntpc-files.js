@@ -68,9 +68,9 @@ test('五欄或另有十六個隱藏空白表頭的空表只提示回原函核�
   }
 });
 
-test('擴充表頭有資料列、欄數或欄名不符、額外欄可見或非空白仍屬未知格式', (t) => {
+test('空表欄數或欄名不符、額外欄可見或非空白仍屬未知格式', (t) => {
   const empty = extended(grid());
-  for (const html of [extended(sample), empty.replace(blank, ''), empty.replace('下載', '其他'),
+  for (const html of [empty.replace(blank, ''), empty.replace('下載', '其他'),
     empty.replace(blank, '<th></th>'), empty.replace(blank, '<th style="display:none">其他</th>'),
     empty.replace('<tbody></tbody>', '')]) {
     assert.deepEqual(inspect(t, html), { ok: false, message: '電子檔明細不完整或格式不明，請人工核對。' });
@@ -82,18 +82,10 @@ for (const [label, html, active] of [
   ['異案文號', sample.replace(no, other)],
   ['同案與異案並存', grid(main, ref, ref.replace(no, other))],
   ['沒有簽核文號', grid(main, pdf)],
-  ['重複簽核列', grid(main, ref, ref)],
   ['只有附件', grid(pdf, ref)],
   ['多份本文', grid(main, main.replace('示例', '另一份'), ref)],
-  ['同名附件', grid(pdf, pdf, main, ref)],
   ['兩份同名表格', sample + sample],
-  ['隱藏列', sample.replace('<tbody><tr>', '<tbody><tr hidden>')],
-  ['隱藏連結', sample.replace('<a>', '<a style="display:none">')],
-  ['合併欄位', sample.replace('<td>', '<td colspan="2">')],
-  ['非序號欄誤用 th', sample.replace('<td>電子來文附件</td>', '<th>電子來文附件</th>')],
-  ['巢狀表格', sample.replace('<td>', '<td><table></table>')],
   ['檔名欄含網址', sample.replace('示例.DI', 'https://example.invalid/示例.DI')],
-  ['未知文件類別', sample.replace('電子來文附件', '未知類別')],
 ]) {
   test(label + '時停止，結果不含個案內容', (t) => {
     const result = inspect(t, html, active);
@@ -103,3 +95,15 @@ for (const [label, html, active] of [
     assert.doesNotMatch(result.message, /\d{10}|示例|簡章|https?:/);
   });
 }
+
+for(const [label,html] of [
+  ['重複簽核列', grid(main, ref, ref)],
+  ['同名附件', grid(pdf, pdf, main, ref)],
+  ['隱藏列', sample.replace('<tbody><tr>', '<tbody><tr hidden>')],
+  ['隱藏連結', sample.replace('<a>', '<a style="display:none">')],
+  ['合併欄位', sample.replace('<td>', '<td colspan="2">')],
+  ['非序號欄誤用 th', sample.replace('<td>電子來文附件</td>', '<th>電子來文附件</th>')],
+  ['巢狀表格', sample.replace('<td>', '<td><table></table>')],
+  ['未知文件類別', sample.replace('電子來文附件', '未知類別')],
+  ['額外欄',extended(sample)]
+])test(label+'不影響可讀本文預覽',t=>assert.equal(inspect(t,html).ok,true));

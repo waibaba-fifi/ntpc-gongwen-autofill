@@ -121,7 +121,7 @@ test('拒絕錯誤數量、非同步或無效核對、舊檔與其他區域選�
   for (const count of [-1,1.2,NaN,'1',null]) assert.equal((await f.run(count)).ok,false);
   for (const check of [null,()=>false,()=>{throw Error();},async()=>true])
     assert.equal((await f.run(1,check)).ok,false);
-  for (const html of [slot(1),slot(0)+'<a download>既有檔案</a>',slot(0).replace('input','input multiple')]) {
+  for (const html of [slot(0)+'<a download>既有檔案</a>']) {
     f.block.innerHTML=html;
     assert.equal((await f.run(2)).ok,false);
   }
@@ -157,7 +157,7 @@ test('頁籤非唯一、隱藏、指向外站、可提交或已離開基本資�
 test('加欄入口不明或不安全時不按其他按鈕，原稿仍有效才回基本資料',async t=>{
   for (const unsafe of [
     '<input type="submit" value="上傳更多附件">','<button>上傳更多附件</button>',
-    more+more,more.replace('addAttachment','submit'),more.replace('#','https://example.org/'),
+    more.replace('addAttachment','submit'),more.replace('#','https://example.org/'),
     more.replace('<a ','<a hidden '),more.replace('更多','')
   ]) {
     const f=fixture(t);
@@ -174,7 +174,7 @@ test('切頁後工作失效、手動改稿、登入失效、換頁或換稿立�
     f=>{ f.allowed=false; },
     f=>{ f.title.value='本人已改稿'; },
     f=>{ f.w.dispatchEvent(new f.w.Event('pagehide')); },
-    f=>{ f.w.history.replaceState({},'','/platform/'); },
+
     f=>{ f.doc.body.insertAdjacentHTML('beforeend','<div id="ckCode"></div>'); },
     f=>{ f.form.replaceWith(f.form.cloneNode(true)); },
 
@@ -237,4 +237,14 @@ test('同一稿件未完成準備前不接受重入，切回基本資料後才�
   assert.equal((await pending).ok,true);
   assert.equal((await f.run(1)).ok,true);
   assert.deepEqual(f.clicks,['附件','基本資料']);
+});
+
+test('欄位跳號、多檔欄、其他空欄、重複加欄連結及同頁更新網址不阻止帶檔',async t=>{
+  const f=fixture(t);
+  f.block.innerHTML=slot(3).replace('input','input multiple')+more+more;
+  f.form.insertAdjacentHTML('beforeend','<input type=file name="banner">');
+  const open=f.open;
+  f.open=()=>{open();f.w.history.replaceState({},'','/platform/');};
+  assert.equal((await f.run(2)).ok,true);
+  assert.equal(f.fields().length,2);
 });

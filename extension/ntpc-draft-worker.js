@@ -32,11 +32,11 @@
    const {message,files}=m;
    if(!message?.title?.trim() || /[\r\n]/.test(message.title) ||
       !message.text?.trim() || typeof message.to!=='string' ||
-      message.to && !message.to.split(', ').every(x=>/^[a-z0-9.!#$%&'*+\/=?^_{}|~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(x)))return fail('message');
+      message.to && !message.to.split(/\s*[,;，；]\s*/).every(x=>/^[a-z0-9.!#$%&'*+\/=?^_{}|~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(x)))return fail('message');
+   if(message.to)message.to=message.to.split(/\s*[,;，；]\s*/).join(', ');
    if(!Array.isArray(files) || files.length<2)return fail('missing');
    if(files.some(f=>!root.CH_FOLDER.good(f.name)|| typeof f.b64!=='string' || !/^[a-z0-9+/]+={0,2}$/i.test(f.b64) || f.b64.length%4) ||
-      !files[0].b64.startsWith('JVBERi0') ||
-      !files[1].b64.startsWith('JVBERi0'))return fail('files');
+      files.slice(0,2).some(f=>!atob(f.b64.slice(0,1368)).includes('%PDF-')))return fail('files');
    if(demo && (message.to || !message.title.startsWith('【小幫手測試】')))return fail('demo');
    // 只改 Gmail 副本，不覆蓋同名附件或原始下載。
    const used=new Set();
@@ -65,7 +65,7 @@
          if(!result?.ok)return fail(result?.reason||'upload');
          return j.taken && result.count===files.length?{ok:true,count:result.count}:fail('verify');
        }catch(err){
-         if(j.taken || !/Receiving end does not exist/i.test(err?.message||''))return fail('page');
+         if(j.taken || (chrome.tabs.get && !await chrome.tabs.get(j.tab).catch(()=>null)))return fail('page');
        }
      }
      return fail('login');
@@ -109,8 +109,7 @@
      for(const part of pieces){bytes.set(part,p);p+=part.length;}
      const head=String.fromCharCode(...bytes.subarray(0,1024));
      if(!bytes.length || /^\s*<(?:!doctype|html|form|script)/i.test(head) ||
-        /\.pdf$/i.test(file.name) && (!head.includes('%PDF-') ||
-        !/%%EOF\s*$/.test(String.fromCharCode(...bytes.slice(-1024)))))return fail('outside');
+        /\.pdf$/i.test(file.name) && !head.includes('%PDF-'))return fail('outside');
      return {ok:true,name:file.name,b64:root.CH_FOLDER.encode(bytes)};
    }
    return fail('sender');

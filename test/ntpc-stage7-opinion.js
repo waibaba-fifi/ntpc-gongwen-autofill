@@ -145,12 +145,12 @@ test('換範本後原站回填舊稿，簽辦不可把舊稿當成新稿',async 
 
 test('只有空白字元、空欄或瀏覽器空行可接受', t => {
   const f = fixture(t);
-  for (const html of ['', ' \n\t&nbsp;　', '<br>', '<div><br></div>', '<p><br></p>']) {
+  for (const html of ['', ' \n\t&nbsp;　', '<br>', '<div><br></div>', '<p><br></p>','<span></span>','<br data-custom="1">']) {
     f.field.innerHTML = html;
     assert.equal(f.inspect().ok, true, html);
   }
-  for (const html of ['既有意見', '　文字', '\u200b', '<!--資料-->', '<span></span>',
-    '<span hidden>文字</span>', '<img>', '<br data-custom="1">', '<div><input></div>']) {
+  for (const html of ['既有意見', '　文字', '\u200b', '<!--資料-->',
+    '<span hidden>文字</span>', '<img>', '<div><input></div>']) {
     f.field.innerHTML = html;
     const previous = f.field.innerHTML;
     assert.equal(f.inspect().ok, false, html);
@@ -159,12 +159,20 @@ test('只有空白字元、空欄或瀏覽器空行可接受', t => {
   assert.equal(f.inputs.length, 0);
 });
 
+test('原函引用決行字樣不影響本案，抽回清空後可再明選一次',async t=>{
+  const f=fixture(t,2);
+  f.doc.body.insertAdjacentHTML('beforeend','<div class="ContentEditor">原公文已決行。</div>');
+  assert.ok((await f.fill(f.inspect())).ok);
+  f.field.innerHTML='<span><br class="k-br"></span>';
+  assert.ok((await f.fill(f.inspect())).ok);
+  assert.equal(f.inputs.length,2);
+});
 test('已決行、唯讀、遮罩或欄位無法唯一辨識時不填寫', async t => {
   const cases = {
     非編輯狀態: ({ doc }) => { doc.body.className = ''; },
     唯讀: ({ doc }) => doc.body.classList.add('editor-read-doc'),
     已決行: ({ doc }) => doc.querySelector('.desktop-title').append('（公文已決行）'),
-    分段決行提示: ({ doc }) => doc.body.insertAdjacentHTML('beforeend', '<div>公文 <i hidden>分隔</i><span>已決行</span></div>'),
+    分段決行提示: ({ doc }) => doc.querySelector('.desktop-title').insertAdjacentHTML('beforeend', '<div>公文 <i hidden>分隔</i><span>已決行</span></div>'),
     系統遮罩: ({ doc }) => doc.body.insertAdjacentHTML('beforeend', '<div class="k-loading-mask"></div>'),
     背景遮罩: ({ doc }) => doc.body.insertAdjacentHTML('beforeend', '<div class="modal-backdrop" aria-hidden="true"></div>'),
     對話框: ({ doc }) => doc.body.insertAdjacentHTML('beforeend', '<div role="dialog"></div>'),
@@ -255,7 +263,7 @@ test('輸入事件異常時只提示人工核對，不復原或重試', async t 
   denied(await f.fill(snapshot), true);
   assert.equal(f.field.innerText, demo);
   f.field.replaceChildren();
-  assert.equal(f.inspect().ok, false);
+  assert.equal(f.inspect().ok, true);
   denied(await f.fill(snapshot));
   assert.equal(calls, 1);
 });

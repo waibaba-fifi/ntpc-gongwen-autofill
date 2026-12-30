@@ -60,9 +60,9 @@
     const files = marker.files;
     requireValid(files && typeof files === 'object' && !Array.isArray(files));
     const names = Object.keys(files);
-    requireValid(names.length <= 512 && new Set(names.map(s => s.toLowerCase())).size === names.length);
+    requireValid(new Set(names.map(s => s.toLowerCase())).size === names.length);
     for (const file of names) {
-      requireValid(file.length <= 240 && file.toLowerCase() !== MARKER && !file.includes('..') &&
+      requireValid(file.toLowerCase() !== MARKER && !file.includes('..') &&
         file.split('/').every(s => /^[a-z0-9_-][a-z0-9._-]*$/i.test(s) && !s.endsWith('.') &&
           !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(s)) &&
         typeof files[file] === 'string' && /^[a-f0-9]{64}$/.test(files[file]));
@@ -149,20 +149,21 @@
         let text;
         try { text = decode(await read(MARKER)); }
         catch { return {status:'missing'}; }
-        requireValid(text.length <= 256 * 1024);
         const marker = JSON.parse(text);
         const target = marker.version;
         if (versionNumber(target) <= number) {
           if (state?.status === 'waiting') { await save('ok',current); await title(); }
           return {status:state?.status === 'reconnect' ? 'reconnect' : 'current',version:current};
         }
-        if (state?.status === 'failed' && state.version === target) return {status:'failed',version:target};
+        if (!requester && state?.status === 'failed' && state.version === target) return {status:'failed',version:target};
         const pages = root.GW_NTPC_UPDATE_PAGES;
         let validated=false;
         async function verified() {
           await verify(active, marker);
           // 安裝資料夾可能正被下一次更新覆寫。再次讀回最後寫入的就緒檔。
-          requireValid(text === decode(await read(MARKER)));
+          const latest=JSON.parse(decode(await read(MARKER)));
+          requireValid(latest.version===target && latest.files && Object.keys(latest.files).length===Object.keys(marker.files).length &&
+            Object.entries(marker.files).every(([file,hash])=>latest.files[file]===hash));
           validated=true;
         }
         async function wait(reason='小幫手正在初始化，請稍後再試。') {
@@ -178,13 +179,11 @@
           return {status:'available',version:target};
         }
         // 工作中也能收到提醒，但不把尚未核對的檔案標成可用。
-        if (typeof busy !== 'function' || typeof serial !== 'function' ||
+        if (typeof busy !== 'function' ||
             typeof pages?.busy !== 'function' || typeof pages.reconnect !== 'function') return await wait();
-        const ticket = serial();
         const activeReason=()=>{
           const work=busy();
           if(work!==false)return typeof work==='string' && work ? work : '小幫手正在處理工作，請稍後再試。';
-          if(!Number.isSafeInteger(ticket) || serial()!==ticket)return '更新期間有新的工作要求，請等本次操作完成再試。';
           return '';
         };
         const pageReason=async prepare=>(await pages.busy(prepare,requester))===false?'':(

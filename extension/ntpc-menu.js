@@ -49,7 +49,7 @@
   // 同時檢查未過濾的設定。缺人員的會辦列不可因正規化後消失而改送陳核。
   function snapshot(t) {
     if (!t || typeof t.label !== 'string' || !t.label.trim() ||
-        typeof t.text !== 'string' || !t.text.trim() || /待填|請改姓名|[{}｛｝]/.test(
+        typeof t.text !== 'string' || !t.text.trim() || /[｛{][^｝}\n]+[｝}]|[（(]待填[^）)]*[）)]|^\s*(?:待填|請改姓名|請填寫)[。！\s]*$/.test(
           t.text.replace(/\{活動\}|｛活動｝|\{時間\}|｛時間｝/g, ''))) return null;
     const rows = t.coUnits === undefined
       ? (t.coUnit || t.coUnitParent ? [{unit:t.coUnit, parent:t.coUnitParent}] : []) : t.coUnits;
@@ -57,8 +57,6 @@
     const clean = value => typeof value === 'string' ? value.trim() : '';
     const coUnits = rows.map(row => ({unit:clean(row?.unit), parent:clean(row?.parent)}));
     if (coUnits.length && !root.GW_NTPC_VALID_SELECTION?.(coUnits)) return null;
-    if ((t.coUnit && t.coUnit !== coUnits[0]?.unit) ||
-        (t.coUnitParent && t.coUnitParent !== coUnits[0]?.parent)) return null;
     return { label:t.label.trim(), text:t.text, coUnits };
   }
   const contacts = () => (root.GW_NTPC_CONTACTS || []).map(({unit,parent,duty}) => ({unit,parent,...(duty?{duty}:{})}));
@@ -89,13 +87,17 @@
     function current() {
       try {
         if (destroyed || !chrome.runtime.id || !isCurrent()) return false;
-        const {link,tr,numberCell}=item;
+        const {tr,numberCell}=item;
+        if(!numberCell.contains(item.link)){
+          const live=[...numberCell.querySelectorAll('a')].find(a=>a.textContent.trim()===docNo);
+          if(live)item.link=live;
+        }
+        const {link}=item;
         return !destroyed && host.isConnected && host.parentNode === wrap && numberCell.contains(wrap) &&
           tr.contains(numberCell) && numberCell.contains(link) && link.ownerDocument === doc &&
           item.docNo === docNo &&
           /^\d{10}$/.test(docNo) && link.textContent.trim() === docNo &&
-          !link.closest('[hidden],[inert],[disabled],[aria-hidden=true],[aria-disabled=true],.disabled,.k-disabled') &&
-          link.getClientRects().length > 0 && root.getComputedStyle(link).pointerEvents !== 'none';
+          !link.closest('[hidden],[inert],[disabled],[aria-hidden=true],[aria-disabled=true],.disabled,.k-disabled');
       } catch { return false; }
     }
     function close() {
@@ -124,13 +126,7 @@
       if(note)note.textContent=reason;
     }
     function same(s, job) {
-      return session === s && s.job === job && current() && session === s &&
-        s.box.checked === job.autoSend && s.picker.value === '' &&
-        (job.override ? root.GW_NTPC_VALID_SELECTION?.(job.override) &&
-          JSON.stringify(job.override) === JSON.stringify(s.selected.map(({unit,parent})=>({unit,parent}))) : !s.selected.length) &&
-        (job.type==='GWL_RESUME' || job.type==='GWL_TRIAL' ? job.autoSend===true &&
-          (!!job.override || JSON.stringify(returnedClerk?.())===JSON.stringify(job.returned)) :
-          true);
+      return session===s && s.job===job && current() && session===s && s.box.checked===job.autoSend;
     }
     async function start(s, index, template, button, trial=false) {
       if (session !== s || s.job || s.busy || button.disabled || !button.isConnected ||
@@ -177,16 +173,14 @@
               claim:'SPEED 未在時限內完成原函核對。',
               version:'此 SPEED 視窗尚未支援試跑。'
             };
-            const coded=Object.hasOwn(msg,'code');
-            if(Object.keys(msg).length!==(coded?3:2) || (coded && !Object.hasOwn(reasons,msg.code)))return;
+            const coded=Object.hasOwn(reasons,msg.code);
             s.job=null;
             fail(s,coded?reasons[msg.code]+'未送件。':s.reuse?'已保留原視窗，請查看未存的擬辦、郵件或系統提示。未送件。':
               'SPEED 未能核對本次原函，請確認文號及視窗後重試。');
             reply({ok:true});
             return false;
           }
-          const matches = trial ? Object.keys(msg).length===3 && msg.trialOnly===true :
-            Object.keys(msg).length===2 && !Object.hasOwn(msg,'trialOnly');
+          const matches = trial ? msg.trialOnly===true : !msg.trialOnly;
           const ok = matches && !!startedAt && fresh() && same(s, job);
           if (ok) {
             s.job = null; // SPEED 已領取，關閉選單不再撤回。
@@ -201,7 +195,7 @@
           return false;
         };
         chrome.runtime.onMessage.addListener(s.receive);
-        s.timer = setTimeout(() => fail(s, '清單等候 SPEED 回覆逾時，已取消本次交接。'), 55000);
+        s.timer = setTimeout(() => fail(s, '清單等候 SPEED 回覆逾時，已取消本次交接。'), TTL);
         const response = await chrome.runtime.sendMessage(job);
         if (session !== s) return;
         if(response?.code==='duplicate')return fail(s,'同文號有多個 SPEED 視窗，請保留要簽辦的那一個。未送件。');
@@ -210,6 +204,7 @@
         startedAt = response.startedAt;
         if (!fresh() || !same(s, job)) return fail(s, reason);
         s.note.textContent = '等候 SPEED 核對文號。關閉選單可取消尚未交接的工作。';
+        s.opening=true;
         if(response.reuse===true){
           s.reuse=true;
           const reply=await chrome.runtime.sendMessage({type:'GWL_REUSE',nonce:job.nonce});
@@ -320,7 +315,10 @@
       const options = {signal:s.events.signal};
       const dismiss = () => { close(); trigger.focus({preventScroll:true}); };
       exit.addEventListener('click', dismiss);
-      root.addEventListener('pagehide', close, options);
+      root.addEventListener('pagehide', ()=>{
+        if(s.opening)s.job=null;
+        close();
+      },options);
       root.addEventListener('gw-config-changed', ()=>{if(!session?.job)close();}, options);
       doc.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.stopPropagation(); dismiss(); }
@@ -359,8 +357,9 @@
           render(s);
           place();
         });
+        const configured=stored.gwConfig?.templates?.filter(t=>t?.label?.trim() && t?.text?.trim());
         s.templates = templates.map((t,i)=>{
-          const raw=stored.gwConfig?.templates?.[i];
+          const raw=configured?.[i];
           return raw?.coUnits?.some(x=>!x?.unit && !x?.duty) ? null : snapshot(t);
         });
         s.labels = templates.map(t => typeof t?.label === 'string' ? t.label : '');

@@ -62,6 +62,12 @@
       if(kind==='reset'){
         for(const k of kinds)delete stats[k];
         Object.assign(stats,counts(null));
+        seen.clear();
+        if(session?.remove)try{
+          const prefix='gwRead:'+stats.month+':';
+          const keys=Object.keys(await session.get(null)).filter(k=>k.startsWith(prefix));
+          if(keys.length)await session.remove(keys);
+        }catch{ /* 只影響自動讀取的重複統計 */ }
       }else stats[kind]=(stats[kind]||0)+1;
       await local.set({gwStats:stats});
       if(key){

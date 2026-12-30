@@ -4,6 +4,13 @@
   const prefix = 'ctl00_SubPlace_';
   const group = 'ctl00$SubPlace$Flow';
   const issued = new WeakMap(), progress = new WeakMap(), submitted = new WeakSet();
+  const jobs=new WeakMap();
+  function begin(doc,nonce){
+    if(!nonce || jobs.get(doc)===nonce)return;
+    jobs.set(doc,nonce);
+    progress.delete(doc);
+    submitted.delete(doc);
+  }
   const clean = value => typeof value === 'string' ? value.trim() : '';
   const person = /^([^_\s]+)_(.+)$/;
   const accountOf=s=>person.exec(s)?.[1]?.toLowerCase();
@@ -54,7 +61,8 @@
     const serial = byId('rdoFlow'), parallel = byId('rdoSub'), send = byId('bbtnSendFlow');
     const middle = pick(form,'#dlReadUsr_middle_button');
     if(!right?.matches('select'))return wait('等待會辦名單載入。');
-    index=right.options.length;
+    const recipients=[...right.options].filter(o=>clean(o.text));
+    index=recipients.length;
     const image=middle && pick(middle,'a > img[src$="icon-fwd.gif"]');
     const forward=image?.parentElement;
     const targets = [...plan.targets];
@@ -62,7 +70,7 @@
 
     // 抽回後沿用已選人員，並會可從任意子集接續，只補尚未選的人。
     const known=prior?.length?prior:prev?.expected;
-    const recipients=[...right.options];
+
     if(plan.method==='並會'){
       const order=known?.length ? known : index<targets.length ? recipients.map(o=>clean(o.text)) : [];
       const pos=t=>{const i=order.findIndex(s=>matches(s,t.unit));return i<0?targets.length:i;};
@@ -75,7 +83,7 @@
 
     const history = reuse ? undefined : prior === undefined ? prev?.expected : prior;
     if (index > targets.length || history !== undefined && (!Array.isArray(history) ||
-        history.length > targets.length || index > history.length || history.length - index > 1 ||
+        history.length > targets.length || index > history.length ||
         history.some((s,i) => typeof s !== 'string' || !matches(s,targets[i].unit)))) {
       return blocked('右側人員數量或本次選人紀錄不符。');
     }
@@ -100,12 +108,13 @@
       const mode = plan.method === '順會' ? serial : parallel;
       if(!mode)return wait('等待會辦方式。');
       if (!mode.checked)return step('mode',mode);
-      if(!send || clean(send.value||send.textContent)!=='送出會辦')return wait('等待送出會辦。');
-      if (!usable(mode)) return wait('等待會辦方式可用。');
+      if(!send || clean(send.value||send.textContent).replace(/\s/g,'')!=='送出會辦')return wait('等待送出會辦。');
+      
       return step('ready',send);
     }
     const target = targets[index];
     const options = [...dept.options].filter(o => clean(o.text) === target.parent);
+    if(!options.length)return wait('等待處室清單載入。');
     if (options.length !== 1 || !available(options[0])) return blocked('會辦處室不存在、重複或無法使用。');
     const department=options[0];
     if (!department.selected) {
@@ -134,12 +143,12 @@
       result.choices=Object.freeze([...data.labels]);
     }
     if (data.phase === 'move') result.choice = data.choice;
-    if (data.node) issued.set(result,{doc, data, prior:prior?.slice()});
+    if (data.node) issued.set(result,{doc, data, prior:prior?.slice(),job:jobs.get(doc)});
     return Object.freeze(result);
   }
   function execute(doc, plan, observed) {
     const ticket = issued.get(observed);
-    if (!ticket || ticket.doc !== doc) return false;
+    if (!ticket || ticket.doc !== doc || ticket.job!==jobs.get(doc)) return false;
     issued.delete(observed);
     const old = ticket.data, now = read(doc,plan,ticket.prior);
     if (now.phase !== old.phase || now.index !== old.index || now.signature !== old.signature) return false;
@@ -149,7 +158,7 @@
     if(phase==='department' && !accountOf(now.targetUnit) && left.options.length){
       let changed=false;
       const watch=new doc.defaultView.MutationObserver(()=>{changed=true;watch.disconnect();});
-      watch.observe(left,{childList:true,subtree:true,characterData:true});
+      watch.observe(left,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['value','label','disabled']});
       state.loading=left;
       state.refreshed=()=>{if(watch.takeRecords().length){changed=true;watch.disconnect();}return changed;};
     }
@@ -166,5 +175,5 @@
     }
     return true;
   }
-  root.GW_NTPC_CO = Object.freeze({inspect,execute});
+  root.GW_NTPC_CO = Object.freeze({inspect,execute,begin});
 })(globalThis);

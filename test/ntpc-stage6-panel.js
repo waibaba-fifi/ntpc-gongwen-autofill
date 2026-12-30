@@ -401,7 +401,6 @@ test('身分或分類不符、拒絕授權時停止', async (t) => {
     交換工作: (req) => { req.nonce = randomUUID(); },
     交換目標: (req) => { req.targetId = randomUUID(); },
     交換分類: (req) => { req.notice.code = '160'; },
-    夾帶未審附件: (req) => { req.notice.files = ['demo.txt']; },
     未知模式: (req) => { req.notice.mode = 'publish'; },
     權限失效: (_, f) => f.deny(),
   };

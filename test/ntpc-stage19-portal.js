@@ -39,6 +39,13 @@ test('下載區限定同一個新分頁與發起的原 SPEED 文件，無關頁�
   assert.equal((await api(read,editor)).b64,'YWJj');
   assert.equal((await api({...read,type:'GW_PORTAL_REUSE',b64:'YWJj'},editor)).ok,true);
   assert.equal((await api({...read,type:'GW_PORTAL_REUSE',b64:'YQ=='},editor)).ok,false);
+  const first='A'.repeat(4*1024*1024);
+  tabs.sendMessage=async(id,m)=>m.type==='GW_PORTAL_FINISH'?{id:m.id}:
+    {ok:true,name:m.name,b64:m.offset?'YWJj':first,more:!m.offset};
+  await api(read,editor);
+  await api({...read,offset:3*1024*1024},editor);
+  assert.equal((await api({...read,type:'GW_PORTAL_REUSE',b64:first+'YWJj'},editor)).ok,true);
+  assert.equal((await api({...read,type:'GW_PORTAL_REUSE',b64:first+'YQ=='},editor)).ok,false);
   assert.doesNotMatch(JSON.stringify(mem),/SAMPLE|\.pdf|YWJj/);
   assert.ok((await api({type:'GW_PORTAL_CLOSE',id,no},editor)).ok);
   await new Promise(r=>setImmediate(r));
@@ -113,7 +120,8 @@ for(const kind of ['部分失效','已夾回','下載區補件','補件時同案
     if(['內會參考附件','下載區失效'].includes(kind) && msg.type==='GW_PORTAL_OPEN')return {ok:false};
     if(kind==='部分失效' && msg.type==='GW_PORTAL_READ' && msg.name==='失效件.pdf')return {ok:false};
     if(kind==='補件時同案補排' && msg.type==='GW_PORTAL_OPEN')f.src.append('頁次 1');
-    if(msg.type==='GWL_FILE_BYTES')bytes.push(msg.name);
+    if(msg.type==='GWL_FILE_BYTES'||msg.type==='NTPC_MAIL_BYTES')bytes.push(msg.name);
+    if(msg.type==='NTPC_MAIL_DONE')return {ok:true,received:1};
     return send(msg);
   };
   const steps=[];
@@ -123,7 +131,7 @@ for(const kind of ['部分失效','已夾回','下載區補件','補件時同案
   assert.ok(result.pdf,result.note);
   assert.equal(count,1);
   assert.equal(result.outside,['部分失效','下載區失效','內會參考附件'].includes(kind));
-  assert.deepEqual(bytes,kind==='同名兩筆'?[a,extra,'研習課程表 (1).pdf']:local||kind==='下載區失效'?[a,extra]:[a,b,extra]);
+  assert.deepEqual(bytes,kind==='同名兩筆'?[a,extra,'研習課程表 (1).pdf']:local||kind==='下載區失效'?[a,extra]:kind==='已夾回'?[a,b,extra]:[a,extra,b]);
   const expected=kind.includes('補件')||kind==='部分失效'?1:0;
   assert.equal(calls.filter(c=>c==='GW_PORTAL_READ').length,expected);
   assert.equal(calls.filter(c=>c==='GW_PORTAL_OPEN').length,['下載區失效','內會參考附件','無下載區','同名兩筆'].includes(kind)?0:1);
@@ -171,10 +179,7 @@ test('已夾回兩份，另有會辦附件，陳核、寄信及公告共用同�
   const announcement=w.GW_NOTICE.prepare({title:letter.subject,body:letter.body,mode:'html',code:Object.keys(w.GW_NOTICE.categories)[0]});
   assert.ok(announcement.ok,announcement.message);
   assert.equal(await f.attach(),true);
-  assert.equal(checks.waitingForAttachments(doc,no),false);
-  const proof={docNo:no,text:'擬存查。',inline:true};
-  proof.before=checks.capture(doc,proof);
-  assert.equal(checks.read(doc,proof).attachmentsReady,true);
+  assert.equal(checks.portalInfo(src,no).ready,true);
   assert.equal(await f.attach(),true);
   assert.equal(files.requirements(src).outside,false);
   const tools=files.mount(doc,q('#panel'),{docNo:no,source:src,current:()=>true});
@@ -185,7 +190,7 @@ test('已夾回兩份，另有會辦附件，陳核、寄信及公告共用同�
   assert.deepEqual(Array.from(result.files,x=>x.name),[a,b]);
   assert.deepEqual(f.calls,[a,b]);assert.equal(result.outside,false);
   q('.doc-sub-list-label').dataset.before='會';
-  assert.equal(checks.read(doc,proof).attachmentsReady,false);
+  assert.equal(checks.portalInfo(src,no).ready,false);
 });
 test('下載區已夾回的秘字第函與議程皆可送校網，不需重抓或加入會辦附件',async t=>{
   const letter='示範校秘字第1159900003號.pdf';
@@ -202,10 +207,10 @@ test('沒有固定句、來源不明、非承辦、其他文號、非新北下�
   const info=()=>f.checks.portalInfo(f.src,no);
   assert.equal(info().rows.length,0);
   const list=f.q('.doc-sub-list');
-  list.innerHTML=makeRow(a,'承',post);assert.equal(info().invalid,true);
-  list.innerHTML=makeRow(a).replace('/SPEED30','https://example.invalid/SPEED30');assert.equal(info().invalid,true);
+  list.innerHTML=makeRow(a,'承',post);assert.equal(info().rows.length,0);
+  list.innerHTML=makeRow(a).replace('/SPEED30','https://example.invalid/SPEED30');assert.equal(info().rows.length,0);
   list.innerHTML=makeRow(a);f.q('[data-before="附件："]').textContent='如說明';
-  assert.equal(info(),null);assert.equal(f.checks.waitingForAttachments(f.doc,no),true);
+  assert.equal(info(),null);
 });
 test('查詢只取缺少的一份，既有「承」沿用，寄信與校網不會加上「會」',async t=>{
   const f=sample(t,makeRow(a)+makeRow(extra,'會'));
@@ -215,6 +220,22 @@ test('查詢只取缺少的一份，既有「承」沿用，寄信與校網不�
   assert.equal(f.files.requirements(f.src).outside,false);
   const tools=f.files.mount(f.doc,f.q('#panel'),{docNo:no,source:f.src,current:()=>true});
   assert.deepEqual(Array.from(tools.mail('示例研習活動').choices,x=>x.name),['原函.pdf',a,b]);
+});
+test('已附齊可直接下載的檔案時仍提醒手動件，且公告保留既有附件',async t=>{
+  const f=sample(t,makeRow(a),[a]);
+  const send=f.w.chrome.runtime.sendMessage;
+  f.w.chrome.runtime.sendMessage=async m=>m.type==='GW_PORTAL_OPEN'?
+    {...await send(m),skipped:['另取.ods']}:send(m);
+  const packet=await f.notice();
+  assert.equal(packet.files.length,1);
+  assert.equal(packet.outside,true);
+  assert.ok(f.calls.includes('GW_PORTAL_CLOSE'));
+});
+test('下載區查詢失敗仍整理已有來文，保留外站提示',async t=>{
+  const f=sample(t,makeRow(a),[]);
+  const packet=await f.notice();
+  assert.equal(packet.files.length,1);
+  assert.equal(packet.outside,true);
 });
 test('下載區原生查詢與同源讀檔，驗證資料不在網址，不接受其他網站',async t=>{
   const w=new JSDOM('<form id="frmMain" method="post"><input type=text id="txtQueryPostCode"><input type=text id="txtQueryToken">'+
@@ -291,6 +312,31 @@ test('下載區同名不同連結各取一份，同網址不重抓，大檔跨 2
   }
   assert.deepEqual(calls,[base+'Download.aspx?item=1',base+'Download.aspx?item=2']);
 });
+test('清單重畫換連結及晚到的無 href 按鈕均依最終下載列取檔',async t=>{
+  const w=new JSDOM('<body><table><tr><td>計畫.doc</td><td><a href="Download.aspx?id=1">下載</a></td></tr></table></body>',
+    {url:base,runScripts:'outside-only'}).window;
+  t.after(()=>w.close());
+  w.HTMLElement.prototype.getClientRects=()=>[{}];
+  w.chrome={runtime:{sendMessage:async()=>({ok:false})}};w.eval(code('ntpc-portal'));
+  let files,listener;
+  const runtime={id:'demo',onMessage:{addListener:f=>listener=f},sendMessage:async m=>{
+    if(m.type==='GW_PORTAL_HELLO')return {ok:true,id:'job'};
+    files=m;return {ok:true};
+  }};
+  w.setTimeout(()=>{
+    w.document.querySelector('a').href='UpdateFileDownload.aspx?id=2';
+    w.document.querySelector('tbody').insertAdjacentHTML('beforeend','<tr><td>表格.ods</td><td><button>下載</button></td></tr>');
+    w.document.querySelector('button').setAttribute('onclick',"window.open('OpenFile.ashx?id=3')");
+  },80);
+  await w.GW_NTPC_PORTAL.run(w.document,runtime);
+  assert.deepEqual([...files.names],['計畫.doc','表格.ods']);
+  assert.deepEqual([...files.skipped],[]);
+  w.AbortSignal=AbortSignal;
+  let url;
+  w.fetch=async u=>{url=u;return new Response('示範舊版文件');};
+  const r=await new Promise(resolve=>listener({type:'GW_PORTAL_BYTES',id:'job',name:'計畫.doc'},{id:'demo'},resolve));
+  assert.equal(r.ok,true);assert.equal(url,base+'UpdateFileDownload.aspx?id=2');
+});
 test('原函按順序組合下載區的分段內容',async t=>{
   const f=sample(t,'',[a]);
   const api=f.w.chrome.runtime,send=api.sendMessage,offsets=[];
@@ -302,4 +348,57 @@ test('原函按順序組合下載區的分段內容',async t=>{
   const packet=await f.notice();
   assert.deepEqual(offsets,[0,9]);
   assert.equal(packet.files[0].b64,data.toString('base64'));
+});
+test('下載區 OpenFile 按鈕直接讀兩份 PDF 及一份 ODS，略過其他站及重複網址',async t=>{
+  const w=new JSDOM('<body></body>',{url:base,runScripts:'outside-only'}).window;
+  t.after(()=>w.close());
+  w.HTMLElement.prototype.getClientRects=()=>[{}];
+  w.chrome={runtime:{sendMessage:async()=>({ok:false})}};w.eval(code('ntpc-portal'));
+  const names=['計畫.pdf','補充.pdf','試算.ods'];
+  const table=w.document.body.appendChild(w.document.createElement('table'));
+  for(const [i,name] of [...names,'重複.pdf','外站.pdf'].entries()){
+    const el=w.document.createElement('a');
+    el.href="javascript:__doPostBack('test','')";
+    el.setAttribute('onclick',"javascript:window.open('"+(i===4?'https://example.invalid/':'')+"OpenFile.ashx?key="+(i===3?0:i)+"');return false;");
+    const row=table.insertRow();
+    row.insertCell().textContent=String(i+1);
+    el.textContent=name;row.insertCell().append(el);
+  }
+  const files=w.GW_NTPC_PORTAL.scan(w.document);
+  assert.deepEqual([...files.keys()],names);
+  assert.deepEqual([...files.skipped],['外站.pdf']);
+  let listener;
+  const runtime={id:'demo',onMessage:{addListener:f=>listener=f},sendMessage:async m=>m.type==='GW_PORTAL_HELLO'?{ok:true,id:'demo'}:{ok:true}};
+  await w.GW_NTPC_PORTAL.run(w.document,runtime);
+  w.AbortSignal=AbortSignal;
+  const got=[];w.fetch=async url=>{got.push(String(url));return new Response(got.length===3?'PK-ods':data);};
+  for(const name of names){
+    const reply=await new Promise(r=>listener({type:'GW_PORTAL_BYTES',id:'demo',name},{id:'demo'},r));
+    assert.ok(reply.ok);
+  }
+  assert.deepEqual(got,names.map((_,i)=>base+'OpenFile.ashx?key='+i));
+});
+for(const reuse of [false,true])test('內會兩份既有附件，下載區延遲不擋原函與歷程，第三份'+(reuse?'沿用':'補存'),async t=>{
+  const third='附件三.ods',f=sample(t,makeRow(a)+makeRow(b),[a,b,third]);
+  const {doc,w}=f;
+  doc.body.insertAdjacentHTML('afterbegin','<ul class="nav-list"><li><a id="navtop-dropdownmenulink">檔案處理</a>'+
+    '<ul class="dropdown-menu nav-sub" style="opacity:1"><li class="nav-item"><a id="pdf">匯出PDF</a></li></ul></li></ul>');
+  let release,read=0,history=false;
+  const hold=new Promise(r=>release=r),steps=[],saved=[],send=w.chrome.runtime.sendMessage;
+  f.q('#pdf').onclick=()=>steps.push('pdf');
+  w.chrome.runtime.sendMessage=async msg=>{
+    if(msg.type==='GW_PORTAL_OPEN')await hold;
+    if(msg.type==='CH_CASE_FILES' && msg.names.includes(third) && reuse)return {ok:true,files:[null,null,null,{b64:'UEs='}]};
+    if(msg.type==='GW_PORTAL_READ'){read++;return {ok:true,b64:'UEs='};}
+    if(msg.type==='NTPC_MAIL_DONE')return {ok:true,received:1};
+    if(msg.type==='GWL_FILE_BYTES'||msg.type==='NTPC_MAIL_BYTES')saved.push(msg.name);
+    return send(msg);
+  };
+  const result=await f.files.fromList(doc,no,()=>true,w.crypto.randomUUID(),Date.now(),false,s=>{
+    if(s.includes('處理簽辦歷程'))history=true;
+    if(s.includes('原函已處理'))release();
+  });
+  assert.ok(history);assert.deepEqual(steps,['pdf']);assert.ok(result.ok);assert.equal(result.outside,false);
+  assert.equal(read,reuse?0:1);assert.equal(result.portalSaved,reuse?0:1);assert.equal(result.portalReused,reuse?1:0);
+  assert.deepEqual(saved,reuse?[a,b]:[a,b,third]);
 });

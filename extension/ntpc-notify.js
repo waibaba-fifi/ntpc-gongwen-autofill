@@ -67,7 +67,7 @@
     function button(where,cls,label,fn) {
       const action=add(where,'button',cls,label);
       action.addEventListener('click',e=>{
-        if(!e.isTrusted || action.disabled || !visible() || !action.isConnected || doc.hidden)return;
+        if(!e.isTrusted || action.disabled || !visible() || !action.isConnected)return;
         if (!source.current()) {say('原函、文號或草稿已變更。請關閉後重讀，未開啟外部頁面。');return;}
         return fn();
       });
@@ -137,10 +137,9 @@
         const gmailCurrent=()=>source.gmailCurrent ? source.gmailCurrent() : source.current();
         runGmail=async(decided=false)=>{
           if(saving || receiving || !visible() || !gmailCurrent())return {ok:false,code:'busy'};
-          const stamp=()=>JSON.stringify([to.value,subject.value,body.value]);
-          const start=stamp(),message={to:recipients(to.value),title:subject.value.trim(),text:body.value.trim()};
-          const report=()=>visible() && stamp()===start && (source.gmailCurrent||source.reportCurrent||source.current)();
-          const current=()=>report() && gmailCurrent();
+          const message={to:recipients(to.value),title:subject.value.trim(),text:body.value.trim()};
+          const report=()=>visible() && gmailCurrent();
+          const current=report;
           if(message.to===null || !message.title || !message.text)return say('請確認信件主旨、內容和收件人格式。');
           showFiles();
           send.disabled=saving=true;
@@ -312,15 +311,14 @@
       async function saveSelection(withHistory,compose=false,onlyHistory=false){
         if(saving || receiving)return;
         if(onlyHistory && (historySaved || locked || reserved || reuse || !withHistory || compose || (local && mail.choices[0].disabled)))return;
-        const snapshot=()=>JSON.stringify([to.value,subject.value,body.value]);
-        const start=snapshot(),message={to:recipients(to.value),title:subject.value.trim(),text:body.value.trim()};
+        const message={to:recipients(to.value),title:subject.value.trim(),text:body.value.trim()};
         let fromForward=false;
         if(compose){
           if(message.to===null || !message.title || !message.text || /[\r\n]/.test(message.title))
             return say('請檢查收件人、主旨和內文，尚未開始取檔。');
           if(withHistory && prepared){
             const indexes=stored(),receipt=prepared;
-            const valid=()=>visible() && source.current() && snapshot()===start && prepared===receipt &&
+            const valid=()=>visible() && source.current() && prepared===receipt &&
               stored().join(',')===indexes.join(',');
             saving=true;
             refreshFiles();
@@ -343,7 +341,7 @@
             if(locked)return;
             const selected=()=>boxes.flatMap((b,i)=>(i || !withHistory) && b.checked?[i]:[]);
             const indexes=selected();
-            const valid=()=>visible() && source.current() && snapshot()===start && selected().join(',')===indexes.join(',');
+            const valid=()=>visible() && source.current() && selected().join(',')===indexes.join(',');
             saving=true;
             refreshFiles();
             boxes.forEach(b=>b.disabled=true);
@@ -405,7 +403,7 @@
             report.hidden=false;
             pick.hidden=true;
             if(compose){
-              const currentDraft=()=>reportCurrent() && snapshot()===start &&
+              const currentDraft=()=>reportCurrent() && 
                 (!fromForward || (reserved?stored():ready()).join(',')===indexes.join(','));
               const made=await mail.saveDraft(message,currentDraft);
               await displayReport(requested,reportCurrent);
