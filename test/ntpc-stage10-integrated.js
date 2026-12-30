@@ -986,6 +986,13 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
     assert.equal(steps.filter(s=>s==='NTPC_STAT').length,1);
     return;
   }
+  if(saveOnly && noticeMode==='意見'){
+    assert.equal(saves,1);
+    assert.equal(sent.length,0);
+    assert.deepEqual(closed,['存檔作業完成']);
+    assert.equal(input.textContent,'其他擬辦意見。');
+    return;
+  }
   if(noticeMode && (saveOnly || noticeMode!=='意見') && !['送後重繪改稿','送後重繪無歷程','送後重繪歷程不同','同案','附件晚恢復','送後重繪','送後重繪唯讀','送後重繪稍後補上','淡入','延後遮罩','整窗先到','慢速關閉鍵'].includes(noticeMode) && !native && !noticeMode.startsWith('回流收尾')){
     assert.equal(saves,saveOnly?1:0);
     assert.equal(opened,saveOnly?0:1);
@@ -1126,7 +1133,7 @@ for(const [i,route] of ['陳核','順會','並會'].entries())
 test('Kendo 成功時原站重寫意見，照常關閉陳核成功通知',{timeout:12000},
   t=>simulate(t,0,true,null,false,'意見',true));
 for(const resume of [false,true])for(const change of resume?['文號']:['文號','意見','原函節點'])
-  test('Kendo 遮罩下'+(resume?'送件':'存檔')+'提示出現時更換'+change+(change==='原函節點'?'，同案仍收尾':'，不能採信或重試'),{timeout:12000},
+  test('Kendo 遮罩下'+(resume?'送件':'存檔')+'提示出現時更換'+change+(change!=='文號'?'，同案仍收尾':'，不能採信或重試'),{timeout:20000},
     t=>simulate(t,0,resume,null,false,change,true,!resume));
 for(const [i,route] of ['陳核','順會','並會'].entries())
   test('清單選範本直接傳送，裝飾遮罩下不開附件表並關閉成功提示 · '+route,

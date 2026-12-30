@@ -525,7 +525,7 @@
     try{version=root.chrome?.runtime?.getManifest?.().version;}catch{}
     const sign=(area==='speed' || area==='list') && typeof reason==='string' && Object.hasOwn(signStops,reason);
     const issue=area==='notice' && noticeIssues.find(item=>item[0]===reason);
-    const code=issue||sign||reportCodes.has(reason)?reason:'';
+    const code=issue||sign||reportCodes.has(reason)||(area==='mail' && ['connection','changed','prepare'].includes(reason))?reason:'';
     const step=issue?issue[1]:sign?signStops[reason]:Object.hasOwn(reportStages,area)?reportStages[area]:'';
     return ['【新北版公文小幫手】'+(/^\d+(?:\.\d+){1,3}$/.test(version)?' v'+version:''),
       '功能　'+name,...(step?['停止位置　'+step+(code?'（'+code+'）':'')]:[]),

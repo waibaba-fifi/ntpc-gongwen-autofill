@@ -651,11 +651,12 @@ async function editorTabs(source,progress,notice=false) {
   const ids = new Set();
   for (const tab of tabs) {
     if (!atPage(tab.url, EDITOR_PAGE) || !!tab.incognito !== !!source.incognito) continue;
+    if(tab.discarded || tab.frozen)continue;
     if(tab.pendingUrl || tab.status==='loading'){
       if(progress)progress.loading=true;
       continue;
     }
-    if(ids.has(tab.id) || !Number.isSafeInteger(tab.id) || tab.id<0 || tab.id===source.id || tab.discarded || tab.frozen)continue;
+    if(ids.has(tab.id) || !Number.isSafeInteger(tab.id) || tab.id<0 || tab.id===source.id)continue;
     if(progress)(progress.rank??=new Map()).set(tab.id,tab);
     ids.add(tab.id);
     if(progress && tab.openerTabId===source.id)(progress.own??=new Set()).add(tab.id);
@@ -697,9 +698,9 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
       try{
         result=await Promise.race([reply,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1500);})]);
       }finally{clearTimeout(timer);}
-      if(!result){progress.loading=true;return false;}
+      if(!result)return false;
     }catch(error){
-      if(missingReceiver(error))progress.noReceiver=true;
+      if(missingReceiver(error))return false;
       return null;
     }
     if(noticeLoading(result)){
@@ -712,7 +713,7 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
   }));
   if (!editorLive(job))return editorStopped();
   // 優先使用本次開啟、同文號的原函。
-  if(matches.includes(null) && !matches.some(Boolean) && !progress.loading)return gmail?{ok:false,loading:true,code:progress.noReceiver?'noReceiver':'heading'}:editorStopped();
+  if(matches.includes(null) && !matches.some(Boolean) && !progress.loading)return gmail?{ok:false,loading:true,code:'heading'}:editorStopped();
   const matched = matches.filter(Boolean), own=matched.filter(x=>progress.own?.has(x.tabId));
   const fresh=prior?own.filter(x=>!prior.has(x.tabId)):[];
   let selected=fresh.length?fresh:own.length?own:matched;
@@ -764,13 +765,26 @@ async function matchEditor(job, { type, nonce, docNo, due }, source) {
     if(Number.isSafeInteger(tab?.windowId))await chrome.windows?.update(tab.windowId,{focused:true});
     if(!editorLive(job))return editorStopped();
     if(gmail){
-      const failure=(r)=>({ok:false,code:['changed','connection','loading','busy','letter','existing','attachments','noHistory',
+      const failure=(r)=>({ok:false,code:['prepare','changed','connection','loading','busy','letter','existing','attachments','noHistory',
         'folder','size','ambiguous','identity','original','unavailable','download','history','gmail'].includes(r?.code)?r.code:'changed'});
       const ask=type=>chrome.tabs.sendMessage(tabId,{type,nonce,docNo,due,targetId,startedAt:job.startedAt,
         ...(type==='NTPC_SHOW_GMAIL' && job.decided?{decided:true}:{})},{frameId:0});
-      const ready=await ask('NTPC_GMAIL_READY');
-      if(!ready?.ok)return failure(ready);
-      const result=await ask('NTPC_SHOW_GMAIL');
+      // 原函重載時只接續讀取。建稿命令一旦發出且失聯，不重送。
+      const loading={ok:false,loading:true,code:'loading'};
+      let ready;
+      try{ready=await ask('NTPC_GMAIL_READY');}
+      catch(error){
+        if(missingReceiver(error)||/port closed|channel closed|frame was removed/i.test(error?.message||''))return loading;
+        return failure({code:'connection'});
+      }
+      if(!ready || ready.loading)return loading;
+      if(!ready.ok)return failure(ready.code?ready:{code:'prepare'});
+      if(!editorLive(job))return failure({code:'connection'});
+      let result;
+      try{result=await ask('NTPC_SHOW_GMAIL');}
+      catch{return failure({code:'gmail'});}
+      if(result?.loading && result.code==='loading')return loading;
+      if(!result || (!result.ok && !result.code))return failure({code:'gmail'});
       if(result?.ok!==true)return failure(result);
       job.gmailEditor=tabId;
       const {count,reused,added,historyMode,opinionWarning}=result;

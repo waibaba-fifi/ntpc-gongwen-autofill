@@ -1873,7 +1873,8 @@
           return (r.opinionWarning?'⚠ ':'✓ ')+'Gmail 草稿已附 '+r.count+' 件（沿用 '+r.reused+'、補存 '+r.added+'、'+memo+'）。未寄出。'+
             (r.opinionWarning?'簽核意見有差異，寄出前請核對歷程 PDF。':'');
         }
-        const detail={noReceiver:'SPEED 視窗尚未連上新版，請保留未存內容後重新開啟該視窗。',
+        const detail={prepare:'未完成原函與附件讀取，尚未啟動 Gmail 建稿。',changed:'原函或郵件工作已變動，請查看 SPEED 面板確認目前進度。',
+          connection:'與 SPEED 的連線中斷，請查看原函的寄信進度。',noReceiver:'SPEED 視窗尚未連上新版，請保留未存內容後重新開啟該視窗。',
           duplicate:'同一文號有多個 SPEED 視窗，請保留要使用的那一個。',
           heading:'SPEED 尚未顯示完整文號。',loading:'原函仍在載入。',busy:'SPEED 尚有視窗或工作進行中。',
           existing:'本案已有郵件草稿，已保留原內容。請回該面板繼續。',
@@ -1893,17 +1894,14 @@
         let opened=false;
         for(let i=0;(i<30 && r?.needEditor===true) || r?.loading===true;i++){
           if(existingOnly && r.needEditor===true)break;
+          if(gmail && r.loading)status.textContent='正在等候 SPEED 原函載入，完成後會自動接續寄信…';
           if(!opened && r.needEditor===true){
             status.textContent='正在開啟原函與轉寄草稿…';
             item.link.click();
             if(gmail)openingNonce=nonce;
             opened=true;
           }
-          await new Promise(resolve=>{
-            const timer=setTimeout(resolve,i<4?250:500);
-            cancelRead=()=>{clearTimeout(timer);resolve();};
-          });
-          cancelRead=null;
+          await new Promise(resolve=>setTimeout(resolve,i<4?250:500));
           if(!current())return;
           r=await request();
         }

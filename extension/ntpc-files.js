@@ -682,6 +682,9 @@
         const prefs=await namingPlan;
         const labels=root.GW_EDITION?.archiveNames?.(docNo,subject,prefs.renames);
         if(labels)files=files.map(file=>({...file,name:labels.attachment(file.name)}));
+        const warning=files.some(f=>/\.pdf$/i.test(f.name) &&
+          !String.fromCharCode(...f.bytes.slice(-1024)).includes('%%EOF'))
+          ?' PDF 可能未下載完整，請核對附件。':'';
         const b64=forward?engine.forward(message,files):engine.compose(message,files);
         if(!b64)return fail('請核對信件欄位、附件格式及總大小，草稿附件合計上限 32 MiB。');
         const name=docNo+(forward?'_一般轉寄.eml':'_核准通知.eml'),nonce=crypto.randomUUID();
@@ -694,7 +697,7 @@
           const status=await send('NTPC_MAIL_DONE');
           done=true;
           if(!valid()||!status?.ok || status.received!==1)return fail('草稿下載結果待查，請查看下載紀錄。');
-          return {ok:true,count:files.length,reveal:()=>send('NTPC_MAIL_REVEAL')};
+          return {ok:true,count:files.length,warning,reveal:()=>send('NTPC_MAIL_REVEAL')};
         }finally{if(!done)await send('NTPC_MAIL_END').catch(()=>{});}
       }
       const save=async (indexes,guard,compose=false,prepared=null)=>{

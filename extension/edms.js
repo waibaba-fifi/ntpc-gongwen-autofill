@@ -1711,8 +1711,12 @@
         }
         return {ok:true};
       }
+      const mailStep=msg.type==='NTPC_GMAIL_READY'||msg.type==='NTPC_SHOW_GMAIL';
+      const waitingMail=()=>({ok:false,loading:true,code:'loading'});
       const now = identity();
       if (!now) {
+        if(mailStep && active && !writing && !launch && !isCtxInvalid(null) &&
+          ![...document.querySelectorAll('input[type=password]')].some(visible))return waitingMail();
         if(msg.type==='NTPC_IDENTIFY' && active && !writing && !launch && ![...document.querySelectorAll('input[type=password]')].some(visible)){
           const titles=[...document.querySelectorAll('div.noselect.desktop-title')].filter(visible);
           if(!titles.length || (titles.length===1 && /^(?:載入中|讀取中|請稍候|Loading)?[.…。\s]*$/i.test(titles[0].textContent)))return {ok:false,loading:true};
@@ -1756,6 +1760,9 @@
         setTimeout(() => { if (probe?.targetId === targetId) probe = null; }, MAX_AGE);
         return { ok: true, docNo: now.docNo, targetId };
       }
+      if(mailStep && msg.docNo===now.docNo && (!probe || probe.nonce!==msg.nonce || probe.targetId!==msg.targetId)){
+        return msg.type==='NTPC_GMAIL_READY'?waitingMail():{ok:false,code:'changed'};
+      }
       if (!['NTPC_SHOW','NTPC_SHOW_MAIL','NTPC_GMAIL_READY','NTPC_SHOW_GMAIL','NTPC_DECISION_TEXT','NTPC_NOTICE_TEXT','NTPC_EXPORT'].includes(msg.type) || !probe || msg.nonce !== probe.nonce || msg.targetId !== probe.targetId ||
           !matches(probe, now) || now.docNo !== msg.docNo || !fresh(msg.startedAt)) return denied;
       msg={...msg,due:typeof msg.due==='string'?msg.due:'待核對'};
@@ -1765,7 +1772,8 @@
           fresh(msg.startedAt) && now.docNo===identity()?.docNo;
         const clearProgress=globalThis.GW_NOTICE.showProgress(shadow,'gmail',true);
         return globalThis.GW_NTPC_FILES.readyForMail(document,now.docNo,readMailLetter,valid).then(result=>{
-          if(probe!==ticket || !valid())return {ok:false,code:'changed'};
+          if(!valid())return !identity() && active && !writing && !launch ? waitingMail() : {ok:false,code:'changed'};
+          if(probe!==ticket || result.code==='changed' || result.code==='loading')return waitingMail();
           if(!result.ok)return result;
           ticket.gmail=result;
           return {ok:true};
@@ -1958,6 +1966,13 @@
       let coverStart;
       const state=()=>{
         // 主管原函重畫時抬頭及本文可能一起換掉。只依目前的文號接續。
+        // 已開原函被 SPEED 暫時遮住時，identity() 會讀不到可見抬頭。
+        // 先讓同案遮罩走原有等待流程，避免 reusableSignPage 把它當作手動中斷。
+        if(receipt.masked()){
+          coverStart??=Date.now();
+          return 'covered';
+        }
+        if(coverStart!==undefined && !receipt.unchanged() && headingNumber(document.querySelector('div.noselect.desktop-title')))return 'changed';
         if(managerSign || !identity()){
           if(!idle())return 'interrupted';
           const current=identity();
@@ -1966,11 +1981,6 @@
           return readSignLetter(true)?.ok?'':'covered';
         }
         const reason=interrupted();
-        if(coverStart!==undefined && !receipt.unchanged())return 'changed';
-        if(reason==='changed' && receipt.masked()){
-          coverStart??=Date.now();
-          return 'covered';
-        }
         return reason;
       };
       receipt.stop=state();
@@ -2267,7 +2277,12 @@
       if (partial && identity() && !matches(partial, identity())) {
         invalidate('案件或原函已變更，請重新核對。');
       }
-      if (!job || writing || !identity()) return;
+      if (!job || writing) return;
+      if(job.spent && job.maskedStop){
+        const no=headingNumber(document.querySelector('div.noselect.desktop-title'));
+        if(no && no!==job.docNo){invalidate('已切換公文。');return;}
+      }
+      if(!identity())return;
       // 同案郵件獨立進行，原函重畫不銷毀正在編寫的草稿。簽辦仍使用自己的工作識別。
       if(notify?.visible() && job.docNo===identity()?.docNo)return;
       if(job.spent && job.maskedStop?.())return;

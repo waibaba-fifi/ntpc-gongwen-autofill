@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.160　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.163　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -246,13 +246,13 @@
 <details>
 <summary><strong>維護者的測試與本機更新工具</strong></summary>
 
-程式放在 `extension/`。使用 Node.js 24，在儲存庫根目錄依序執行 `npm ci`、`npm test`，以虛構資料測試。選用的瀏覽器介面測試需另備 Playwright 和 Chrome。
+程式放在 `extension/`。使用 Node.js 24，在儲存庫根目錄依序執行 `npm ci`、`npm test`，以虛構資料測試。選用的瀏覽器介面測試需另備 Playwright 和 Chrome。執行 `node test/ntpc-mail-first-open.cjs` 可離線測試承辦、內會及已決待歸清單的寄信接續，不會開啟真實 Gmail。
 
 存檔、Gmail 草稿與校網試填均保留附件格式，支援 RTF、TXT、CSV、ZIP、RAR 和 7z，不轉 PDF。校網若要求 Office 文件一併提供 ODF，請另附對應的 ODF 檔。
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .159 升級至 1.9.63.160，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .162 升級至 1.9.63.163，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

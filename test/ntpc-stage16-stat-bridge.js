@@ -101,13 +101,18 @@ test('承辦清單、主管清單、SPEED 與校網各自僅可回報指定操�
   }
 });
 
+test('同一原函網址僅變更片段仍計次',async t=>{
+  const f=fixture(t);
+  assert.equal((await f.count({...sender(editor),url:editor+'#other'},'sign')).ok,true);
+});
+
 test('來源錯誤、分頁失效、主機或路徑不符均拒絕，不讀寫統計', async t => {
   const f = fixture(t);
   const source = sender(editor);
   for (const fields of [
     { id: 'b'.repeat(32) }, { id: undefined }, { tab: undefined }, { frameId: -1 }, { frameId: 0.5 },
     { documentId: '  ' }, { documentLifecycle: 'cached' }, { documentLifecycle: 'prerender' },
-    { origin: 'https://example.invalid' }, { url: editor + '/other' }, { url: editor + '#other' },
+    { origin: 'https://example.invalid' }, { url: editor + '/other' },
     { url: editor.replace('https:', 'http:') }, { url: editor.replace('doc2-4.ntpc.gov.tw', 'example.invalid') },
     { url: 'not-a-url' }, { url: undefined },
   ]) assert.deepEqual(await f.count({ ...source, ...fields }, 'sign'), { ok: false });

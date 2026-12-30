@@ -330,7 +330,7 @@
               folder.hidden=!showFolder;
               prepared=reserved=null;
               draftFile.textContent='核准通知草稿已儲存';
-              return say('已沿用原函與完整歷程，已附 '+result.count+' 件。未上傳或寄出。');
+              return say('已沿用原函與完整歷程，已附 '+result.count+' 件。未上傳或寄出。'+(result.warning||''));
             }catch{return say('請核對本案資料夾，尚未寄出。');}
             finally{saving=false;restoreSelection();refreshFiles();}
           }
@@ -352,8 +352,8 @@
               locked=withHistory;
               showFolder=made.reveal;
               folder.hidden=!showFolder;
-              if(!withHistory)return say('一般轉寄草稿已存入本案資料夾，附 '+made.count+' 件，不含簽辦歷程。未上傳或寄出。');
-              return say('已沿用本次原函與完整歷程，核准通知草稿共附 '+made.count+' 件。未上傳或寄出。');
+              if(!withHistory)return say('一般轉寄草稿已存入本案資料夾，附 '+made.count+' 件，不含簽辦歷程。未上傳或寄出。'+(made.warning||''));
+              return say('已沿用本次原函與完整歷程，核准通知草稿共附 '+made.count+' 件。未上傳或寄出。'+(made.warning||''));
             }catch{return say('草稿儲存結果待查，請檢查本案資料夾。未寄出。');}
             finally{
               saving=false;
@@ -409,7 +409,7 @@
               await displayReport(requested,reportCurrent);
               if(!made?.ok)return say(saved+'已存歷程 PDF。'+(made?.message||'草稿未完成。'));
               showFolder=made.reveal;
-              say('本機核准通知草稿已存入本案資料夾，已附 '+made.count+' 件，包含原函及完整歷程。未上傳或寄出。');
+              say('本機核准通知草稿已存入本案資料夾，已附 '+made.count+' 件，包含原函及完整歷程。未上傳或寄出。'+(made.warning||''));
               return;
             }
             await displayReport(requested,reportCurrent);

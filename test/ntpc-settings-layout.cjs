@@ -86,11 +86,15 @@ test('設定分類、跨頁修改、定位、展開及儲存', async t=>{
   assert.equal(await last.locator('textarea').inputValue(),'第二個示範');
   assert.equal(await p.locator('#review-co .emgrp-row:first-child textarea').inputValue(),'已閱。');
   await p.click('#tour-open');
-  for(const id of ['me','tpl','cls','io']){
-    assert.ok(await p.locator('#sec-'+id).isVisible());
+  const visited=new Set();
+  const count=Number((await p.textContent('#tut-tag')).split('/').pop());
+  for(let step=1;step<=count;step++){
+    assert.equal(await p.textContent('#tut-tag'),'步驟 '+step+' / '+count);
+    visited.add(await p.locator('[id^="sec-"]:visible').first().getAttribute('id'));
     await p.click('#tut-next');
   }
-  await p.click('#tut-next');
+  for(const id of ['me','tpl','contacts','review','cls','web','mail','io'])assert.ok(visited.has('sec-'+id));
+  assert.equal(await p.isVisible('#tut-next'),false);
   assert.ok(await p.locator('#sec-me').isVisible());
   await p.click('#help-open');
   await p.click('#sec-feedback summary');

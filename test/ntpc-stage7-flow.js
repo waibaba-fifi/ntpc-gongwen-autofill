@@ -49,6 +49,10 @@ async function fixture(t, withList = false,decidedPost=false) {
     if(i===97)return new Promise(()=>{});
     if(i===99){assert.equal(msg.type,'NTPC_IDENTIFY');throw Error('Receiving end does not exist.');}
     messages.push(structuredClone(msg));
+    if(msg.type==='NTPC_GMAIL_READY' && route.beforeMail){
+      const once=route.beforeMail;route.beforeMail=null;
+      if(once()==='reload')return reject(new Error('Receiving end does not exist.'));
+    }
     if(route.portalNames && msg.type==='GW_PORTAL_OPEN')return resolve({ok:true,id:'demo',names:route.portalNames});
     if(route.portalNames && msg.type==='GW_PORTAL_READ')return resolve({ok:true,b64:Buffer.from('%PDF-1.7 sample').toString('base64')});
     if(route.portalNames && msg.type==='CH_CASE_FILES')return resolve({ok:false});
@@ -360,7 +364,7 @@ test('兩個頁面文號不同、清單換列，均不交接', async t=>{
   assert.deepEqual(messages.map(m=>m.type),['NTPC_VIEW_EDITOR','NTPC_IDENTIFY']);
   q('tbody tr').cells[5].textContent='主旨已變';
   await press(button);
-  assert.equal(messages.length,2);
+  assert.deepEqual(messages.map(m=>m.type),['NTPC_VIEW_EDITOR','NTPC_IDENTIFY','NTPC_VIEW_EDITOR','NTPC_IDENTIFY']);
   assert.ok(!$('.panel.open'));
   assert.equal(field.textContent,'');
 });
@@ -2370,7 +2374,7 @@ const warnOnlyCases=['已決通知意見差異','已決通知重存意見差異'
   '單獨歷程Gmail會畢回流多一筆','單獨歷程Gmail會畢回流分頁篩選額外意見清單'];
 // 「漏頁」只模擬頁尾文字不符。PDF 實際缺頁另由 ntpc-stage11-local-files 測試。
 const reportVariants=['單獨歷程Gmail錯誤文號','單獨歷程Gmail錯誤主旨','單獨歷程Gmail漏頁','單獨歷程Gmail缺關卡'];
-for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷程Gmail流水號沿用','單獨歷程Gmail無標題補件','單獨歷程Gmail附件欄補件','單獨歷程Gmail說明命名補件','單獨歷程Gmail流水號補件','單獨歷程Gmail後再存檔清單',...reportCases,'單獨歷程Gmail未送歷程變更附檔失敗',...reportVariants,...warnOnlyCases.filter(s=>!returnedMailCases.includes(s)),...returnedMailCases,...releaseMailCases,'承辦列重存未送沿用','承辦列重存缺附件','承辦列重存決行更新','承辦列重存決行沿用','承辦列重存未送更動','單獨歷程Gmail已決同分鐘清單','單獨歷程Gmail未送歷程沿用清單','單獨歷程Gmail未送歷程變更清單','單獨歷程Gmail已決歷程沿用清單','單獨歷程Gmail已決資料更新清單','單獨歷程Gmail清單','單獨歷程Gmail延遲清單','單獨歷程Gmail子框載入清單','單獨歷程Gmail手冊清單','單獨歷程Gmail重複清單','單獨歷程Gmail已開清單','單獨歷程Gmail保留清單','單獨歷程Gmail沿用','單獨歷程Gmail補件','單獨歷程Gmail異案','單獨歷程外置未送延後表單','單獨歷程外置未送延後事件','單獨歷程外置未送有變動','承辦列外置未送延後表單','承辦列外置未送延後事件','承辦列未送取檔校時','承辦列未送報表校時','承辦列未送兩段校時','承辦列未送取檔改稿','承辦列未送取檔換人','承辦列未送取檔舊時','承辦列未送取檔未來','承辦列未送取檔轉送','承辦列已送取檔校時','已決通知','已決通知切走','已決通知先存檔','已決通知歷程缺漏','已決通知延後顯示','已決通知換案','已決通知連按','已決通知取消附件','承辦列外置同源舊表','承辦列外置無來源舊表','承辦列外置混合舊表','雙新報表','新舊時間不明','同源雙新報表','承辦列外站無流程','承辦列外站歷程未齊','承辦列外站PDF','承辦列外站一般轉寄','承辦列外站取消','承辦列外站未授權','承辦列外站舊連結','承辦列外站假檔','承辦列外站部分','承辦列外站轉址','承辦列外站截斷','承辦列外站無附件','承辦列外站多件','承辦列外置未送','承辦列外置未送舊表','承辦列外置未送無列印','承辦列外置未送有變動','承辦列少空白關卡','承辦列送出不符','承辦列一般轉寄','承辦列外置匯出框','承辦列外置框先收合','承辦列外置框編號錯誤','承辦列外置框第二表單','承辦列過期','承辦列附件換檔','承辦列沿用草稿','承辦列取消附件','承辦列意見變動','承辦列三類檔案','承辦列歷程缺漏','承辦列補存歷程','完整','職稱分欄','職稱不符','新視窗缺來源','多個來源不明報表','意見缺漏','非 PDF','錯誤匯出站台','切換案件','草稿先存完整','草稿先存多附件','草稿先存同窗','草稿先存切走','草稿先存後取消','草稿先存前取消','草稿先存無附件','草稿先存過期','草稿先存異動','草稿先存換檔','草稿先存失效','草稿先存缺歷程','草稿分開補歷程','草稿直接補歷程','草稿成功','草稿先轉寄','草稿先轉寄無附件','草稿改收件人','草稿異案','草稿錯誤大小','草稿失效原函','草稿缺歷程','草稿無附件','單獨歷程Gmail重畫換連結清單','單獨歷程Gmail重畫換連結補件'])test('原函及歷程自動取得，背景核對後同案保存 · '+scenario,async t=>{
+for(const scenario of ['單獨歷程Gmail已決文號暫空清單','單獨歷程Gmail已決接手斷線清單','單獨歷程Gmail流水號後再存檔清單','單獨歷程Gmail流水號沿用','單獨歷程Gmail無標題補件','單獨歷程Gmail附件欄補件','單獨歷程Gmail說明命名補件','單獨歷程Gmail流水號補件','單獨歷程Gmail後再存檔清單',...reportCases,'單獨歷程Gmail未送歷程變更附檔失敗',...reportVariants,...warnOnlyCases.filter(s=>!returnedMailCases.includes(s)),...returnedMailCases,...releaseMailCases,'承辦列重存未送沿用','承辦列重存缺附件','承辦列重存決行更新','承辦列重存決行沿用','承辦列重存未送更動','單獨歷程Gmail已決同分鐘清單','單獨歷程Gmail未送歷程沿用清單','單獨歷程Gmail未送歷程變更清單','單獨歷程Gmail已決歷程沿用清單','單獨歷程Gmail已決資料更新清單','單獨歷程Gmail清單','單獨歷程Gmail延遲清單','單獨歷程Gmail子框載入清單','單獨歷程Gmail手冊清單','單獨歷程Gmail重複清單','單獨歷程Gmail已開清單','單獨歷程Gmail保留清單','單獨歷程Gmail沿用','單獨歷程Gmail補件','單獨歷程Gmail異案','單獨歷程外置未送延後表單','單獨歷程外置未送延後事件','單獨歷程外置未送有變動','承辦列外置未送延後表單','承辦列外置未送延後事件','承辦列未送取檔校時','承辦列未送報表校時','承辦列未送兩段校時','承辦列未送取檔改稿','承辦列未送取檔換人','承辦列未送取檔舊時','承辦列未送取檔未來','承辦列未送取檔轉送','承辦列已送取檔校時','已決通知','已決通知切走','已決通知先存檔','已決通知歷程缺漏','已決通知延後顯示','已決通知換案','已決通知連按','已決通知取消附件','承辦列外置同源舊表','承辦列外置無來源舊表','承辦列外置混合舊表','雙新報表','新舊時間不明','同源雙新報表','承辦列外站無流程','承辦列外站歷程未齊','承辦列外站PDF','承辦列外站一般轉寄','承辦列外站取消','承辦列外站未授權','承辦列外站舊連結','承辦列外站假檔','承辦列外站部分','承辦列外站轉址','承辦列外站截斷','承辦列外站無附件','承辦列外站多件','承辦列外置未送','承辦列外置未送舊表','承辦列外置未送無列印','承辦列外置未送有變動','承辦列少空白關卡','承辦列送出不符','承辦列一般轉寄','承辦列外置匯出框','承辦列外置框先收合','承辦列外置框編號錯誤','承辦列外置框第二表單','承辦列過期','承辦列附件換檔','承辦列沿用草稿','承辦列取消附件','承辦列意見變動','承辦列三類檔案','承辦列歷程缺漏','承辦列補存歷程','完整','職稱分欄','職稱不符','新視窗缺來源','多個來源不明報表','意見缺漏','非 PDF','錯誤匯出站台','切換案件','草稿先存完整','草稿先存多附件','草稿先存同窗','草稿先存切走','草稿先存後取消','草稿先存前取消','草稿先存無附件','草稿先存過期','草稿先存異動','草稿先存換檔','草稿先存失效','草稿先存缺歷程','草稿分開補歷程','草稿直接補歷程','草稿成功','草稿先轉寄','草稿先轉寄無附件','草稿改收件人','草稿異案','草稿錯誤大小','草稿失效原函','草稿缺歷程','草稿無附件','單獨歷程Gmail重畫換連結清單','單獨歷程Gmail重畫換連結補件'])test('原函及歷程自動取得，背景核對後同案保存 · '+scenario,async t=>{
   const notify=scenario.startsWith('已決通知') || scenario.includes('Gmail已決');
   const {w,at,press,route,$,messages,q,call,unit,field}=await fixture(t,notify?'approvalMail':'mail');
   route.reuseWindow=scenario.endsWith('沿用舊窗');
@@ -2909,6 +2913,12 @@ for(const scenario of ['單獨歷程Gmail流水號後再存檔清單','單獨歷
       const closing=releaseMailCases.includes(scenario);
       const originalUnit=unit.innerHTML;
       if(closing && !scenario.includes('原稿'))unit.innerHTML='<br>';
+      if(scenario.endsWith('文號暫空清單'))route.beforeMail=()=>{
+        const el=at('.desktop-title'),title=el.textContent;
+        el.textContent='讀取中';
+        setTimeout(()=>{el.textContent=title;},180);
+      };
+      if(scenario.endsWith('接手斷線清單'))route.beforeMail=()=>'reload';
       const pendingMail=press(q('.gw-ntpc-gmail'));
       assert.match(q('.gw-transfer-progress')?.textContent||'',/請稍候.*Gmail 草稿.*未切換/);
       await pendingMail;
@@ -3278,8 +3288,8 @@ for(const kind of ['只附簡章','不附檔','選原函','只勾第二件','改
     return new Response(kind==='假 PDF'?'%PDF-1.7 truncated':extra);
   };
   await Promise.all([press('.mail-forward'),press('.mail-forward')]);
-  const valid=['改收件人','只附簡章','不附檔','選原函','只勾第二件','逾時'].includes(kind);
-  const expected=kind==='不附檔'?[]:kind==='選原函'?[original,extra]:[extra];
+  const valid=['假 PDF','改收件人','只附簡章','不附檔','選原函','只勾第二件','逾時'].includes(kind);
+  const expected=kind==='假 PDF'?[Buffer.from('%PDF-1.7 truncated')]:kind==='不附檔'?[]:kind==='選原函'?[original,extra]:[extra];
   assert.equal(messages.filter(m=>m.type==='NTPC_MAIL_EML').length,valid?1:0,$('.feedback')?.textContent);
   assert.equal(messages.some(m=>['NTPC_HISTORY_EXPORT','NTPC_CRYSTAL_EXPORT','NTPC_MAIL_BYTES'].includes(m.type)),false);
   assert.equal(field.textContent,'');
@@ -3295,6 +3305,7 @@ for(const kind of ['只附簡章','不附檔','選原函','只勾第二件','改
     assert.ok(Buffer.from(data,'base64').equals(Buffer.from(expected[i])));
   }
   assert.match($('.feedback').textContent,/不含簽辦歷程。未上傳或寄出/);
+  assert.equal($('.feedback').textContent.includes('PDF 可能未下載完整'),kind==='假 PDF');
 });
 
 for(const kind of ['已開原函','新開原函','批次先篩選','批次稍後開啟','批次載入中','批次','批次未開','手動開原函','無核判','核判有二','同案不同主旨','標籤不符','隱藏核判','換案','日期無效','唯讀','重複頁','收合','明確異議','改分頁','回清單換案','回清單關頁','清單變更','原頁更新批示'])test('已決待歸從 SPEED 讀回核判意見 · '+kind,async t=>{
