@@ -1164,7 +1164,7 @@
       const unavailable = !job || writing || job.spent || job.expired || job.existing?.returned===true;
       const replace = !unavailable && replacing(job,value);
       const blocked = unavailable || (!replace && !job.snapshot?.ok);
-      const canSelect = !unavailable && (job.snapshot?.ok || (!job.review && !job.configChanged && opinion.existing(document)));
+      const canSelect = !unavailable && (job.snapshot?.ok || (!job.configChanged && opinion.existing(document)));
       fill.disabled = copy.disabled || blocked || placeholder;
       const anchor = job && flow?.button(document,'存檔');
       const filled=job?.filled;
@@ -1200,7 +1200,7 @@
           (review==='InArea'?'內會':'主管意見')+'只填入個人意見，不存檔、不傳送。';
       }
       if (job && !job.spent && !writing && !job.expired) {
-        if (replace) say(placeholder?'請先補齊範本的待填項目。':'填入時會以新範本取代右側個人意見。',placeholder);
+        if (replace) say(placeholder?'請先補齊範本的待填項目。':'填入時會以本次草稿取代右側個人意見。',placeholder);
         else if (filled) say(canContinue ? '已填入並核對，尚未存檔或送出。可直接存檔或選擇傳送方式。' :
           '原頁或草稿已變更。請核對個人意見後重讀本案，未存檔或送出。',!canContinue);
         else if (job.savedHere && job.existing?.text===value && job.existing.matches())
@@ -1456,8 +1456,8 @@
       job.drafts.set(job.chosen,draft.value);
       job.destinations.set(job.chosen,co.value);
       job.chosen = index;
-      // 只在明選承辦範本的當下記住右側舊稿。開啟面板、推薦、重讀和自行撰寫都不授權取代。
-      job.templatePrior=index>=0 && !job.review && !job.existing?.returned && !job.configChanged ?
+      // 明選範本或修改草稿時記住右側舊稿，填入前仍保留後來的手打內容。
+      job.templatePrior=index>=0 && !job.existing?.returned && !job.configChanged ?
         opinion.existing(document) : null;
       setDestinations(job.templates[index]);
       if (!fromList && job.destinations.has(index)) co.value=job.destinations.get(index);
@@ -1470,6 +1470,7 @@
     co.addEventListener('input',()=>{if(job && !writing){job.dirty=true;updateDraft();}});
     draft.addEventListener('input', () => {
       if (!job) return;
+      job.templatePrior ??= opinion.existing(document);
       job.dirty = true;
       updateDraft();
     });
@@ -1613,7 +1614,7 @@
           if(fromList && e.newReviewWindow && result.noticeClosed)closeReviewSoon(task,text);
         }
         // 只填入後能接續第一次存檔，已核實存檔後則沿用原稿。兩者都不延長原來的三分鐘。
-        if(result.ok && !transmit && !task.review && !task.configChanged && live(task) &&
+        if(result.ok && !transmit && !task.configChanged && live(task) &&
             (result.state==='filled' ||
              result.state==='saved' && dispatch?.saveOnly)){
           const record=opinion.existing(document);
@@ -2021,7 +2022,7 @@
       // SPEED 會先建空白意見框，稍後才顯示工具列、載入已存意見及其歷程。
       // 等到本次所需原生控制項可用才讀取快照，不重點範本、不延長送件時效。
       let emptyAt, waitReason, requestedHandling=false;
-      const replaceReview=managerSign || data?.reviewAction==='陳核';
+      const replaceReview=!!data?.role && !data.openTool;
       const controlsReady=()=>{
         receipt.stop='field';
         waitReason='個人意見欄尚未就緒';
@@ -2034,7 +2035,6 @@
         if(data.reviewAction){
           receipt.stop='entry';
           waitReason='找不到唯一可用的「'+data.reviewAction+'」按鈕';
-          if(saved && !replaceReview)return true;
           if(!flow.button(document,data.reviewAction,data.reviewAction)){emptyAt=undefined;return false;}
           return true;
         }
@@ -2068,7 +2068,7 @@
       };
       // 已開啟的同案可以帶有舊稿。選範本之後才輸入的內容優先，包括背景尚未領案的時段。
       if(personalEdit?.at>=(data?.clickedAt??data?.startedAt) ||
-         ((edited || job?.filled || job?.savedHere) && data?.role && !managerSign)) {
+         ((edited || job?.filled || job?.savedHere) && data?.role && !replaceReview)) {
         receipt.stop='interrupted';
         show(true);say('個人意見已修改，保留原稿，未送出。',true);
         return;
@@ -2138,8 +2138,8 @@
       receipt.stop='draft';
       if (review) {
         task.reviewAction=data.reviewAction;
-        // 明選的主管陳核、決行、會辦與內會陳核，只替換個人意見。
-        if(replaceReview && task.existing){
+        // 只快填與正式簽核均用本次明選的意見替換舊稿。
+        if(task.existing){
           const next=task.existing.forReplacement();
           if(!next?.ok)return;
           task.snapshot=next;
@@ -2150,7 +2150,7 @@
         co.value='';
         updateDraft();
         if (fill.disabled) {
-          say('無法核對空白個人意見。原有意見不變，未存檔或傳送。',true);
+          say('個人意見欄尚未就緒。原有意見不變，未存檔或傳送。',true);
           return;
         }
         const approved=()=>approvedReview(data) && task.review===data.role && !task.configChanged &&
@@ -2238,7 +2238,7 @@
       if (msg?.type==='GWL_PROBE') {
         const reloaded=Object.hasOwn(msg,'reloadAt');
         const reuse=Object.hasOwn(msg,'targetId');
-        const reviewRole=['WaitAuditArea','SubPreFlowArea'].includes(msg.reviewRole) ? msg.reviewRole : undefined;
+        const reviewRole=['InArea','WaitAuditArea','SubPreFlowArea'].includes(msg.reviewRole) ? msg.reviewRole : undefined;
         const candidate=reviewRole && probe ? {...probe,reviewRole} : probe;
         const bound=reuse && !reloaded && uuid(msg.targetId) && probe?.targetId===msg.targetId &&
           probe.nonce===msg.nonce && fresh(probe.checked) && reusableSignPage(candidate) ? candidate : null;

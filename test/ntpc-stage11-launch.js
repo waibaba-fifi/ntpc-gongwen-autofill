@@ -998,10 +998,11 @@ test('原視窗重載容許延遲，仍拒絕不同來源 · '+kind,async t=>{
   assert.equal(f.callsOf('GWL_CURRENT'),0);
 });
 
-for(const role of ['InArea','SubPreFlowArea']) test(role+' 重用視窗須有同清單重新載入，僅交接意見一次',async t=>{
+for(const role of ['InArea','SubPreFlowArea']) test(role+' 未辨識同案時接續原站重新載入，僅交接意見一次',async t=>{
   const f=review(t,role), tab=f.child.tab;
   f.pages.set(tab.id,tab);
   assert.ok((await f.begin()).ok);
+  assert.equal(f.calls.shift().m.type,'NTPC_IDENTIFY');
   await f.update();
   assert.equal(f.calls.length,0);
   await f.update({...tab,status:'loading'},{status:'loading'});

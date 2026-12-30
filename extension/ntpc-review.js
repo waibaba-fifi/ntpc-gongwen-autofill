@@ -180,7 +180,7 @@
           job = {type:'GWL_REVIEW',nonce:crypto.randomUUID(),docNo,due:date,role,
             ...(request.openTool?{openTool:request.openTool}:{text})};
           if(formal)job.reviewAction=reviewAction;
-          if(formal && manager(role))job.clickedAt=clicked;
+          if(!request.openTool)job.clickedAt=clicked;
           if(request.batchId)job.batchId=request.batchId;
           if(reviewAction==='會辦')job.override=request.override;
         }

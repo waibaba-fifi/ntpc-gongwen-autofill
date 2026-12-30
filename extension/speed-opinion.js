@@ -153,7 +153,7 @@
       const next=field && !decided(doc)?{ok:true,field}:find(doc);
       return next.ok && opinionText(next.field)===text;
     },
-    // 僅在承辦人改選範本時取用。直接換成新文字，不先清空，也不重用前一次填入的快照。
+    // 選範本、快填或修改草稿時取用。直接換成新文字，不先清空，也不重用前一次填入的快照。
     forReplacement:()=>!writing.has(doc) && record.matches() ? snapshotOf(doc,{...now},record) : null};
     return Object.freeze(record);
   }

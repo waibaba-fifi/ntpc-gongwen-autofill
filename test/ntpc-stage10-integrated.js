@@ -564,6 +564,7 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
     assert.equal(list.document.querySelectorAll('.gw-ntpc-copy').length,1);
     if(afterFill){
       choose('.gw-btn');
+      if(!boss)choose('.only-fill');
       await until(()=>menu.querySelector('.quick-fill:not(:disabled)'));
       const first=[...menu.querySelectorAll('.quick-fill')].find(b=>b.textContent==='敬悉');
       click.get(first)({isTrusted:true});
@@ -706,11 +707,6 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
           assert.equal(sent.length+opened+closed.length+reloads,0);
           return;
         }
-        if(!boss && finish && fromList.endsWith('prior')){
-          assert.equal(input.textContent.trim(),prior);
-          assert.equal(sent.length+opened+closed.length,0);
-          return;
-        }
         await until(()=>closed.length && steps.includes('NTPC_STAT') && (batch || reloads));
         assert.equal(steps.filter(s=>s==='NTPC_STAT').length,1);
         assert.equal(input.textContent.trim(),custom?'敬悉，請核示。':fromList.endsWith('redraw')?'':role==='SubPreFlowArea'?'敬悉。':boss?'如擬。':'知悉。');
@@ -729,27 +725,37 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
         }else await until(()=>editorCloses===1,1900);
         return;
       }
+      const quickOpinion=role==='WaitAuditArea'?'如擬。':'敬悉。';
       if(fromList.includes('direct')){
         choose('.quick-fill');choose('.quick-fill');
       }else{
         choose('.quick-choice');
-        assert.equal(menu.querySelector('.draft').value,'敬悉。');
+        assert.equal(menu.querySelector('.draft').value,quickOpinion);
         assert.equal(menu.querySelector('.fill')?.disabled,false);
         choose('.fill'); choose('.fill');
       }
       await until(()=>steps.includes('GWL_CLAIM'));
-      assert.equal(links,1);
-      assert.deepEqual(steps.slice(0,2),['GWL_REVIEW','GWL_CLAIM']);
-      const moved=fromList==='review-moved',existed=fromList==='review-prior';
-      await until(()=>moved||existed?/無法|失效/.test(el('.status').textContent):
-          input.textContent.trim()==='敬悉。' && el('.time').textContent.includes('未存檔'));
-      assert.equal(input.textContent.trim(),moved?'':existed?prior:'敬悉。');
+      assert.equal(links,preopened?0:1);
+      const handoff=preopened?['GWL_REVIEW','GWL_REUSE','GWL_CLAIM']:['GWL_REVIEW','GWL_CLAIM'];
+      assert.deepEqual(steps.slice(0,handoff.length),handoff);
+      const moved=fromList==='review-moved';
+      await until(()=>moved?/無法|失效/.test(el('.status').textContent):
+          input.textContent.trim()===quickOpinion && el('.time').textContent.includes('未存檔'));
+      assert.equal(input.textContent.trim(),moved?'':quickOpinion);
       if(!moved){
         assert.ok(el('.send-draft').hidden && el('.send-draft').disabled);
         assert.ok(el('.save-draft').hidden && el('.save-draft').disabled);
         press('.read');
         assert.equal(el('.send-draft').hidden,true);
         await press('.send-draft');
+        if(preopened){
+          assert.equal(el('.quick button').disabled,false);
+          press('.quick button');
+          const revised=el('.opinion-draft').value.trim();
+          assert.notEqual(revised,quickOpinion);
+          await press('.fill');
+          assert.equal(input.textContent.trim(),revised);
+        }
       }
       assert.equal(saves,0); assert.equal(sent.length,0); assert.equal(opened,0);
       const status=()=>menu.querySelector('.status')?.textContent || '';
@@ -758,10 +764,10 @@ async function simulate(t,count,resume,fromList=null,pick=false,noticeMode='',de
         assert.deepEqual(steps,['GWL_REVIEW','GWL_CLAIM']);
         assert.equal(menu.querySelector('.quick-fill').disabled,false);
       }else{
-        const expected=existed?/未能確認內會意見/:role==='InArea'?/已填入並核對內會意見/:/已填入並核對會核意見/;
+        const expected=role==='InArea'?/已填入並核對內會意見/:/已填入並核對會核意見/;
         await until(()=>expected.test(status()));
         assert.match(list.document.getElementById('gw-ntpc-bar').textContent,expected);
-        assert.deepEqual(steps,['GWL_REVIEW','GWL_CLAIM','GWL_RESULT']);
+        assert.deepEqual(steps,[...handoff,'GWL_RESULT']);
       }
       assert.equal(reloads,0);
       removed.fire(1);
@@ -1071,6 +1077,9 @@ for(const group of ['audit','supervisor']){
     test('主任另會覆蓋 · '+group+' '+count+' '+note,{timeout:15000},
       t=>simulate(t,count,false,group+'-auto-consult',true,note,false,false,count===2));
 }
+for(const mode of ['finish','submit'])
+  for(const note of ['已手打','交接中手打','先快填'])
+    test('內會覆蓋 · '+mode+' '+note,{timeout:15000},t=>simulate(t,0,false,'review-auto-'+mode,false,note,true));
 for(const mode of ['finish','submit','finish-prior','submit-prior','finish-confirm','finish-other','finish-redraw','submit-custom',
   'finish-changed','finish-reload','submit-secondary','finish-nohistory','submit-nohistory'])
   test('內會自動流程 · '+mode,{timeout:13000},t=>simulate(t,0,false,'review-auto-'+mode,false,'同案',true));
@@ -1150,8 +1159,9 @@ for(const [kind,label] of Object.entries({draft:'取消自動傳送，只填不�
   test('承辦清單到新 SPEED · '+label,{timeout:9000},t=>simulate(t,0,false,kind));
 }
 
-for(const [mode,label] of Object.entries({review:'內會',supervisor:'主管會核','review-direct':'一鍵內會','supervisor-direct':'一鍵會核','review-direct-reload':'一鍵內會重載','supervisor-direct-reload':'一鍵會核重載','review-prior':'保留原稿','review-moved':'換案停止'})){
-  test('受會清單到 SPEED 空白個人意見，不存不傳 · '+label,{timeout:9500},t=>simulate(t,2,false,mode));
+for(const role of ['review','supervisor','audit']) test('只快填覆蓋已開原函 · '+role,{timeout:12000},t=>simulate(t,2,false,role,false,'已手打'));
+for(const [mode,label] of Object.entries({review:'內會',supervisor:'主管會核','review-direct':'一鍵內會','supervisor-direct':'一鍵會核','review-direct-reload':'一鍵內會重載','supervisor-direct-reload':'一鍵會核重載','review-prior':'覆蓋原稿','supervisor-prior':'主管覆蓋原稿','review-moved':'換案停止'})){
+  test('受會清單到 SPEED 只快填個人意見，不存不傳 · '+label,{timeout:9500},t=>simulate(t,2,false,mode));
 }
 test('SPEED 從下拉追加、清除及手填混用，確認模擬並會對象',{timeout:12000},t=>simulate(t,2,false,null,true));
 for(const [mode,count,label] of [['send',1,'順會'],['send',2,'跨處室並會'],['draft',1,'只填不送'],

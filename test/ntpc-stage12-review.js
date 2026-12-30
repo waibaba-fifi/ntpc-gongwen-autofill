@@ -397,7 +397,7 @@ for (const role of ['InArea','SubPreFlowArea']) {
     const {nonce} = f.messages[0];
     assert.match(nonce,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     assert.deepEqual(f.messages[0],{type:'GWL_REVIEW',nonce,role,docNo:f.item.docNo,
-      due:f.item.date,text:'本案配合辦理。'});
+      due:f.item.date,text:'本案配合辦理。',clickedAt:f.now});
     assert.match(q('.status').textContent,/等候 SPEED/);
     for (const cls of ['.draft','.templates','.reset','.open','.copy','.quick-choice','.fill']) {
       assert.equal(q(cls).disabled,true,cls);
@@ -561,7 +561,7 @@ for (const role of ['InArea','SubPreFlowArea']) {
       await flush();
       assert.equal(f.opened,1);
       assert.equal(f.messages.length,1);
-      assert.deepEqual(f.messages[0],{type:'GWL_REVIEW',nonce:f.messages[0].nonce,role,docNo:f.item.docNo,due:f.item.date,text});
+      assert.deepEqual(f.messages[0],{type:'GWL_REVIEW',nonce:f.messages[0].nonce,role,docNo:f.item.docNo,due:f.item.date,text,clickedAt:f.now});
       assert.deepEqual(f.receive(),[{ok:true}]);
       await pending;
       assert.equal(f.q('.draft').value,'自訂草稿。');

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.163　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.164　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
 ## 舊版更新
@@ -38,6 +38,8 @@
 5. 重新進入公務雲「待辦理區」。點文號看原函，文號下方就是小幫手的按鈕。
 
 > [!IMPORTANT]
+> **抽回後重新辦理**　選新範本或意見會覆蓋右側原有的個人意見，不必先清空。想保留舊稿可選「沿用原擬辦」。選完才手動輸入的內容會保留。
+
 > **第一次練習**可先用「我的設定 → 本機預覽」。在承辦清單，先取消「主辦自動傳送」再選範本。在內會或主管的意見選單，先切到「只快填」。正式模式下點選範本或意見就可能送件，不會再跳出小幫手的確認框。
 
 ### 設定畫面與範本
@@ -252,7 +254,7 @@
 
 [下載完整專案 ZIP](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/archive/refs/heads/main.zip)。更新下載包時，在已提交新版程式的專案根目錄執行 `git -c core.autocrlf=false archive --format=zip --prefix=extension/ --add-file=LICENSE -o downloads/ntpc-extension.zip HEAD:extension`，並一併提交 ZIP。
 
-從 1.9.63.131 至 .162 升級至 1.9.63.163，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
+從 1.9.63.131 至 .163 升級至 1.9.63.164，可在新版目錄執行 `node scripts/stage-local-update.cjs extension "原安裝的 extension 資料夾完整路徑"`。[本機更新工具](scripts/stage-local-update.cjs)會核對版號、權限與檔案，準備完成後等小幫手閒置再載入。來源和目的資料夾須分開。
 
 </details>
 

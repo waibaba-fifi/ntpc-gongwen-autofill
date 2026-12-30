@@ -195,7 +195,7 @@
     const consult=review && m.reviewAction==='會辦';
     const override=consult || ((resume || m.type==='GWL_START') && Object.hasOwn(m,'override'));
     if(override) fields.push('override');
-    if((m.type==='GWL_START' || review && manager(m.role) && m.reviewAction) && Object.hasOwn(m,'clickedAt')){
+    if((m.type==='GWL_START' || review && !m.openTool) && Object.hasOwn(m,'clickedAt')){
       if(!id(m.clickedAt))return false;
       fields.push('clickedAt');
     }
@@ -327,7 +327,7 @@
         j.probed=true;
         const msg={type:'GWL_PROBE',nonce:j.nonce};
         if(j.reuseId)msg.targetId=j.reuseId;
-        if(supervisorSign || (j.reuseId && manager(j.data.role)))msg.reviewRole=j.data.role;
+        if(supervisorSign || (j.reuseId && (manager(j.data.role) || j.data.role==='InArea')))msg.reviewRole=j.data.role;
         if(j.reloaded.has(j.target))msg.reloadAt=j.startedAt;
         const response=await chrome.tabs.sendMessage(j.target,msg,{frameId:0});
         return ack(response) && live(j);
@@ -605,7 +605,7 @@
         if(live(j) && !j.probe && !j.createdTabs.size){j.noWindow=true;clear(j,'window');}
       },ttl);
       j.timer=setTimeout(()=>clear(j,j.probed?'claim':'loading'),ttl);
-      if(!review || manager(data.role) && data.reviewAction){
+      if(!data.openTool){
         const existing=await findEditor(j,true);
         if(!live(j))return deny();
         if(existing){

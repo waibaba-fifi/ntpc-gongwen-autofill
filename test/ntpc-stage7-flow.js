@@ -619,6 +619,23 @@ test('一鍵範本只填入一次，腳本觸發不寫入，切換會辦方式�
   assert.equal($('.send-draft').disabled,true);
 });
 
+test('原函面板手改草稿可連續兩次覆蓋抽回的舊意見，不存不送',async t=>{
+  const f=await fixture(t);
+  f.tools=toolbar(f);
+  f.field.textContent='抽回前意見';
+  f.press('.fab-sign');
+  const draft=f.$('.opinion-draft');
+  for(const value of ['第一次新稿','第二次新稿']){
+    draft.value=value;
+    draft.dispatchEvent(new f.w.Event('input'));
+    assert.equal(f.$('.fill').disabled,false);
+    await f.press('.fill');
+    assert.equal(f.field.textContent,value);
+  }
+  assert.equal(f.unit.textContent,'保留單位原稿');
+  assert.equal(f.tools.saves(),0);
+  assert.ok(!f.messages.some(m=>m.type==='GWS_START'));
+});
 test('換範本可從已存稿連續快填兩次，腳本點擊不改寫，快填不存不送',async t=>{
   const f=await fixture(t);
   const {field,press,$,w,unit}=f;
