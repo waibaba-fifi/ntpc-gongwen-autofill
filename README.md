@@ -7,35 +7,62 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/waibaba-fifi/ntpc-gongwen-autofill/raw/refs/heads/main/downloads/ntpc-extension.zip"><strong>下載小幫手 ZIP（僅 extension）</strong></a>　·　
-  <a href="#舊版更新"><strong>已安裝？更新看這裡</strong></a>　·　
-  <a href="#安裝與設定">首次安裝</a>　·　
+  <a href="https://chromewebstore.google.com/detail/dlmjaobgjlgiagpgdiiifdelenekndoj"><strong>🟢 前往 Chrome 線上應用程式商店安裝（推薦）</strong></a>
+</p>
+
+<p align="center">
+  <a href="#手動版轉商店版"><strong>已裝手動版？先轉移設定</strong></a>　·　
+  <a href="#手動安裝">手動安裝 ZIP</a>　·　
+  <a href="#舊版更新">更新方式</a>　·　
   <a href="#設定寄信和公文資料夾">設定 Gmail</a>　·　
   <a href="#設定校網公告分類">設定校網公告</a>　·　
   <a href="https://github.com/waibaba-fifi/ntpc-gongwen-autofill/issues">問題回報</a>
 </p>
 
 <p align="center">
-  <sub>Chrome 擴充功能　 · 　新北版 v1.9.63.164　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
+  <sub>商店版 v1.9.63.164　 · 　手動版 v1.9.63.164　 · 　改編自阿凱老師的<a href="https://github.com/cagoooo/tw-school-gongwen-autofill">桃園版「公文自動填入小幫手」</a>　 · 　<a href="LICENSE">MIT 授權</a></sub>
 </p>
 
-## 舊版更新
-
-> **從 GitHub 下載安裝的同仁，請先下載新版 ZIP。** 小幫手的「檢查更新」只會查看電腦裡的檔案，不會自動從 GitHub 下載新版。
-
-1. **先儲存。** 完成手上的簽辦、下載或公告編輯，儲存設定。需要備份可到「我的設定 → 備份與分享」匯出。
-2. **[下載更新包（僅 extension）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/raw/refs/heads/main/downloads/ntpc-extension.zip)**，解壓縮到另一個位置。打開後會看到一個 `extension` 資料夾。
-3. **覆蓋原資料夾。** 打開新版 `extension`，全選裡面的檔案和子資料夾，複製到原本安裝的 `extension`，選擇取代同名檔案。請保留原路徑，不必移除小幫手，也不要多放一層 `extension`。
-4. **重新載入。** 覆蓋完成後，在 Chrome 網址列輸入 `chrome://extensions`，找到新北版小幫手，按「重新載入」⟳。
-5. **確認版本。** 「我的設定」顯示的版本與本頁上方相同就完成了。再重新進入公務雲「待辦理區」。
-
 ## 安裝與設定
+
+**第一次使用，建議選商店版。** 免解壓縮、免開啟開發人員模式，後續由 Chrome 自動更新。商店採不公開列出，請使用上方連結安裝，也可以直接把連結分享給同仁。
+
+1. 用平常辦公的 Chrome 設定檔開啟[新北版商店頁面](https://chromewebstore.google.com/detail/dlmjaobgjlgiagpgdiiifdelenekndoj)，按「加到 Chrome」，確認新增擴充功能。
+2. 點 Chrome 右上角的拼圖圖示，開啟「公文自動填入小幫手（新北版）」→「我的設定」→「職務與清單」，選擇處室與職務後按「儲存設定」。
+3. 先到「本機預覽」用虛構公文練習，再重新進入公務雲「待辦理區」，查看文號下方的按鈕。
+
+### 手動版轉商店版
+
+> **先備份，再停用舊版。** 兩個版本的設定分開保存。轉移完成前請保留舊版，兩版不要同時啟用。
+
+1. **匯出舊設定。** 完成手上的簽辦、下載和公告編輯，按「儲存設定」。到舊版「我的設定 → 備份與分享」，按需要勾選下列兩項，再按「匯出設定檔」。確認已下載 檔名以 `公文自動填入設定_` 開頭的 `.json` 檔案，請妥善保管，勿上傳或轉傳。
+   - 有使用轉寄群組，勾「匯出含我的轉寄群組信箱」。
+   - 有使用常用會辦對象或業務連動，勾「匯出另存的常用會辦名單」。未勾時，連動業務只保留業務名稱。
+2. **切換版本。** 在網址列輸入 `chrome://extensions`，關掉手動版的開關，先別按「移除」。接著從[商店安裝新北版](https://chromewebstore.google.com/detail/dlmjaobgjlgiagpgdiiifdelenekndoj)。
+3. **匯入並儲存。** 開啟商店版「我的設定 → 備份與分享 → 匯入設定檔」，選剛才的 JSON。核對處室、職務、擬辦範本、會辦人員、歸檔分類和轉寄群組，再按「儲存設定」。
+4. **補回有使用的功能。** 寄件 Gmail 不隨設定檔匯出，請到「寄信與群組」重新填寫並儲存。[重新連結原本的公文資料夾](#設定寄信和公文資料夾)，要自動存檔請另按「允許自動存檔」。使用校網的同仁請到[校網公告](#設定校網公告分類)按「讀取公告分類」，授權本校網域並核對分類。
+5. **確認轉移。** 重開設定頁確認資料仍在，再重新進入公務雲，確認文號下方只有一組按鈕。確認無誤後才移除舊版。若漏匯名單，可先停用商店版，再啟用舊版補匯。
+
+### 手動安裝
+
+想先試用 GitHub 上的改版，可選手動版。兩版的發布時間可能不同，請先看本頁上方的版本號。
 
 1. [下載小幫手 ZIP（僅 extension）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/raw/refs/heads/main/downloads/ntpc-extension.zip)，解壓縮到固定位置。
 2. 在 Chrome 網址列輸入 `chrome://extensions`，開啟「開發人員模式」。
 3. 按「載入未封裝項目」，選取含有 `manifest.json` 的 **`extension` 資料夾**。
 4. 開啟「我的設定 → 職務與清單」，選擇處室與職務，按 **儲存設定**。
 5. 重新進入公務雲「待辦理區」。點文號看原函，文號下方就是小幫手的按鈕。
+
+### 舊版更新
+
+- **商店版**由 Chrome 自動更新，免下載 ZIP，無須重新匯入設定。
+- **手動版**可[轉用商店版](#手動版轉商店版)，或按下列步驟繼續手動更新。小幫手的「檢查更新」只會查看電腦裡的檔案，不會自動從 GitHub 下載新版。
+
+1. **先儲存。** 完成手上的簽辦、下載或公告編輯，儲存設定。需要備份可到「我的設定 → 備份與分享」匯出。
+2. **[下載更新包（僅 extension）](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/raw/refs/heads/main/downloads/ntpc-extension.zip)**，解壓縮到另一個位置。打開後會看到一個 `extension` 資料夾。
+3. **覆蓋原資料夾。** 打開新版 `extension`，全選裡面的檔案和子資料夾，複製到原本安裝的 `extension`，選擇取代同名檔案。請保留原路徑，不必移除小幫手，也不要多放一層 `extension`。
+4. **重新載入。** 覆蓋完成後，在 Chrome 網址列輸入 `chrome://extensions`，找到新北版小幫手，按「重新載入」⟳。
+5. **確認版本。** 「我的設定」顯示的版本與本頁上方的手動版相同就完成了。再重新進入公務雲「待辦理區」。
 
 > [!IMPORTANT]
 > **抽回後重新辦理**　選新範本或意見會覆蓋右側原有的個人意見，不必先清空。想保留舊稿可選「沿用原擬辦」。選完才手動輸入的內容會保留。
@@ -50,7 +77,7 @@
 
 ## 功能一覽
 
-[存檔、寄信與校網](#存檔寄信與校網) · [更新方式](#舊版更新)　｜　展開各區可看操作圖，圖中個案皆為虛構。
+[存檔、寄信與校網](#存檔寄信與校網) · [更新方式](#舊版更新)　｜　各區附有操作圖，圖中個案皆為虛構。
 
 | 我現在要做什麼？ | 公務雲頁籤 | 文號下方的按鈕 |
 | --- | --- | --- |
@@ -238,7 +265,7 @@
 - **資料與回報**　公文解析、分類與範本比對在本機執行。寄信會上傳草稿及附件到 Gmail，正式發布會送往校網。若需[回報問題](https://github.com/waibaba-fifi/ntpc-gongwen-autofill/issues)，請提供版本、頁籤、操作次序與去識別化提示。公開討論區請勿貼真實公文、聯絡資料、登入資訊或設定備份。
 
 <details>
-<summary>更新暫緩或想等背景自動載入？</summary>
+<summary>手動版限定｜更新暫緩或想等背景自動載入？</summary>
 
 - **手動更新**　正在傳送、下載、判存或試填，或仍有未存設定、擬辦或公告草稿時，設定頁會說明暫緩原因。若看到「陳核速別」「會辦設定」「歸檔註記」等原站視窗提示，請先處理該視窗。等工作完成再按一次「立即更新」。
 - **背景更新**　保留較保守的閒置判斷。儲存並關閉設定頁後，小幫手約每 30 秒檢查一次。若要保留一般工作分頁，可改用設定頁手動更新。
